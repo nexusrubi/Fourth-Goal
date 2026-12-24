@@ -11,8 +11,8 @@ const PALM: f32 = 0.017;
 #[derive(Clone, Copy, PartialEq)]
 pub enum Grab { Off, /** It is on its way: open, then close as it comes in. */ Wait, /** In both hands. */ Both, /** In under his arm. */ Carry }
 #[derive(Clone)]
-pub struct Grip { on: f32, arm: [f32; 2], bend: [f32; NB] }
-impl Default for Grip { fn default() -> Self { Grip { on: 0.0, arm: [0.0; 2], bend: [0.15; NB] } } }
+pub struct Grip { /** How much his head is on the ball, and how it is turned for it. */ eyes: f32, turn: Quat, on: f32, arm: [f32; 2], bend: [f32; NB] }
+impl Default for Grip { fn default() -> Self { Grip { eyes: 0.0, turn: Quat::IDENTITY, on: 0.0, arm: [0.0; 2], bend: [0.15; NB] } } }
 
 fn ramp(x: f32, a: f32, b: f32) -> f32 { let t = ((x - a) / (b - a)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }
 /// How far a point is outside the ball, and which way is out.
@@ -30,6 +30,15 @@ pub fn cup(rig: &Rig, p: &Pose, tall: f32) -> Vec3 { [0, 1].map(|i| { let (f, n)
 fn under(rig: &Rig, mut b: usize, top: usize) -> bool { while b != usize::MAX { if b == top { return true; } b = rig.bones[b].up; } false }
 
 impl Grip {
+    /// In the air his neck still works: his face goes to the ball and stays on it all the way in.
+    pub fn gaze(&mut self, rig: &Rig, p: &mut Pose, ball: Vec3, see: bool, dt: f32) {
+        self.eyes += (if see { 1.0 } else { 0.0 } - self.eyes) * (1.0 - (-dt / if see { 0.07 } else { 0.18 }).exp()); if self.eyes < 0.01 { self.turn = Quat::IDENTITY; return; }
+        let id = &rig.id; let (n, h, c) = (id.neck, id.head, p.rot[id.spine[2]]); let face = p.rot[h] * -Vec3::Y; let eye = p.at[h] + p.rot[h] * vec3(0.0, -0.08, 0.10); let to = (ball - eye).normalize_or(face);
+        // As far as a neck goes from straight ahead.
+        let q = c.inverse() * to; let front = -Vec3::Y; let a = q.angle_between(front); let q = if a > 1.60 { Quat::from_axis_angle(front.cross(q).normalize_or(Vec3::Z), 1.60) * front } else { q }; let want = (c * q).normalize();
+        let full = Quat::from_rotation_arc(face, want); if see { self.turn = self.turn.slerp(full, 1.0 - (-dt / 0.05).exp()); } let full = Quat::IDENTITY.slerp(self.turn, self.eyes); let half = Quat::IDENTITY.slerp(full, 0.45);
+        let mut rot = p.rot; for b in 0..NB { if under(rig, b, h) { rot[b] = (full * rot[b]).normalize(); } else if under(rig, b, n) { rot[b] = (half * rot[b]).normalize(); } } let tall = p.at[id.calf[0]].distance(p.at[id.thigh[0]]) / rig.bones[id.calf[0]].at.distance(rig.bones[id.thigh[0]].at); *p = rig.place(p.at[0], &rot, tall);
+    }
     /// Moves his hands to the outside of the ball and closes his fingers on it.
     pub fn hold(&mut self, rig: &Rig, p: &mut Pose, ball: (Vec3, Quat), what: Grab, tall: f32, dt: f32) {
         let id = &rig.id; let want = if what == Grab::Off || what == Grab::Wait && p.at[id.neck].distance(ball.0) > 5.0 { 0.0 } else { 1.0 };

@@ -12,4 +12,7 @@ final class Core {
     static native int fps();
     static native void pause();
     static native boolean frame();
+    /** The path of a clip that just finished, or null. */
+    static native String clip();
+    static native void given(boolean ok);
 }

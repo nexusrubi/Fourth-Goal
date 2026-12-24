@@ -18,6 +18,8 @@ void fg_key(int k);
 int fg_fps(void);
 void fg_pause(void);
 bool fg_frame(void);
+bool fg_clip(char *to, size_t room);
+void fg_given(bool ok);
 
 @interface Screen : GLKView <UIKeyInput>
 @property(nonatomic) BOOL typing;
@@ -109,6 +111,13 @@ bool fg_frame(void);
 - (void)tick { if (self.view.window && UIApplication.sharedApplication.applicationState != UIApplicationStateBackground) [self.screen display]; }
 - (void)glkView:(GLKView *)v drawInRect:(CGRect)r {
     BOOL want = fg_frame();
+    // A saved replay goes to the photo library. The phone asks him the first time.
+    char clip[1024];
+    if (fg_clip(clip, sizeof clip)) {
+        NSString *path = [NSString stringWithUTF8String:clip];
+        if (UIVideoAtPathIsCompatibleWithSavedPhotosAlbum(path)) dispatch_async(dispatch_get_main_queue(), ^{ UISaveVideoAtPathToSavedPhotosAlbum(path, self, @selector(video:done:info:), NULL); });
+        else fg_given(false);
+    }
     int n = fg_fps();
     if (n != self.fps) {
         self.fps = n;
@@ -120,6 +129,7 @@ bool fg_frame(void);
         dispatch_async(dispatch_get_main_queue(), ^{ if (want) [self.screen becomeFirstResponder]; else [self.screen resignFirstResponder]; });
     }
 }
+- (void)video:(NSString *)path done:(NSError *)e info:(void *)i { fg_given(e == nil); if (!e) [NSFileManager.defaultManager removeItemAtPath:path error:nil]; }
 - (BOOL)prefersStatusBarHidden { return YES; }
 - (BOOL)prefersHomeIndicatorAutoHidden { return NO; }
 - (UIRectEdge)preferredScreenEdgesDeferringSystemGestures { return UIRectEdgeAll; }

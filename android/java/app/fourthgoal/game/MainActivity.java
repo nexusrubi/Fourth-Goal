@@ -37,6 +37,20 @@ public final class MainActivity extends Activity {
     @Override protected void onResume() { super.onResume(); screen.onResume(); }
     @Override public void onBackPressed() { screen.queueEvent(() -> { if (!Core.key(2)) runOnUiThread(() -> moveTaskToBack(true)); }); }
 
+    /** Copies a clip into the phone's gallery. Older phones keep it in the game's own folder. */
+    private boolean keep(String path) {
+        if (Build.VERSION.SDK_INT < 29) return false;
+        android.content.ContentResolver c = getContentResolver(); android.net.Uri at = null;
+        try {
+            java.io.File f = new java.io.File(path); android.content.ContentValues v = new android.content.ContentValues();
+            v.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, f.getName()); v.put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "video/mp4");
+            v.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, "Movies/Fourth and Goal"); v.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1);
+            at = c.insert(android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI, v); if (at == null) return false;
+            try (java.io.InputStream in = new java.io.FileInputStream(f); java.io.OutputStream out = c.openOutputStream(at)) { byte[] b = new byte[65536]; for (int n; (n = in.read(b)) > 0; ) out.write(b, 0, n); }
+            v.clear(); v.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0); c.update(at, v, null, null); f.delete(); return true;
+        } catch (Exception e) { if (at != null) c.delete(at, null, null); return false; }
+    }
+
     private final class Screen extends GLSurfaceView implements GLSurfaceView.Renderer {
         private final Handler main = new Handler(Looper.getMainLooper());
         private float w = 1, h = 1, l, t, r, b;
@@ -60,7 +74,7 @@ public final class MainActivity extends Activity {
         }
         @Override public void onSurfaceCreated(GL10 gl, EGLConfig c) { Core.start(); }
         @Override public void onSurfaceChanged(GL10 gl, int a, int c) { post(() -> { w = a; h = c; size(); }); Core.resize(a, c, getResources().getDisplayMetrics().density, l, t, r, b); }
-        @Override public void onDrawFrame(GL10 gl) { boolean want = Core.frame(); int n = Core.fps(); if (n != fps) { fps = n; if (Build.VERSION.SDK_INT >= 30) getHolder().getSurface().setFrameRate(n, android.view.Surface.FRAME_RATE_COMPATIBILITY_DEFAULT); } if (want != typing) { typing = want; main.post(() -> keyboard(want)); } }
+        @Override public void onDrawFrame(GL10 gl) { boolean want = Core.frame(); final String clip = Core.clip(); if (clip != null) new Thread(() -> { final boolean ok = keep(clip); queueEvent(() -> Core.given(ok)); }).start(); int n = Core.fps(); if (n != fps) { fps = n; if (Build.VERSION.SDK_INT >= 30) getHolder().getSurface().setFrameRate(n, android.view.Surface.FRAME_RATE_COMPATIBILITY_DEFAULT); } if (want != typing) { typing = want; main.post(() -> keyboard(want)); } }
         private void keyboard(boolean on) {
             InputMethodManager m = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
             if (on) { requestFocus(); m.restartInput(this); m.showSoftInput(this, 0); } else { m.hideSoftInputFromWindow(getWindowToken(), 0); whole(); }

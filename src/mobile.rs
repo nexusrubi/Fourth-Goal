@@ -108,6 +108,8 @@ mod android {
     #[no_mangle] pub extern "system" fn Java_app_fourthgoal_game_Core_fps(_: JNIEnv, _: JClass) -> jint { super::fps() }
     #[no_mangle] pub extern "system" fn Java_app_fourthgoal_game_Core_pause(_: JNIEnv, _: JClass) { super::pause(); }
     #[no_mangle] pub extern "system" fn Java_app_fourthgoal_game_Core_frame(_: JNIEnv, _: JClass) -> jboolean { super::frame() as u8 }
+    #[no_mangle] pub extern "system" fn Java_app_fourthgoal_game_Core_clip(env: JNIEnv, _: JClass) -> jni::sys::jstring { crate::clip::take().and_then(|p| env.new_string(p).ok()).map_or(std::ptr::null_mut(), |s| s.into_raw()) }
+    #[no_mangle] pub extern "system" fn Java_app_fourthgoal_game_Core_given(_: JNIEnv, _: JClass, ok: jboolean) { crate::clip::given(ok != 0); }
 }
 #[cfg(target_os = "ios")]
 mod ios {
@@ -122,4 +124,7 @@ mod ios {
     #[no_mangle] pub extern "C" fn fg_fps() -> i32 { super::fps() }
     #[no_mangle] pub extern "C" fn fg_pause() { super::pause(); }
     #[no_mangle] pub extern "C" fn fg_frame() -> bool { super::frame() }
+    /// Writes the path of a clip that just finished and says so.
+    #[no_mangle] pub unsafe extern "C" fn fg_clip(to: *mut u8, room: usize) -> bool { let Some(p) = crate::clip::take() else { return false }; if p.len() + 1 > room { crate::clip::given(false); return false; } std::ptr::copy_nonoverlapping(p.as_ptr(), to, p.len()); *to.add(p.len()) = 0; true }
+    #[no_mangle] pub extern "C" fn fg_given(ok: bool) { crate::clip::given(ok); }
 }
