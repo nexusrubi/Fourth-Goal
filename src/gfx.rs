@@ -273,11 +273,17 @@ void main(){ vec3 c=textureLod(uT,vU,0.).rgb;
  vec3 b=vec3(0.); for(int i=0;i<4;i++){ vec3 x=textureLod(uT,vU,3.+float(i)).rgb; b+=pow(x,vec3(5.)); } c+=b*.10;
  c=mix(c,c*c*(3.-2.*c),.35); float l=dot(c,vec3(.3,.59,.11)); c=mix(c,c*vec3(.95,.99,1.07),(1.-l)*.55); c=mix(vec3(l),c,1.06); vec2 d=vU-.5; c*=1.-.55*dot(d,d); c+=(fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453)-.5)*.012; o=vec4(clamp(c,0.,1.),1.); }";
 
+/// FG_SMALL is set where there is no graphics chip, and long drawing programs take minutes to prepare there.
+fn plain() -> bool { static P: std::sync::OnceLock<bool> = std::sync::OnceLock::new(); *P.get_or_init(|| std::env::var("FG_SMALL").is_ok()) }
+/// The same picture without the fine grain: no bumps in the cloth, one look at the shadow, a flat blur.
+fn trim(s: &str) -> String {
+    s.lines().map(|l| if l.contains("#define BUMP(F)") { "#define BUMP(F) { cav=0.; }".into() } else if l.contains("#define DENT(H,K)") { "#define DENT(H,K) { }".into() } else { l.replace("i<10;", "i<1;").replace("return s*.1;", "return s;").replace("i<40;", "i<4;").replace("j/40.", "j/4.") }).collect::<Vec<_>>().join("\n")
+}
 unsafe fn prog(gl: &glow::Context, v: &str, f: &str) -> Result<Prog, String> {
     let head = if gl.version().is_embedded { "#version 300 es\nprecision highp float;precision highp int;precision highp sampler2D;precision highp sampler2DShadow;\n" } else { "#version 330 core\n" };
     let p = gl.create_program()?;
     for (k, s) in [(glow::VERTEX_SHADER, v), (glow::FRAGMENT_SHADER, f)] {
-        let h = gl.create_shader(k)?; let lit = if k == glow::FRAGMENT_SHADER && s.len() > 40 { LIGHT } else { "" }; let src = format!("{head}{lit}{s}"); gl.shader_source(h, &src); gl.compile_shader(h);
+        let h = gl.create_shader(k)?; let lit = if k == glow::FRAGMENT_SHADER && s.len() > 40 { LIGHT } else { "" }; let src = format!("{head}{lit}{s}"); let src = if plain() { trim(&src) } else { src }; gl.shader_source(h, &src); gl.compile_shader(h);
         if !gl.get_shader_compile_status(h) { return Err(format!("{}\n{}", gl.get_shader_info_log(h), src.lines().enumerate().map(|(i, l)| format!("{}: {}", i + 1, &l[..l.len().min(140)])).collect::<Vec<_>>().join("\n"))); }
         gl.attach_shader(p, h); crate::mobile::step_done(gl, "shader compiled");
     }
