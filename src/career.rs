@@ -112,13 +112,17 @@ impl Career {
 /// Everything kept between times.
 #[derive(Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
-pub struct Save { pub me: Option<Look>, pub team: Option<usize>, pub career: Option<Career>, pub bug: usize, pub cam: usize, /** What he plays outside a career. */ pub post: Option<usize>, /** 0 off to 3 loud. */ pub music: Option<usize>, /** 0 low to 2 high. */ pub quality: Option<usize>, /** Which of FPS. */ pub fps: Option<usize>, #[serde(default)] pub no_count: bool, /** 0 slow to 2 fast. */ pub speed: Option<usize> }
+pub struct Save { pub me: Option<Look>, pub team: Option<usize>, /** The one he is playing now. */ pub career: Option<Career>, /** The others, one for each position. */ pub careers: Vec<Option<Career>>, /** Replays only when asked for. */ pub no_replays: bool, pub bug: usize, pub cam: usize, /** What he plays outside a career. */ pub post: Option<usize>, /** 0 off to 3 loud. */ pub music: Option<usize>, /** 0 low to 2 high. */ pub quality: Option<usize>, /** Which of FPS. */ pub fps: Option<usize>, #[serde(default)] pub no_count: bool, /** 0 slow to 2 fast. */ pub speed: Option<usize> }
 fn spot() -> Option<std::path::PathBuf> {
     if let Ok(p) = std::env::var("FG_SAVE") { return Some(p.into()); }
     #[cfg(not(any(target_os = "android", target_os = "ios")))] { dirs::data_dir().map(|d| d.join("fourth-goal/save.json")) }
     #[cfg(any(target_os = "android", target_os = "ios"))] { std::env::var("HOME").ok().map(|h| std::path::PathBuf::from(h).join("Documents/save.json")) }
 }
 impl Save {
+    /// Puts the career he is in back with the others.
+    pub fn stash(&mut self) { self.careers.resize(POS.len(), None); if let Some(c) = self.career.take() { let k = c.build.pos.min(POS.len() - 1); self.careers[k] = Some(c); } }
+    /// Takes one out to play. False if there is none for that position.
+    pub fn pick(&mut self, k: usize) -> bool { self.stash(); self.career = self.careers[k].take(); self.career.is_some() }
     pub fn load() -> Save { spot().and_then(|p| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default() }
     /// Written beside the old one first, so a crash can't lose both.
     pub fn store(&self) { let Some(p) = spot() else { return }; if let Some(d) = p.parent() { let _ = std::fs::create_dir_all(d); } let t = p.with_extension("new"); if serde_json::to_vec(self).is_ok_and(|b| std::fs::write(&t, b).is_ok()) { let _ = std::fs::rename(t, p); } }
@@ -126,6 +130,10 @@ impl Save {
 #[cfg(test)]
 mod t {
     use super::*;
+    #[test] fn one_for_each_position() {
+        // A save from before there were slots.
+        let old = Career::new(Look::default(), Build { pos: 2, ..Build::default() }, 3, 7); let mut s: Save = serde_json::from_value(serde_json::json!({ "career": old, "bug": 1 })).unwrap(); assert!(!s.pick(0)); s.career = Some(Career::new(Look::default(), Build { pos: 0, ..Build::default() }, 9, 8)); assert!(s.pick(2)); assert_eq!((s.career.as_ref().unwrap().points, s.careers[0].as_ref().unwrap().points), (3, 9)); assert!(s.careers[2].is_none()); s.stash(); assert_eq!(s.careers.iter().flatten().count(), 2);
+    }
     #[test] fn skipping_costs() {
         let mut c = Career::new(Look::default(), Build::default(), 0, 7); assert_eq!(c.wait(1000), 0); c.skip(1000); assert_eq!(c.wait(1000), REST); assert_eq!(c.wait(1000 + REST), 0); assert_eq!(c.wait(5), REST); let a = c.xp; let grade = c.games[0].grade;
         c.played(24, 20, [5; 5], grade); assert_eq!(c.wait(1001), 0); assert!(c.xp - a > a * 2, "{a} then {}", c.xp - a);

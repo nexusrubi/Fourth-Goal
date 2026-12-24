@@ -11,6 +11,7 @@ pub mod look;
 pub mod mobile;
 pub mod phys;
 pub mod play;
+pub mod replay;
 pub mod rules;
 pub mod roster;
 pub mod screens;
