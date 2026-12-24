@@ -1,0 +1,170 @@
+//! Screens, and what is drawn behind them.
+use crate::{body::*, gfx::*, look::*, roster, teams::{all, by, logo}, ui::*};
+use egui::{pos2, vec2, Align2, Color32, Context, Pos2, Rect, Ui};
+use glam::{vec3, Vec2, Vec3};
+use std::sync::{Arc, Mutex};
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Screen { Menu, Uniforms, Maker, Career, Settings, Bugs, Game }
+/// Someone standing around in a menu.
+pub struct Model { pub anim: Anim, pub team: usize, pub home: bool, pub look: Look, pub at: Vec2, pub yaw: f32, pub ball: bool, pub hands: Hands }
+pub struct App { pub game: Option<Box<crate::game::Match>>, pub sound: crate::sound::Sound, pub screen: Screen, gfx: Arc<Mutex<Option<Gfx>>>, pub rig: Arc<Rig>, pub me: Look, pub team: usize, pub models: Vec<Model>, pub save: crate::career::Save, pub maker: Option<crate::screens::Maker>, /** Helmet off while choosing hair. */ pub head_off: bool, pub drafted: bool, pub view: [f32; 3], logos: Vec<Option<egui::TextureHandle>>, pub mark: Option<egui::TextureHandle>, pub t: f64, last: f64, pub shot: Option<Shoot>, pick: usize, title: Option<&'static str>, hot: usize, pub born: f64, /** Edges covered by a phone's notch and bars, in points: left, top, right, bottom. */ pub safe: [f32; 4] }
+/// Pictures for checking the game without a screen: FG_SHOT="menu;uni:GB,DET" saves 0.png and so on in FG_OUT.
+pub struct Shoot { took: u32, audio: Vec<u8>, todo: Vec<String>, n: usize, wait: u32, /** Pictures to skip while everyone settles into place. */ need: u32, out: String }
+
+pub fn picture(ctx: &Context, n: &str, b: &[u8]) -> Option<egui::TextureHandle> { let i = image::load_from_memory(b).ok()?.to_rgba8(); Some(ctx.load_texture(n, egui::ColorImage::from_rgba_unmultiplied([i.width() as usize, i.height() as usize], &i), egui::TextureOptions { mipmap_mode: Some(egui::TextureFilter::Linear), ..egui::TextureOptions::LINEAR })) }
+impl App {
+    pub fn new(ctx: &Context) -> App {
+        fonts(ctx);
+        let rig = Arc::new(Rig::load());
+        let shot = std::env::var("FG_SHOT").ok().map(|s| Shoot { took: 0, audio: vec![], todo: s.split(';').map(String::from).collect(), n: 0, wait: 0, need: 0, out: std::env::var("FG_OUT").unwrap_or(".".into()) });
+        let save = crate::career::Save::load();
+        let mut a = App { game: None, sound: crate::sound::Sound::new(shot.is_none()), screen: Screen::Menu, gfx: Default::default(), rig, me: save.me.clone().unwrap_or_default(), team: save.team.filter(|t| *t < all().len()).unwrap_or(by("GB")), save, maker: None, head_off: true, drafted: false, view: [0.0; 3], models: vec![], logos: vec![None; all().len()], mark: picture(ctx, "mark", include_bytes!("../assets/logo.png")), t: 0.0, last: 0.0, shot, pick: 0, title: None, hot: 0, born: 0.0, safe: [0.0; 4] };
+        a.cast(); a
+    }
+    pub fn logo(&mut self, ctx: &Context, i: usize) -> Option<egui::TextureHandle> { if self.logos[i].is_none() { self.logos[i] = picture(ctx, &all()[i].ab, logo(i)); } self.logos[i].clone() }
+    pub fn home(&mut self) { self.maker = None; self.screen = Screen::Menu; self.born = self.t; self.cast(); }
+    /// A phone took the drawing surface away and gave a new one.
+    pub fn rebind(&mut self, ctx: &Context) { fonts(ctx); self.gfx = Default::default(); self.logos = vec![None; all().len()]; self.mark = picture(ctx, "mark", include_bytes!("../assets/logo.png")); }
+    /// Another app is in front now.
+    pub fn away(&mut self) { self.keep(); self.sound.mute(true); if let Some(m) = &mut self.game { m.paused = true; } }
+    /// Android's back button. False on the main menu.
+    pub fn back(&mut self) -> bool { match self.screen { Screen::Menu => false, Screen::Game => { if let Some(m) = &mut self.game { m.paused = !m.paused; } true } _ => { self.home(); true } } }
+    pub fn keep(&self) { self.save.store(); }
+    pub fn seed(&self) -> u64 { if self.shot.is_some() { return 77; } std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64) }
+    pub fn model(&self, team: usize, home: bool, look: Look, at: Vec2, yaw: f32, ball: bool) -> Model { Model { anim: Anim::new(&self.rig), team, home, look, at, yaw, ball, hands: if ball { Hands::Show } else { Hands::Free } } }
+    /// The main menu: him, with two of his real teammates behind.
+    pub fn cast(&mut self) {
+        self.models = vec![self.model(self.team, true, self.me.clone(), Vec2::ZERO, 0.2, true)];
+        for (pos, x, yaw) in [("WR", 0.98, 0.55), ("DE", -0.92, -0.25)] { if let Some(p) = roster::at(self.team, pos, 0) { let m = self.model(self.team, true, p.look(), Vec2::new(x, 1.15), yaw, false); self.models.push(m); } }
+    }
+    fn line(&mut self, team: usize, l: Vec<(Look, bool)>, gap: f32) { self.models.clear(); self.team = team; self.pick = team; let n = l.len() as f32; for (i, (k, back)) in l.into_iter().enumerate() { let x = (i as f32 - (n - 1.0) / 2.0) * gap; let m = self.model(team, true, k, Vec2::new(x, (i % 2) as f32 * 0.16), if back { 2.72 } else { x * -0.16 + [0.10, -0.14, 0.05][i % 3] }, false); self.models.push(m); } }
+    pub fn stand(&mut self, dt: f32) -> (Vec<Man>, Vec<(Vec3, glam::Quat)>) {
+        let (mut men, mut balls) = (vec![], vec![]);
+        for m in &mut self.models {
+            let (tall, heft) = (m.look.tall(), m.look.heft());
+            let d = Drive { pos: m.at, yaw: m.yaw, hands: m.hands, wide: 0.35, look: m.at.extend(1.7) + vec3(m.yaw.sin() * 4.0, -m.yaw.cos() * 4.0, 0.0), tall, heft, ..Default::default() };
+            m.anim.tick(&self.rig, &d, dt);
+            if m.ball { balls.push(tucked(&self.rig, &m.anim, heft, true)); }
+            men.push(Man { pose: m.anim.pose.clone(), dress: dress(m.team, m.home, &m.look), tall, heft, lod: 0, mark: None });
+        }
+        (men, balls)
+    }
+    pub fn frame(&mut self, ctx: &Context) {
+        self.sound.mute(false);
+        self.t = ctx.input(|i| i.time); let dt = if self.shot.is_some() { 1.0 / 60.0 } else { (self.t - self.last).clamp(0.0, 0.05) as f32 }; self.last = self.t;
+        self.direct(ctx);
+        egui::CentralPanel::default().frame(egui::Frame::NONE).show(ctx, |ui| { let r = ui.max_rect(); let s = self.safe; let r = Rect::from_min_max(r.min + vec2(s[0], s[1]), r.max - vec2(s[2], s[3])); match self.screen { Screen::Menu => self.menu(ui, r, dt), Screen::Uniforms => self.uniforms(ui, r, dt), Screen::Maker => self.maker(ui, r, dt), Screen::Career => self.career(ui, r, dt), Screen::Settings => self.settings(ui, r, dt), Screen::Bugs => self.bugs(ui, r), Screen::Game => self.game_screen(ui, r, dt) } });
+        ctx.request_repaint();
+    }
+    fn direct(&mut self, ctx: &Context) {
+        let Some(s) = &mut self.shot else { return };
+        if let Some(i) = ctx.input(|i| i.events.iter().find_map(|e| if let egui::Event::Screenshot { image, .. } = e { Some(image.clone()) } else { None })) {
+            image::RgbaImage::from_raw(i.width() as u32, i.height() as u32, i.pixels.iter().flat_map(|c| c.to_array()).collect()).unwrap().save(format!("{}/{}.png", s.out, if s.todo[s.n].starts_with("rec:") { 1000 + s.took as usize } else { s.n })).unwrap(); if s.todo[s.n].starts_with("rec:") { s.took += 1; let a = self.sound.take(1.0 / 30.0); s.audio.extend(a.iter().flat_map(|x| x.map(|v| v.to_le_bytes())).flatten()); if s.took >= s.todo[s.n][4..].parse().unwrap() { std::fs::write(format!("{}/sound.raw", s.out), &s.audio).unwrap(); s.n += 1; s.wait = 0; } } else { s.n += 1; s.wait = 0; }
+        }
+        if s.n >= s.todo.len() { ctx.send_viewport_cmd(egui::ViewportCommand::Close); return; }
+        s.wait += 1; let (w, what) = (s.wait, s.todo[s.n].clone());
+        if w == 1 { let (k, v) = what.split_once(':').unwrap_or((&what, "")); match k {
+            "uni" => { self.screen = Screen::Uniforms; let l: Vec<usize> = v.split(',').map(by).collect(); self.models.clear(); let n = l.len(); for (i, t) in l.iter().enumerate() { let mut k = Look { num: [12, 9, 88, 23, 54, 7, 91, 15][i % 8], last: all()[*t].name.clone(), skin: (i * 3 + 2) % 7, hair: i % 2, ..Look::default() }; k.visor = [2, 0, 4, 1][i % 4]; let x = -(i as f32 - (n as f32 - 1.0) / 2.0) * 1.05; let m = self.model(*t, true, k, Vec2::new(x, 0.0), 0.0, false); self.models.push(m); } self.pick = l[0]; }
+            // Stars in their own drip, one of them turned round.
+            "drip" => { let (t, _) = v.split_once(',').unwrap_or((v, "")); let t = by(t); let l = [("QB", 0), ("WR", 0), ("RB", 0), ("CB", 0), ("DE", 0)].iter().filter_map(|&(p, k)| roster::at(t, p, k)).enumerate().map(|(i, p)| (p.look(), i == 2)).collect(); self.line(t, l, 0.84); self.screen = Screen::Uniforms; self.title = Some("drip"); }
+            "body" => { let t = by(v); let l = (0..5).map(|b| (Look { body: b, weight: [178, 192, 214, 236, 315][b], height: [73, 74, 74, 74, 76][b], hair: [1, 3, 4, 2, 5][b], bare: true, sleeves: 0, visor: 0, bands: 0, no_towel: true, hang: false, skin: 5, num: b as u32 + 1, last: BODIES[b].0.into(), ..Look::default() }, false)).collect(); self.line(t, l, 0.92); self.screen = Screen::Uniforms; self.title = Some("body"); }
+            "hair" => { let t = by(v); let l = (if self.title == Some("hair") { 6..11 } else { 1..6 }).map(|h| (Look { hair: h, no_helmet: true, skin: [5, 6, 4, 6, 1, 3, 2, 5, 7, 6][h - 1], hair_col: [0, 0, 0, 0, 2, 1, 1, 0, 0, 0][h - 1], num: h as u32, body: 2, last: HAIRS[h].into(), hang: false, mouth: 0, ..Look::default() }, false)).collect(); self.line(t, l, 0.66); for (i, m) in self.models.iter_mut().enumerate() { m.at.y = 0.0; m.yaw = if i % 2 == 0 { 0.45 } else { -0.45 }; } self.screen = Screen::Uniforms; self.title = Some("hair"); }
+            "side" => { for (i, m) in self.models.iter_mut().enumerate() { m.yaw = [0.8, 1.57, 2.4, 3.14, -0.8][i % 5]; m.anim.reset(&self.rig); } }
+            "arms" => { for (i, m) in self.models.iter_mut().enumerate() { m.hands = [Hands::Block, Hands::Reach(vec3(m.at.x, -0.4, 2.3)), Hands::Carry, Hands::Reach(vec3(m.at.x, -0.6, 1.2)), Hands::Ready][i % 5]; } }
+            "ball" => { let l = self.me.clone(); self.line(by(v), vec![(l, false)], 1.0); self.models[0].ball = true; self.models[0].hands = Hands::Show; self.models[0].yaw = 0.3; self.screen = Screen::Uniforms; self.title = Some("ball"); }
+            "bugs" => { self.screen = Screen::Bugs; }
+            "make" => { self.team = by("DET"); self.open_maker(true, true, v.parse().unwrap()); if v == "5" { let m = self.maker.as_mut().unwrap(); for n in ["SPD", "CTH", "RTE"] { let i = crate::career::stat(n); while m.points >= m.build.price(&m.look, i) + 3 && m.build.spent[i] < 3 { m.points -= m.build.price(&m.look, i); m.build.spent[i] += 1; } } } }
+            "draft" => { let l = Look { height: 73, weight: 205, ..self.me.clone() }; let c = crate::career::Career::new(l, Default::default(), 6, 4242); self.team = c.team; self.save.career = Some(c); self.drafted = true; self.open_career(); }
+            "season" => { self.drafted = false; let n: u32 = v.parse().unwrap(); if let Some(c) = &mut self.save.career { for _ in 0..n { c.sim(); } } self.open_career(); }
+            "set" => { self.save.bug = v.parse().unwrap(); self.screen = Screen::Settings; }
+            "game" => { let (a, b) = v.split_once(',').unwrap_or(("DET", "GB")); let t = [by(a), by(b)]; self.start_game(t, 1, 1, false, 4242); if let Some(m) = &mut self.game { m.t = 100.0; } }
+            "moss" => { let (a, b) = v.split_once(',').unwrap_or(("DET", "GB")); let t = [by(a), by(b)]; self.start_game(t, 1, 1, false, 77); let rig = self.rig.clone(); if let Some(m) = &mut self.game { m.t = 100.0; m.g.stage_moss(&rig); } }
+            "hit" => { let (a, b) = (by("DET"), by("GB")); let (n, pl) = v.split_once(',').unwrap_or((v, "8")); self.start_game([a, b], 1, 1, false, n.parse().unwrap()); let rig = self.rig.clone(); if let Some(m) = &mut self.game { m.t = 100.0; m.close = true; m.g.at = 40.0; m.g.pick_plays(Some(pl.parse().unwrap())); m.g.auto = true; m.g.line_up(&rig); } }
+            "drill" => { let (a, b) = (by("DET"), by("GB")); let k: usize = v.parse().unwrap(); self.start_game([a, b], 1, 1, false, 31 + k as u64); let rig = self.rig.clone(); if let Some(m) = &mut self.game { m.t = 100.0; m.close = true; m.g.stage_drill(&rig, [crate::body::Tackle::Wrap, crate::body::Tackle::HipDrop, crate::body::Tackle::Drag, crate::body::Tackle::Ankle, crate::body::Tackle::Stick][k]); } }
+            "rec" => {}
+            "drips" => { let k: usize = v[2..].parse().unwrap(); let l = (0..5).map(|i| { let b = Look { body: 3, last: String::new(), sleeves: 3, visor: 0, bands: 0, num: i as u32 + 1, skin: [6, 4, 2, 5, 1][i], hang: true, ..Look::default() }; (match k { 0 => Look { glove_kind: i + 1, gloves: [0, 0, 5, 2, 11][i], glove_col2: [1, 1, 2, 10, 0][i], sleeves: 0, last: GLOVES[i + 1].into(), ..b }, 1 => Look { sleeve_kind: i, sleeve_col: [1, 2, 0, 0, 1][i], sleeve_col2: [0, 1, 1, 1, 2][i], last: SLEEVES[i].into(), ..b }, _ => Look { sleeve_kind: (i + 5).min(7), sleeve_col: [2, 1, 0, 1, 1][i], sleeve_col2: [0, 2, 1, 0, 0][i], glove_kind: [6, 7, 5, 3, 2][i], last: SLEEVES[(i + 5).min(7)].into(), ..b } }, false) }).take(if k == 2 { 3 } else { 5 }).collect(); self.line(by(&v[..2]), l, 0.72); self.screen = Screen::Uniforms; self.title = Some("hair"); }
+            "mouth" => { let l = [1, 4, 8, 10, 11, 12].iter().map(|m| (Look { mouth: *m, hang: true, visor: 0, last: MOUTHS[*m].into(), skin: *m % 7, ..Look::default() }, false)).collect(); self.line(by(v), l, 0.60); for m in &mut self.models { m.at.y = 0.0; m.yaw = 0.0; } self.screen = Screen::Uniforms; self.title = Some("mouth"); }
+            "face" => { let t = by(v.split('/').next().unwrap()); let p = roster::at(t, "WR", 0).unwrap(); let o = v.split_once('/').map_or("", |x| x.1); let l = Look { mouth: 8, hang: true, visor: if o == "" { 7 } else { 0 }, no_helmet: o == "bare", hair: 4, black: true, skin: 4, ..p.look() }; self.line(t, vec![(l, false)], 1.0); self.models[0].yaw = 0.42; self.screen = Screen::Uniforms; self.title = Some("face"); }
+            "back" => { for m in &mut self.models { m.yaw = std::f32::consts::PI * 0.88; m.anim.reset(&self.rig); } }
+            "div" => { self.screen = Screen::Uniforms; self.models.clear(); let (c, d) = v.split_once(',').unwrap(); let l: Vec<usize> = (0..32).filter(|i| all()[*i].conf == c.parse::<usize>().unwrap() && all()[*i].div == d.parse::<usize>().unwrap()).collect(); for (i, t) in l.iter().enumerate() { for k in 0..2 { let j = i * 2 + k; let mut w = Look { num: [12, 88, 5, 24, 10, 81, 7, 21][j], last: all()[*t].name.clone(), skin: (j * 3 + 2) % 7, hair: (j / 2 + j) % 2, sleeves: j % 4, visor: [2, 0, 1, 4][(i + k) % 4], mouth: [1, 0, 2, 4][j % 4], towel: (j + 1) % 2, ..Look::default() }; w.gloves = [1, 2][k]; let x = -(j as f32 - 3.5) * 0.98 + if k == 0 { -0.08 } else { 0.08 }; let m = self.model(*t, k == 0, w, Vec2::new(x, 0.0), if k == 0 { 0.0 } else { 2.75 }, false); self.models.push(m); } } self.pick = l[0]; }
+            "away" => { for m in &mut self.models { m.home = false; } }
+            "team" => { self.team = by(v); self.cast(); self.screen = Screen::Menu; }
+            _ => { self.screen = Screen::Menu; self.cast(); } } }
+        if let Some(n) = what.strip_prefix("rec:") { let n: u32 = n.parse().unwrap(); if let Some(s) = &mut self.shot { s.need = 0; } if w % 2 == 0 { ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default())); } let _ = n; return; }
+        let need = if what.starts_with("menu") || what.starts_with("team") { 100 } else { 30 }; if let Some(s) = &mut self.shot { s.need = need; } if w == need { ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default())); }
+    }
+    /// Out to the edges of the glass, behind the notch.
+    pub fn glass(&self, r: Rect) -> Rect { let e = self.safe; Rect::from_min_max(r.min - vec2(e[0], e[1]), r.max + vec2(e[2], e[3])) }
+    /// Draws the 3D picture under everything else.
+    pub fn scene(&self, ui: &Ui, r: Rect, s: Shot) {
+        if self.shot.as_ref().is_some_and(|h| h.wait < h.need) { return; }
+        let (g, rig) = (self.gfx.clone(), self.rig.clone());
+        let r = self.glass(r);
+        ui.painter().add(egui::PaintCallback { rect: r, callback: Arc::new(egui_glow::CallbackFn::new(move |i, p| {
+            use egui_glow::glow::HasContext; let mut g = g.lock().unwrap(); let gl = p.gl();
+            if g.is_none() { match Gfx::new(gl, rig.clone()) { Ok(x) => *g = Some(x), Err(e) => { eprintln!("Graphics: {e}"); return; } } }
+            let v = i.viewport_in_pixels(); let fb = p.intermediate_fbo().or_else(|| unsafe { gl.get_parameter_framebuffer(egui_glow::glow::DRAW_FRAMEBUFFER_BINDING) });
+            g.as_mut().unwrap().paint(gl, &s, [v.left_px, v.from_bottom_px, v.width_px, v.height_px], fb);
+        })) });
+    }
+    pub fn stage(&self, eye: Vec3, at: Vec3, fov: f32, men: Vec<Man>, balls: Vec<(Vec3, glam::Quat)>) -> Shot { Shot { eye, at, fov, men, balls, home: self.team, time: self.t as f32, night: true, cheer: 0.5, lines: None, flip: false, stage: true, blur: 0.012, scale: crate::gfx::SHARP, score: [0, 0, self.team as i32, self.team as i32, 0, 0], rings: vec![] } }
+
+    fn menu(&mut self, ui: &mut Ui, r: Rect, dt: f32) {
+        let u = (r.height() / 720.0).min(r.width() / 1200.0); let t = self.t as f32; let into = if self.shot.is_some() { 9.0 } else { (self.t - self.born) as f32 };
+        self.models[0].yaw = 0.30 + (t * 0.35).sin() * 0.08;
+        let (men, balls) = self.stand(dt);
+        // Low and close, drifting slowly, him right of the middle.
+        let wide = r.width() / r.height(); let a = (t * 0.12).sin(); let side = -0.36 * wide;
+        let mut s = self.stage(vec3(side * 1.0 + a * 0.16, -3.55 - 0.05 * a, 0.86), vec3(side * 0.93, 0.0, 1.085), 32.0, men, balls); s.blur = 0.017; self.scene(ui, r, s);
+        let p = ui.painter().clone(); let team = &all()[self.team]; let main = rgb(team.main()); let full = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
+        let wide = self.glass(r); blend(&p, Rect::from_min_max(wide.min, pos2(r.left() + r.width() * 0.52, wide.bottom())), fade(NAVY, 0.96), Color32::TRANSPARENT, false);
+        blend(&p, Rect::from_min_max(pos2(wide.left(), r.bottom() - 210.0 * u), wide.max), Color32::TRANSPARENT, fade(NAVY, 0.96), true);
+        // Speed stripes, like the ones behind the ball in the logo.
+        let x = r.left() + (54.0 * u).max(r.width() * 0.045);
+        if let Some(m) = &self.mark { let w = 226.0 * u; let s = m.size_vec2(); let k = 1.0 - (1.0 - (into * 2.0).min(1.0)).powi(3); p.image(m.id(), Rect::from_min_size(pos2(x - 8.0 * u, r.top() + 22.0 * u - (1.0 - k) * 40.0 * u), vec2(w, w * s.y / s.x)), full, fade(Color32::WHITE, k)); }
+        let lit = self.hot; let mut y = r.top() + 232.0 * u;
+        for (i, (n, d)) in [("PLAY NOW", "Pick two teams and kick it off"), ("CAREER", "Get drafted. Win a ring."), ("MY PLAYER", "Body, hair, drip, name and number"), ("TEAMS", "All 32 teams and their real rosters"), ("SETTINGS", "Sound, controls, graphics")].into_iter().enumerate() {
+            let k = ((into - 0.12) * 2.6 - i as f32 * 0.22).clamp(0.0, 1.0); let k = 1.0 - (1.0 - k).powi(3);
+            let g = ui.ctx().animate_bool_with_time(egui::Id::new(("lit", i)), lit == i, 0.14); let h = (54.0 + 34.0 * g) * u;
+            let row = Rect::from_min_size(pos2(x - (1.0 - k) * 160.0 * u, y), vec2(400.0 * u, h)); let (hot, hit) = press(ui, row, ("menu", i)); if hot > 0.4 && self.shot.is_none() { self.hot = i; }
+            if g > 0.0 { let b = Rect::from_min_size(row.min + vec2(-14.0 * u, 2.0 * u), vec2((120.0 + 300.0 * g) * u, h - 6.0 * u)); slab(&p, b.translate(vec2(9.0 * u, 0.0)), fade(GOLD, g * k)); slab(&p, b, fade(RED, g * k)); }
+            let ty = row.top() + (27.0 - 1.0 * g) * u + 4.0 * g * u; text(&p, pos2(row.left() + (6.0 + 8.0 * g) * u, ty), Align2::LEFT_CENTER, n, black((36.0 + 12.0 * g) * u), fade(mix(Color32::from_rgb(214, 220, 234), Color32::WHITE, g), k));
+            if g > 0.3 { text(&p, pos2(row.left() + 8.0 * u, ty + 34.0 * u), Align2::LEFT_CENTER, d, semi(18.0 * u), fade(Color32::WHITE, (g - 0.3) * 1.3 * k)); }
+            y += h + 2.0 * u; if hit { self.hot = i; match i { 1 => { self.open_career(); return; } 2 => { self.open_maker(false, false, 1); return; } 4 => { self.screen = Screen::Settings; return; } _ => {} } if i == 0 { let other = (self.team + 1 + (self.seed() % 31) as usize) % 32; let seed = self.seed(); self.start_game([other, self.team], 1, seed as u32 % 5 + 1, false, seed); return; } if i == 3 { self.title = None; self.screen = Screen::Uniforms; let l = self.me.clone(); self.pick = self.team; self.models = vec![self.model(self.team, true, l.clone(), Vec2::new(0.55, 0.0), 0.0, false), self.model(self.team, false, l, Vec2::new(-0.55, 0.0), 2.75, false)]; return; } }
+        }
+        // His card: number, name, team.
+        let l = self.me.clone(); let lg = self.logo(ui.ctx(), self.team); let c = Rect::from_min_size(pos2(r.right() - (54.0 * u).max(r.width() * 0.045) - 430.0 * u, r.bottom() - 116.0 * u), vec2(430.0, 84.0) * u);
+        slab(&p, c, fade(Color32::from_rgb(4, 12, 38), 0.88)); let nb = Rect::from_min_size(c.min, vec2(104.0 * u, c.height())); slab(&p, nb, main); text(&p, nb.center() + vec2(8.0 * u, 0.0), Align2::CENTER_CENTER, l.num, black(66.0 * u), on(main));
+        text(&p, pos2(nb.right() + 26.0 * u, c.top() + 32.0 * u), Align2::LEFT_CENTER, format!("{} {}", l.first, l.last).to_uppercase(), black(40.0 * u), Color32::WHITE);
+        text(&p, pos2(nb.right() + 22.0 * u, c.top() + 62.0 * u), Align2::LEFT_CENTER, format!("WR   {}'{}\"   {} LB   {}", l.height / 12, l.height % 12, l.weight, BODIES[l.body].0.to_uppercase()), semi(18.0 * u), Color32::from_rgb(190, 200, 220));
+        if let Some(g) = lg { p.image(g.id(), Rect::from_center_size(pos2(c.right() - 46.0 * u, c.center().y), vec2(70.0, 70.0) * u), full, Color32::WHITE); }
+        text(&p, pos2(x, r.bottom() - 34.0 * u), Align2::LEFT_CENTER, format!("{}  |  {}", team.full(), team.place), semi(17.0 * u), GREY);
+    }
+    fn uniforms(&mut self, ui: &mut Ui, r: Rect, dt: f32) {
+        let n = self.models.len() as f32; let shots = self.shot.is_some(); self.team = self.pick;
+        let (men, balls) = self.stand(dt);
+        let wide = r.width() / r.height(); let w = self.models.iter().map(|m| m.at.x.abs()).fold(0.0, f32::max) * 2.0;
+        let (eye, at, fov) = match self.title { Some("face") => (vec3(0.10, -1.25, 1.74), vec3(0.0, -0.05, 1.72), 34.0), Some("ball") => (vec3(-0.05, -1.75, 1.42), vec3(0.0, 0.0, 1.38), 34.0), Some("mouth") => (vec3(0.0, -4.6, 1.66), vec3(0.0, 0.0, 1.66), 12.5), Some("hair") => { let d = (w + 0.75) / wide / 0.4663; (vec3(0.0, -d.max(1.6), 1.74), vec3(0.0, 0.0, 1.62), 26.25) } Some(_) => { let d = ((w + 1.15) / wide / 0.4663).max(4.6); (vec3(0.0, -d, 0.98), vec3(0.0, 0.0, 0.985), 26.25) } _ => { let far = if shots { ((n * 1.02 + 0.3) / wide / 0.61).max(3.3) } else { 4.0 }; (vec3(0.0, -far, 1.12), vec3(0.0, 0.0, 1.0), 34.0) } };
+        self.scene(ui, r, self.stage(eye, at, fov, men, balls));
+        if let (true, Some(k)) = (shots, self.title) { let p = ui.painter().clone(); let u = r.height() / 720.0; let tm = &all()[self.pick]; let main = rgb(tm.main());
+            if k != "face" && k != "ball" { blend(&p, Rect::from_min_max(pos2(self.glass(r).left(), r.bottom() - 120.0 * u), self.glass(r).max), Color32::TRANSPARENT, fade(NAVY, 0.9), true);
+                let vp = glam::Mat4::perspective_rh_gl(fov.to_radians(), wide, 0.25, 500.0) * glam::Mat4::look_at_rh(eye, at, Vec3::Z);
+                for m in &self.models { let q = vp.project_point3(vec3(m.at.x, m.at.y, 0.0)); let x = r.center().x + q.x * r.width() * 0.5; text(&p, pos2(x, r.bottom() - 26.0 * u), Align2::CENTER_CENTER, m.look.last.to_uppercase(), black(if k == "hair" { 24.0 } else { 32.0 } * u), Color32::WHITE); } }
+            if k == "drip" { let g = self.logo(ui.ctx(), self.pick); let c = Rect::from_min_size(r.min + vec2(24.0, 20.0) * u, vec2(400.0, 62.0) * u); slab(&p, c, main); text(&p, c.left_center() + vec2(92.0 * u, 0.0), Align2::LEFT_CENTER, tm.name.to_uppercase(), black(46.0 * u), on(main)); if let Some(g) = g { p.image(g.id(), Rect::from_center_size(c.left_center() + vec2(50.0 * u, 0.0), vec2(74.0, 74.0) * u), Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)), Color32::WHITE); } } }
+        if shots { return; }
+        let u = (r.height() / 720.0).min(r.width() / 1100.0); let p = ui.painter().clone(); let ctx = ui.ctx().clone();
+        blend(&p, Rect::from_min_max(pos2(self.glass(r).left(), r.bottom() - 190.0 * u), self.glass(r).max), Color32::TRANSPARENT, fade(NAVY, 0.95), true);
+        let c = r.width() / 17.0;
+        for i in 0..all().len() { let q = Rect::from_center_size(pos2(r.left() + c * (0.5 + (i % 16) as f32) + c * 0.5, r.bottom() - 112.0 * u + (i / 16) as f32 * 64.0 * u), vec2(c * 0.94, 58.0 * u)); let (hot, hit) = press(ui, q, ("team", i)); if i == self.pick || hot > 0.0 { slab(&p, q, fade(rgb(all()[i].main()), if i == self.pick { 0.85 } else { hot * 0.4 })); } if let Some(l) = self.logo(&ctx, i) { let s = (c * 0.8).min(50.0 * u); p.image(l.id(), Rect::from_center_size(q.center(), vec2(s, s)), Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)), Color32::WHITE); } if hit { self.pick = i; for m in &mut self.models { m.team = i; } } }
+        text(&p, r.left_top() + vec2(46.0, 34.0) * u, Align2::LEFT_TOP, all()[self.pick].full().to_uppercase(), black(56.0 * u), Color32::WHITE); text(&p, r.left_top() + vec2(48.0, 92.0) * u, Align2::LEFT_TOP, &all()[self.pick].place, semi(22.0 * u), GREY);
+        let q = Rect::from_min_size(r.right_top() + vec2(-190.0, 40.0) * u, vec2(130.0, 44.0) * u); let (hot, hit) = press(ui, q, "back"); slab(&p, q, mix(fade(NAVY, 0.7), RED, hot)); text(&p, q.center(), Align2::CENTER_CENTER, "BACK", black(28.0 * u), Color32::WHITE); if hit { self.team = self.pick; self.save.team = Some(self.team); self.keep(); self.home(); }
+    }
+}
+/// Where the ball sits: against the palm in a picture, or tucked away under the arm.
+pub fn tucked(rig: &Rig, a: &Anim, heft: f32, show: bool) -> (Vec3, glam::Quat) {
+    let c = a.pose.rot[rig.id.spine[2]]; let (h, q) = a.hand(rig, 1);
+    if show { let (f, n) = rig.palm(1); return (h + q * (f * 0.075 + n * 0.104), c * glam::Quat::from_rotation_arc(Vec3::Z, vec3(0.95, -0.05, 0.26).normalize()) * glam::Quat::from_rotation_z(2.2)); }
+    let el = a.pose.at[rig.id.low[1]]; let d = (h - el).normalize_or(Vec3::Y);
+    (el.lerp(h, 0.80) + c * vec3(0.055 - 0.02 * heft, -0.055, 0.035), glam::Quat::from_rotation_arc(Vec3::Z, d))
+}

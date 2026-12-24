@@ -1,0 +1,53 @@
+//! How a player looks: his team's uniform and his own drip.
+use crate::teams::{all, hex, Kit, Rgb, Team};
+use serde::{Deserialize, Serialize};
+
+/// Places in the list of colors the shader reads.
+pub const SLOTS: usize = 32;
+pub const SKIN: [&str; 8] = ["F1C9A5", "E0AC7E", "C68A5C", "A66B42", "8A5636", "6E4128", "4F2D1C", "382015"];
+pub const COLORS: [(&str, &str); 12] = [("Team", ""), ("White", "F2F3F5"), ("Black", "111114"), ("Red", "D01628"), ("Blue", "1C5FD0"), ("Green", "17803D"), ("Gold", "E2B13C"), ("Orange", "F2650F"), ("Purple", "6B2FC4"), ("Pink", "FF5FA8"), ("Volt", "D8FF2E"), ("Chrome", "C9CFD6")];
+pub const VISORS: [&str; 8] = ["None", "Clear", "Smoke", "Black", "Gold", "Blue", "Pink", "Rainbow"];
+pub const MOUTHS: [&str; 13] = ["None", "White", "Black", "Red", "Gold grill", "Volt", "Pink", "Team", "Iced out", "Blue", "Fangs", "Flame", "Camo"];
+pub const HAIRS: [&str; 11] = ["Bald", "Fade", "Long dreads", "Short dreads", "Braids", "Afro", "Long hair", "Curls", "Ponytail", "Mohawk", "Twists"];
+pub const HAIR_COLS: [&str; 7] = ["Black", "Brown", "Blond", "Red", "Grey", "Platinum", "Pink"];
+/// How soft and how muscled each body is.
+pub const BODIES: [(&str, f32, f32); 5] = [("Slim", 0.0, -0.22), ("Lean", 0.03, 0.14), ("Standard", 0.06, 0.38), ("Muscle", 0.05, 1.15), ("Heavy", 0.42, 0.30)];
+pub const GLOVES: [&str; 8] = ["None", "Classic", "Striped", "Camo", "Two tone", "Chrome", "Padded", "Bolt"];
+pub const SLEEVES: [&str; 8] = ["Full", "Half", "Forearm", "Rings", "Camo", "Fade", "Padded", "Wave"];
+pub const SIDES: [&str; 4] = ["None", "Left", "Right", "Both"];
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Look { pub first: String, pub last: String, pub num: u32, pub skin: usize, /** His own tone, when it is known. */ pub tone: String, /** Feet and inches as inches. */ pub height: u32, pub weight: u32, pub visor: usize, pub mouth: usize, pub sleeves: usize, pub sleeve_col: usize, pub gloves: usize, pub bands: usize, pub band_col: usize, pub towel: usize, pub hair: usize, pub hair_col: usize, pub cleats: usize, pub socks: usize, pub black: bool, pub tights: usize, /** Which of `BODIES`. */ pub body: usize, /** The mouthpiece swings from the facemask instead of being in. */ pub hang: bool, /** No gloves. */ pub bare: bool, pub glove_kind: usize, pub glove_col2: usize, pub sleeve_kind: usize, pub sleeve_col2: usize, pub no_towel: bool, pub no_helmet: bool }
+impl Default for Look { fn default() -> Self { Look { first: "Jay".into(), last: "Rubi".into(), num: 1, skin: 4, tone: String::new(), height: 73, weight: 205, visor: 2, mouth: 1, sleeves: 2, sleeve_col: 1, gloves: 1, bands: 1, band_col: 2, towel: 1, hair: 2, hair_col: 0, cleats: 1, socks: 0, black: true, tights: 0, body: 3, hang: true, bare: false, glove_kind: 1, glove_col2: 0, sleeve_kind: 0, sleeve_col2: 0, no_towel: false, no_helmet: false } } }
+impl Look {
+    pub fn tall(&self) -> f32 { self.height as f32 * 0.0254 / 1.93 }
+    /// How much bulkier than the lean body he was sculpted as.
+    pub fn heft(&self) -> f32 { let lean = 205.0 * (self.height as f32 / 74.0).powi(2); let b = BODIES[self.body.min(4)]; (b.1 + ((self.weight as f32 / lean - 1.0) / 0.62).clamp(-0.05, 0.85) * if self.body == 3 { 0.35 } else { 1.0 }).clamp(-0.06, 0.82) }
+    /// How much muscle is on his arms, legs, chest and back.
+    pub fn buff(&self) -> f32 { BODIES[self.body.min(4)].2 }
+}
+/// Everything the shader needs to dress one player.
+#[derive(Clone, PartialEq)]
+pub struct Dress { pub col: [[f32; 4]; SLOTS], pub hide: i32, pub num: u32, pub name: [i32; 14], pub logo: usize, pub flip: bool, pub band: bool, /** The hair's part of the mesh, or -1. */ pub hair: i32, pub buff: f32, pub open: bool }
+pub fn letter(c: char) -> i32 { match c.to_ascii_uppercase() { d @ '0'..='9' => d as i32 - 48, d @ 'A'..='Z' => d as i32 - 55, '-' => 36, '.' => 37, '\'' => 38, _ => 39 } }
+pub fn dress(team: usize, home: bool, l: &Look) -> Dress {
+    let t: &Team = &all()[team]; let k: &Kit = if home { &t.home } else { &t.away };
+    let pick = |c: usize, own: Rgb| if c == 0 { own } else { hex(COLORS[c.min(11)].1) };
+    let mut col = [[0.0, 0.0, 0.0, 1.0]; SLOTS];
+    let mut set = |i: usize, c: Rgb, a: f32| col[i] = [c[0], c[1], c[2], a];
+    set(0, k.jersey, 1.0); set(1, k.num, 1.0); set(2, k.edge, 1.0); set(3, k.sleeve[0], 1.0); set(4, k.sleeve[1], 1.0);
+    set(5, k.pants, 1.0); set(6, k.stripe, 1.0); set(7, k.socks, 1.0); set(8, pick(l.socks, k.socks), 1.0);
+    set(10, t.shell, 1.0); set(11, t.band.unwrap_or(t.shell), if t.band.is_some() { 1.0 } else { 0.0 }); set(12, t.mask, 1.0);
+    set(13, if l.bare { if l.tone.is_empty() { hex(SKIN[l.skin.min(7)]) } else { hex(&l.tone) } } else { pick(l.gloves, k.sleeve[0]) }, if l.bare { 0.0 } else { l.glove_kind.clamp(1, 7) as f32 }); set(27, pick(l.glove_col2, k.jersey), 1.0); set(28, pick(l.sleeve_col2, k.jersey), 1.0); set(14, k.jersey, 1.0);
+    set(15, if l.tone.is_empty() { hex(SKIN[l.skin.min(7)]) } else { hex(&l.tone) }, if l.black { 1.0 } else { 0.0 });
+    let sl = pick(l.sleeve_col, k.sleeve[0]); let sk = (l.sleeve_kind.min(7) + 1) as f32; set(16, sl, (l.sleeves & 1) as f32 * sk); set(17, sl, (l.sleeves >> 1 & 1) as f32 * sk);
+    set(18, pick(l.band_col, k.sleeve[0]), l.bands as f32); set(19, pick(l.cleats, k.jersey), 1.0); set(20, k.sleeve[0], 1.0);
+    let v = [("000000", 0.0), ("BFD4E0", 0.16), ("1A1D22", 0.72), ("050507", 0.96), ("C98A1E", 0.80), ("1F62C8", 0.80), ("D9479A", 0.78), ("7A3FE0", 1.80)][l.visor.min(7)]; set(21, hex(v.0), v.1);
+    let mc = if l.mouth == 7 { k.sleeve[0] } else { hex(["F4F4F4", "F4F4F4", "131316", "D01628", "E8B23A", "D8FF2E", "FF5FA8", "", "DCE6F0", "2C7BFF", "9C0A14", "F2650F", "4E6B2E"][l.mouth.min(12)]) }; set(22, mc, match l.mouth { 4 => 1.0, 8 => 2.0, 10 => 3.0, 11 => 4.0, 12 => 5.0, _ => 0.0 });
+    set(26, if l.mouth == 2 { [0.9; 3] } else { hex("131316") }, 1.0);
+    set(23, pick(l.towel, k.jersey), 1.0); set(24, hex(["1A1310", "4A2D18", "C9A45C", "A33A1C", "8F9398", "E9E4D6", "FF7AB8"][l.hair_col.min(6)]), if l.hair == 0 { 0.0 } else { 1.0 });
+    set(25, pick(l.tights, k.jersey), if l.tights > 0 { 1.0 } else { 0.0 });
+    let mut hide = 0; for (p, on) in [(19, l.visor > 0 && !l.no_helmet), (20, l.mouth > 0 && !l.hang), (23, l.mouth > 0 && l.hang && !l.no_helmet), (21, !l.no_towel), (22, false), (6, l.bands > 0), (15, !l.no_helmet), (16, !l.no_helmet), (17, !l.no_helmet), (18, !l.no_helmet)] { if !on { hide |= 1 << p; } }
+    let mut name = [39; 14]; for (i, c) in l.last.chars().take(14).enumerate() { name[i] = letter(c); }
+    Dress { col, hide, num: l.num % 100, name, logo: team, flip: t.flip, band: t.band.is_some(), hair: if l.hair < 2 { -1 } else { 38 + 2 * l.hair as i32 + l.no_helmet as i32 }, buff: l.buff(), open: l.no_helmet }
+}

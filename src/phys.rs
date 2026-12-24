@@ -1,0 +1,234 @@
+//! Bodies that fall the way real ones do: sixteen solid parts each, held at the joints by muscles, that step to keep their balance, grab hold and break their fall.
+use crate::body::{ramp, Pose, Rig, Tackle, NB};
+use glam::{vec3, Quat, Vec3};
+use std::f32::consts::PI;
+
+pub const PELVIS: usize = 0; pub const BELLY: usize = 1; pub const CHEST: usize = 2; pub const HEAD: usize = 3; pub const ARM: usize = 4; pub const FORE: usize = 6; pub const HAND: usize = 8; pub const THIGH: usize = 10; pub const SHIN: usize = 12; pub const FOOT: usize = 14;
+const N: usize = 16;
+const H: f32 = 1.0 / 600.0;
+const STEP: f32 = 0.21;
+/// How fast a tackler tries to run someone over, in metres a second.
+const DRIVE: f32 = 2.6;
+
+#[derive(Clone, Copy)]
+struct Solid { m: f32, im: f32, /** How easily it turns, around its own axes. */ ii: Vec3, own: Quat, x: Vec3, q: Quat, v: Vec3, w: Vec3, x0: Vec3, q0: Quat, /** Middle and ends from the middle, at rest. */ mid: Vec3, a: Vec3, b: Vec3, r: f32 }
+impl Solid {
+    fn at(&self, p: Vec3) -> Vec3 { self.x + self.q * p }
+    fn was(&self, p: Vec3) -> Vec3 { self.x0 + self.q0 * p }
+    fn less(&self, t: Vec3) -> Vec3 { let r = self.q * self.own; r * ((r.inverse() * t) * self.ii) }
+    fn give(&self, arm: Vec3, n: Vec3) -> f32 { let c = arm.cross(n); self.im + c.dot(self.less(c)) }
+    fn shove(&mut self, arm: Vec3, j: Vec3) { self.x += j * self.im; self.spin(arm.cross(j)); }
+    fn spin(&mut self, j: Vec3) { let t = self.less(j); self.q = (Quat::from_scaled_axis(t) * self.q).normalize(); }
+    fn force(&mut self, arm: Vec3, f: Vec3) { self.v += f * self.im * H; self.w += self.less(arm.cross(f)) * H; }
+    fn torque(&mut self, t: Vec3) { self.w += self.less(t) * H; }
+    fn speed(&self, arm: Vec3) -> Vec3 { self.v + self.w.cross(arm) }
+    fn low(&self) -> f32 { self.at(self.a).z.min(self.at(self.b).z) - self.r }
+}
+#[derive(Clone, Copy)]
+enum Limit { /** No farther from this direction than this. */ Cone(Vec3, f32), /** Folds one way around this. */ Fold(Vec3, f32) }
+impl Limit {
+    fn keep(self, d: Vec3, dir: Vec3) -> Vec3 { match self {
+        Limit::Cone(c, most) => { let a = c.angle_between(d); if a <= most { d } else { let x = c.cross(d).normalize_or(c.any_orthonormal_vector()); Quat::from_axis_angle(x, most) * c } }
+        Limit::Fold(n, most) => { let side = d.dot(n).clamp(-0.12, 0.12); let f = (d - n * d.dot(n)).normalize_or(dir); let z = (dir - n * dir.dot(n)).normalize(); let a = z.cross(f).dot(n).atan2(z.dot(f)); let a = if a < -1.2 { most } else { a.clamp(-0.02, most) }; (Quat::from_axis_angle(n, a) * z * (1.0 - side * side).sqrt() + n * side).normalize() }
+    } }
+}
+#[derive(Clone, Copy)]
+struct Hinge { p: usize, c: usize, /** The way the child points at rest. */ dir: Vec3, limit: Limit, turn: f32, hard: f32, /** Where it is on each. */ rp: Vec3, rc: Vec3, /** How the muscles hold it. */ aim: Quat }
+#[derive(Clone, Copy, PartialEq)]
+enum Foot { Air, Down(Vec3), Step { from: Vec3, to: Vec3, at: f32 } }
+#[derive(Clone)]
+pub struct Body { l: [Solid; N], j: [Hinge; 15], first: [Quat; NB], tall: f32,
+    feet: [Foot; 2], last: usize, /** How well it can still stand, 0 to 1. */ able: f32, down: f32, v: Vec3, way: Vec3, /** Where each hand has a hold: a part of the other one, and a spot on it. */ grab: [Option<(usize, Vec3)>; 2], land: bool, /** When it was hit. */ hit: Option<f32>, t: f32,
+    pub tuck: bool, pub fight: f32, pub dived: bool, /** How hard it was knocked by others this time round, and which way. */ pub felt: Vec3, pub hard: f32 }
+fn short(q: Quat) -> Vec3 { let q = q.normalize(); (if q.w < 0.0 { -q } else { q }).to_scaled_axis() }
+fn twist(q: Quat, n: Vec3) -> f32 { let a = 2.0 * vec3(q.x, q.y, q.z).dot(n).atan2(q.w); if a > PI { a - 2.0 * PI } else if a < -PI { a + 2.0 * PI } else { a } }
+fn flat(v: Vec3) -> Vec3 { vec3(v.x, v.y, 0.0) }
+fn two(l: &mut [Solid], a: usize, b: usize) -> (&mut Solid, &mut Solid) { if a < b { let (x, y) = l.split_at_mut(b); (&mut x[a], &mut y[0]) } else { let (x, y) = l.split_at_mut(a); (&mut y[0], &mut x[b]) } }
+fn near(a: Vec3, b: Vec3, c: Vec3, d: Vec3) -> (Vec3, Vec3) {
+    let (u, v, w) = (b - a, d - c, a - c); let (uu, uv, vv, uw, vw) = (u.dot(u), u.dot(v), v.dot(v), u.dot(w), v.dot(w)); let k = uu * vv - uv * uv;
+    let s = if k > 1e-9 { ((uv * vw - vv * uw) / k).clamp(0.0, 1.0) } else { 0.5 }; let t = if vv > 1e-9 { ((uv * s + vw) / vv).clamp(0.0, 1.0) } else { 0.0 }; let s = if uu > 1e-9 { ((uv * t - uw) / uu).clamp(0.0, 1.0) } else { 0.0 };
+    (a + u * s, c + v * t)
+}
+/// The bone each part goes with.
+fn bones(rig: &Rig) -> [usize; N] { let i = &rig.id; [i.pelvis, i.spine[0], i.spine[2], i.head, i.up[0], i.up[1], i.low[0], i.low[1], i.hand[0], i.hand[1], i.thigh[0], i.thigh[1], i.calf[0], i.calf[1], i.foot[0], i.foot[1]] }
+impl Body {
+    /// `old` is the pose a moment before, so arms and legs carry on the way they were swinging. `hit` lands at height `high`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(rig: &Rig, pose: &Pose, old: Option<(&Pose, f32)>, vel: Vec3, hit: Vec3, high: f32, tall: f32, fat: f32) -> Body {
+        let id = &rig.id; let a = |i: usize| rig.bones[i].at * tall; let (x, z) = (Vec3::X, Vec3::Z); let bone = bones(rig);
+        let hips = (a(id.thigh[0]) + a(id.thigh[1])) * 0.5; let tops = (a(id.up[0]) + a(id.up[1])) * 0.5; let (lx, sx) = (a(id.thigh[0]).x - hips.x, a(id.up[0]).x - tops.x); let (belly, chest, head) = (a(id.spine[0]), a(id.spine[2]), a(id.head));
+        let palm = [0, 1].map(|q| rig.palm(q).0);
+        let part = |k: usize| -> (f32, Vec3, Vec3, f32, f32) { let q = k % 2; match k {
+            PELVIS => (13.0, hips + x * lx * 0.6 - z * 0.01, hips - x * lx * 0.6 - z * 0.01, 0.135, 0.22),
+            BELLY => (11.0, (belly + chest) * 0.5 - x * 0.03, (belly + chest) * 0.5 + x * 0.03, 0.135, 0.42),
+            CHEST => (24.0, tops + x * sx * 0.55 - z * 0.09, tops - x * sx * 0.55 - z * 0.09, 0.165, 0.24),
+            HEAD => (7.0, head + z * 0.05 * tall, head + z * 0.10 * tall - Vec3::Y * 0.01, 0.15, 0.0),
+            4 | 5 => (3.2, a(id.up[q]), a(id.low[q]), 0.062, 0.20), 6 | 7 => (2.0, a(id.low[q]), a(id.hand[q]), 0.048, 0.20), 8 | 9 => (0.9, a(id.hand[q]), a(id.hand[q]) + palm[q] * 0.135 * tall, 0.035, 0.0),
+            10 | 11 => (10.0, a(id.thigh[q]), a(id.calf[q]), 0.082, 0.28), 12 | 13 => (4.6, a(id.calf[q]), a(id.foot[q]), 0.058, 0.20),
+            _ => { let f = a(id.foot[q]); let low = 0.042 * tall; (1.8, vec3(f.x, f.y + 0.045 * tall, low), vec3(f.x + if q == 0 { 0.02 } else { -0.02 }, f.y - 0.20 * tall, low), 0.042, 0.0) } } };
+        let l: [Solid; N] = std::array::from_fn(|k| {
+            let (m, p, q, r, f) = part(k); let m = m * tall.powi(3) * (1.0 + 0.5 * fat); let r = r * tall * (1.0 + fat * f); let mid = (p + q) * 0.5; let len = p.distance(q); let b = bone[k];
+            let (iz, ix) = (0.5 * m * r * r, m * (len * len / 12.0 + r * r * 0.4)); let turn = pose.rot[b]; let at = pose.at[b] + turn * (mid - a(b));
+            let (mut v, mut w) = (vel, Vec3::ZERO);
+            if let Some((o, dt)) = old { if dt > 1e-3 { let before = o.at[b] + o.rot[b] * (mid - a(b)); let own = ((at - before) - (pose.at[0] - o.at[0])) / dt; v += own.clamp_length_max(5.0); w = (short(turn * o.rot[b].inverse()) / dt).clamp_length_max(10.0); } }
+            // The nearer to where he was hit, the more of it a part takes.
+            v += hit * (0.35 + 0.95 * (-(((at.z - high) / 0.42).powi(2))).exp());
+            Solid { m, im: 1.0 / m, ii: vec3(1.0 / ix, 1.0 / ix, 1.0 / iz) / 1.4, own: Quat::from_rotation_arc(z, (q - p).normalize_or(z)), x: at, q: turn, v, w, x0: at, q0: turn, mid, a: p - mid, b: q - mid, r }
+        });
+        let deg = |d: f32| d.to_radians();
+        let tie = |p: usize, c: usize, at: usize, dir: Vec3, limit: Limit, turn: f32, hard: f32| { let w = pose.at[at]; let (o, u) = (&l[p], &l[c]); Hinge { p, c, dir: dir.normalize(), limit, turn: deg(turn), hard, rp: o.q.inverse() * (w - o.x), rc: u.q.inverse() * (w - u.x), aim: (o.q.inverse() * u.q).normalize() } };
+        let arm = |q: usize| { let s = if q == 0 { 1.0 } else { -1.0 }; let (u, v) = (a(id.low[q]) - a(id.up[q]), a(id.hand[q]) - a(id.low[q])); let n = u.normalize().cross(v.normalize()); let n = if n.length() > 0.12 { n } else { u.cross(-Vec3::Y) }.normalize_or(z);
+            [tie(CHEST, ARM + q, id.up[q], u, Limit::Cone(vec3(0.62 * s, -0.72, 0.05).normalize(), deg(96.0)), 75.0, 60.0), tie(ARM + q, FORE + q, id.low[q], v, Limit::Fold(n, deg(135.0)), 80.0, 45.0), tie(FORE + q, HAND + q, id.hand[q], palm[q], Limit::Cone(palm[q], deg(65.0)), 35.0, 9.0)] };
+        let leg = |q: usize| { let s = if q == 0 { 1.0 } else { -1.0 }; let (u, v) = (a(id.calf[q]) - a(id.thigh[q]), a(id.foot[q]) - a(id.calf[q]));
+            [tie(PELVIS, THIGH + q, id.thigh[q], u, Limit::Cone(vec3(0.28 * s, -0.78, -0.62).normalize(), deg(72.0)), 35.0, 170.0), tie(THIGH + q, SHIN + q, id.calf[q], v, Limit::Fold(u.cross(Vec3::Y).normalize_or(x), deg(140.0)), 12.0, 110.0), tie(SHIN + q, FOOT + q, id.foot[q], -Vec3::Y, Limit::Cone(vec3(0.0, -1.0, -0.25).normalize(), deg(38.0)), 20.0, 25.0)] };
+        let back = Limit::Cone(vec3(0.0, -0.17, 1.0).normalize(), deg(26.0)); let (a0, a1, l0, l1) = (arm(0), arm(1), leg(0), leg(1));
+        let j = [tie(PELVIS, BELLY, id.spine[0], z, back, 18.0, 260.0), tie(BELLY, CHEST, id.spine[2], z, back, 18.0, 260.0), tie(CHEST, HEAD, id.neck, z, Limit::Cone(vec3(0.0, -0.1, 1.0).normalize(), deg(42.0)), 60.0, 45.0), a0[0], a0[1], a0[2], a1[0], a1[1], a1[2], l0[0], l0[1], l0[2], l1[0], l1[1], l1[2]];
+        Body { l, j, first: pose.rot, tall, feet: [Foot::Air; 2], last: 1, able: 1.0, down: 0.0, v: vel, way: flat(vel).normalize_or(-Vec3::Y), grab: [None; 2], land: false, hit: None, t: 0.0, tuck: false, fight: 0.0, dived: false, felt: Vec3::ZERO, hard: 0.0 }
+    }
+    /// Brings its speed toward this.
+    pub fn nudge(&mut self, v: Vec3, k: f32) { for o in &mut self.l { o.v = o.v.lerp(v, k); } }
+    pub fn holds(&self) -> bool { self.grab.iter().any(|g| g.is_some()) }
+    /// Middle and speed of the weight.
+    fn mean(&self) -> (Vec3, Vec3) { let m: f32 = self.l.iter().map(|o| o.m).sum(); (self.l.iter().map(|o| o.x * o.m).sum::<Vec3>() / m, self.l.iter().map(|o| o.v * o.m).sum::<Vec3>() / m) }
+    /// The bones where the parts are now.
+    pub fn pose(&self, rig: &Rig) -> Pose {
+        let id = &rig.id; let bone = bones(rig); let f = &self.first; let mut rot = [Quat::IDENTITY; NB]; let q = |k: usize| self.l[k].q; let (belly, chest) = (q(BELLY), q(CHEST));
+        for b in 0..NB { rot[b] = if let Some(k) = bone.iter().position(|x| *x == b) { q(k) } else if b == id.spine[1] { let own = f[id.spine[0]].slerp(f[id.spine[2]], 0.5).inverse() * f[b]; belly.slerp(chest, 0.5) * own } else if b == id.neck { chest.slerp(q(HEAD), 0.5) } else { let u = rig.bones[b].up; rot[u] * f[u].inverse() * f[b] }.normalize(); }
+        let p = &self.l[PELVIS]; rig.place(p.x + p.q * (rig.bones[id.pelvis].at * self.tall - p.mid), &rot, self.tall)
+    }
+}
+/// Who has hold of whom.
+pub type Link = (usize, usize, Tackle);
+/// Moves loose bodies on by `dt`. Those from `free` on are men on their feet: solid, but they carry themselves.
+pub fn run(men: &mut [Body], free: usize, links: &[Link], dt: f32) {
+    let subs = ((dt / H).round() as usize).clamp(1, 40); if free == 0 { return; }
+    let hunts: Vec<Option<(usize, Tackle)>> = (0..men.len()).map(|n| links.iter().find(|l| l.0 == n).map(|l| (l.1, l.2))).collect(); let foe: Vec<Option<usize>> = (0..men.len()).map(|n| hunts[n].map(|h| h.0).or_else(|| links.iter().find(|l| l.1 == n).map(|l| l.0))).collect();
+    for m in men.iter_mut() { m.felt = Vec3::ZERO; m.hard = 0.0; }
+    for n in 0..free { let to = foe[n].map(|o| flat(men[o].l[PELVIS].x - men[n].l[PELVIS].x)); men[n].think(dt, hunts[n], to); 
+        // Hands that hold on work their way around to the back, where they meet.
+        if let (Some((o, _)), true) = (hunts[n], men[n].down < 0.4) { let way = men[n].way; for q in 0..2 { let Some((b, on)) = men[n].grab[q] else { continue }; if b > CHEST { continue; }
+            let c = &men[o].l[b]; let r = c.r + 0.03; let way = c.q.inverse() * way; let side = if q == 0 { 1.0 } else { -1.0 }; let a = short(Quat::from_rotation_arc_2d(way.truncate().normalize_or(glam::Vec2::Y), on.truncate().normalize_or(glam::Vec2::Y))).z;
+            let a2 = a + (0.22 * side - a).clamp(-6.0 * dt, 6.0 * dt); let d = Quat::from_rotation_z(a2 - a) * flat(on).normalize_or(Vec3::Y) * r; men[n].grab[q] = Some((b, vec3(d.x, d.y, on.z + (0.03 * side - on.z) * 0.1))); } } }
+    let mut l: Vec<Solid> = men.iter().flat_map(|m| m.l).collect();
+    // Which bodies are close enough to matter.
+    let mut pairs: Vec<(usize, usize, bool)> = vec![];
+    for a in 0..men.len() { for b in a..men.len() { if a >= free { continue; } if a != b && l[a * N].x.distance_squared(l[b * N].x) > 6.5 { continue; } let link = |t: usize, c: usize| hunts[t].is_some_and(|h| h.0 == c);
+        for i in 0..N { for k in if a == b { i + 1 } else { 0 }..N {
+            if a == b { let tied = |x: usize, y: usize| men[a].j.iter().any(|j| (j.p, j.c) == (x, y) || (j.p, j.c) == (y, x)); if tied(i, k) || (0..N).any(|c| tied(i, c) && tied(c, k)) || (HAND..HAND + 2).contains(&i) && (HAND..HAND + 2).contains(&k) { continue; } }
+            // Hands go round a man, they don't bounce off him.
+            let hand = |i: usize, k: usize| (FORE..HAND + 2).contains(&i) && (k <= CHEST || (HAND..SHIN + 2).contains(&k)); if a != b && (link(a, b) && hand(i, k) || link(b, a) && hand(k, i)) { continue; }
+            pairs.push((a * N + i, b * N + k, a == b)); } } } }
+    for _ in 0..subs {
+        // Muscles let go of how the arms were when he caught it.
+        for n in 0..free { if men[n].tuck { for k in 3..9 { let j = &mut men[n].j[k]; let now = (l[n * N + j.p].q.inverse() * l[n * N + j.c].q).normalize(); j.aim = j.aim.slerp(now, 6.0 * H); } } }
+        for n in 0..free { men[n].t += H; act(men, &mut l, n, hunts[n], foe[n]); }
+        // A hand that touches what it was after closes on it.
+        for n in 0..free { let Some((o, how)) = hunts[n] else { continue }; for q in 0..2 { if men[n].grab[q].is_some() { continue; } let h = &l[n * N + HAND + q]; let hand = h.at(h.a.lerp(h.b, 0.55)); let b = target(how, q, &l[o * N..o * N + N], men[n].way); let c = &l[o * N + b]; let e = hand - c.at(c.a.lerp(c.b, 0.5));
+            let reach = if b > CHEST { 0.24 } else { 0.30 }; if e.length() < reach { let on = c.q.inverse() * e; let on = if b > CHEST { let ax = (c.b - c.a).normalize(); let h = on.dot(ax).clamp(-0.12, 0.12); ax * h + (on - ax * on.dot(ax)).normalize_or(Vec3::Y) * (c.r + 0.02) } else { on.clamp_length(c.r + 0.03, c.r + 0.05) }; men[n].grab[q] = Some((b, on)); } } }
+        for (k, o) in l.iter_mut().enumerate() { o.x0 = o.x; o.q0 = o.q; if k < free * N { o.v.z -= 9.81 * H; } o.x += o.v * H; if k < free * N { o.q = (Quat::from_scaled_axis(o.w * H) * o.q).normalize(); } }
+        for n in 0..free { let m = &men[n]; let l = &mut l[n * N..n * N + N]; let tone = m.tone(); let stepping = m.feet.iter().any(|f| *f != Foot::Air);
+            for (k, j) in m.j.iter().enumerate() {
+                let arm = (3..9).contains(&k); let hard = j.hard * if m.tuck && arm { tone.max(0.7) } else { tone }.max(0.012) * if k >= 9 && stepping { 1.0 - 0.85 * m.able } else { 1.0 };
+                let (p, c) = two(l, j.p, j.c);
+                let bend = |p: &mut Solid, c: &mut Solid, e: Vec3, soft: f32, most: f32| { let a = e.length(); if a < 1e-6 { return; } let n = e / a; let w = n.dot(p.less(n)) + n.dot(c.less(n)); let j = n * a.min(most) / (w + soft / (H * H)); c.spin(j); p.spin(-j); };
+                // Muscles.
+                let e = short(p.q * j.aim * c.q.inverse()); bend(p, c, e, 1.0 / hard, 9.0);
+                // Joints only go so far.
+                let d = p.q.inverse() * (c.q * j.dir); let e = short(Quat::from_rotation_arc(d.normalize(), j.limit.keep(d, j.dir).normalize())); let e = p.q * e; bend(p, c, e, 0.0, 14.0 * H);
+                let rel = (p.q.inverse() * c.q).normalize(); let d = (rel * j.dir).normalize(); let around = twist((rel * Quat::from_rotation_arc(j.dir, d).inverse()).normalize(), d); let over = around - around.clamp(-j.turn, j.turn); let e = p.q * d * -over; bend(p, c, e, 0.0, 14.0 * H);
+                // And hold together.
+                let (rp, rc) = (p.q * j.rp, c.q * j.rc); let e = (p.x + rp) - (c.x + rc); let a = e.length(); if a > 1e-7 { let n = e / a; let j = n * a / (p.give(rp, n) + c.give(rc, n)); c.shove(rc, j); p.shove(rp, -j); }
+            } }
+        for &(a, b, own) in &pairs {
+            let (o, u) = two(&mut l, a, b); if o.x.distance_squared(u.x) > (o.a.length() + u.a.length() + o.r + u.r).powi(2) { continue; }
+            let (p, q) = near(o.at(o.a), o.at(o.b), u.at(u.a), u.at(u.b)); let d = p - q; let far = d.length(); let deep = o.r + u.r - far; if deep <= 0.0 || far < 1e-6 { continue; }
+            let n = d / far; let (p, q) = (p - n * o.r, q + n * u.r); let (ra, rb) = (p - o.x, q - u.x); let moved = (p - o.was(o.q.inverse() * ra)) - (q - u.was(u.q.inverse() * rb));
+            // Stops what is coming, and eases out what is already in.
+            let into = (-moved.dot(n)).max(0.0); let push = deep.min(into + 0.7 * H); let j = push / (o.give(ra, n) + u.give(rb, n)); o.shove(ra, n * j); u.shove(rb, -n * j);
+            let side = moved - n * moved.dot(n); let sl = side.length(); if sl > 1e-7 { let n = side / sl; let j = (sl / (o.give(ra, n) + u.give(rb, n))).min(j * 0.45); o.shove(ra, -n * j); u.shove(rb, n * j); }
+            if !own { let (x, y) = (a / N, b / N); men[x].felt += n * j / H; men[y].felt -= n * j / H; for m in [x, y] { men[m].hard = men[m].hard.max(into / H); } if (a % N <= HEAD || (ARM..FORE).contains(&(a % N))) && b % N <= HEAD || b % N <= FORE && a % N <= HEAD { for (m, w) in [(x, y), (y, x)] { if foe[m] == Some(w) || into / H > 1.5 { let t = men[m].t; men[m].hit.get_or_insert(t); } } } }
+        }
+        for o in &mut l[..free * N] { for e in [o.a, o.b] {
+            let deep = o.r - o.at(e).z; if deep <= 0.0 { continue; } let arm = o.q * e - Vec3::Z * o.r; let moved = (o.x + arm) - o.was(o.q.inverse() * arm); let push = deep.min((-moved.z).max(0.0) + 0.8 * H); let j = push / o.give(arm, Vec3::Z); o.shove(arm, Vec3::Z * j);
+            let side = flat(moved); let sl = side.length(); let rough = if o.r < 0.045 && o.m > 1.2 { 0.95 } else { 0.62 }; if sl > 1e-7 { let n = side / sl; let j = (sl / o.give(arm, n)).min(j * rough); o.shove(arm, -n * j); } } }
+        for (k, o) in l.iter_mut().enumerate() {
+            if k >= free * N { let v = (o.x - o.x0) / H; o.v = v.lerp(o.v, 0.5); o.q = o.q0; continue; }
+            o.v = (o.x - o.x0) / H; o.w = short(o.q * o.q0.inverse()) / H;
+            // Grass and pads soak things up.
+            let k = if o.low() < 0.01 { 2.2 } else { 0.05 }; o.v *= 1.0 - k * 0.5 * H; o.w *= 1.0 - k * H; o.v = o.v.clamp_length_max(14.0); o.w = o.w.clamp_length_max(30.0);
+        }
+        // Living muscles catch a swing before it comes back.
+        for n in 0..free { let tone = men[n].tone(); let l = &mut l[n * N..n * N + N]; for j in &men[n].j { let (p, c) = two(l, j.p, j.c); let d = c.w - p.w; let heavy = 1.0 / c.ii.x + c.m * c.a.distance_squared(c.b) * 0.5; let k = (H * (3.0 + 1.8 * (j.hard * tone.max(0.012) / heavy).sqrt())).min(0.6); let (mp, mc) = (1.0 / p.ii.x, 1.0 / c.ii.x); c.w -= d * k * mp / (mp + mc); p.w += d * k * mc / (mp + mc); } }
+    }
+    for (n, m) in men.iter_mut().enumerate() { m.l.copy_from_slice(&l[n * N..n * N + N]); }
+}
+/// What a tackler's hand goes for.
+fn target(how: Tackle, q: usize, c: &[Solid], way: Vec3) -> usize { match how { Tackle::Drag => CHEST, Tackle::HipDrop => PELVIS, Tackle::Ankle => { let side = Vec3::Z.cross(way); let d = (c[THIGH].x - c[THIGH + 1].x).dot(side); THIGH + if (d > 0.0) == (q == 0) { 0 } else { 1 } } _ => BELLY } }
+impl Body {
+    fn tone(&self) -> f32 { (if self.hit.is_some() { 1.5 } else { 3.0 }) * (1.0 - 0.70 * ramp(self.down, 0.1, 0.6)) * (1.0 - 0.85 * ramp(self.down, 0.7, 1.4)) }
+    /// Works out where it is falling and where to put its feet.
+    fn think(&mut self, dt: f32, hunts: Option<(usize, Tackle)>, to: Option<Vec3>) {
+        let (com, v) = self.mean(); self.v = v; let t = self.t; let l = &self.l; let tall = l[PELVIS].x.z / self.tall; let up = (l[CHEST].q * Vec3::Z).z;
+        // The will to stay up goes once someone hangs on for long enough.
+        let begun = self.hit.unwrap_or(0.0); let will = if self.fight < 0.02 { 0.0 } else { 1.0 - ramp(t - begun, 0.25 + 0.35 * self.fight, 0.75 + 0.60 * self.fight) };
+        let will = if matches!(hunts, Some((_, Tackle::HipDrop))) { will * (1.0 - ramp(t, 0.10, 0.35)) } else { will }; let low = if hunts.is_some() { (-0.25, 0.25) } else { (0.35, 0.75) };
+        self.able = ramp(up, low.0, low.1) * ramp(tall, 0.42, 0.68) * will; if self.able < 0.1 { self.down += dt; }
+        let left = flat(l[PELVIS].q * Vec3::X).normalize_or(Vec3::X); let mut goal = flat(com + v * (tall.max(0.3) / 9.81).sqrt() * 0.95);
+        if let (Some(_), Some(d)) = (hunts, to) { self.way = d.normalize_or(self.way); goal += self.way * 0.12; } else { self.way = flat(v).normalize_or(self.way); }
+        for q in 0..2 { let o = &l[FOOT + q]; let sole = o.low(); self.feet[q] = match self.feet[q] {
+            Foot::Air if sole < 0.03 && v.z < 0.4 => { self.land = true; Foot::Down(flat(o.x)) }
+            Foot::Down(_) if sole > 0.10 => Foot::Air,
+            Foot::Down(p) if (flat(o.x) - p).length() > 0.10 => Foot::Down(flat(o.x)),
+            Foot::Step { from, to, at } => if (t - at > STEP * 0.6 && sole < 0.012) || t - at > STEP * 1.35 { if sole < 0.05 { Foot::Down(flat(o.x)) } else { Foot::Air } } else { Foot::Step { from, to: to.lerp(goal + left * if q == 0 { 0.12 } else { -0.12 }, 0.06), at } },
+            x => x } }
+        let busy = self.feet.iter().any(|f| matches!(f, Foot::Step { .. })); let on = self.feet.iter().any(|f| matches!(f, Foot::Down(_)));
+        if !busy && on && self.able > 0.12 { let f = [flat(l[FOOT].x), flat(l[FOOT + 1].x)]; let off = goal - (f[0] + f[1]) * 0.5; if off.length() > 0.12 {
+            // The foot that is farther from where the weight goes, but not the same one again unless it is much farther.
+            let far = |q: usize| f[q].distance(goal + left * if q == 0 { 0.12 } else { -0.12 }) + if self.last == q { -0.18 } else { 0.0 } + if self.feet[q] == Foot::Air { 0.3 } else { 0.0 };
+            let q = if far(0) > far(1) { 0 } else { 1 }; let to = goal + off * 0.25 + left * if q == 0 { 0.12 } else { -0.12 }; let hip = flat(l[PELVIS].x); let to = hip + (to - hip).clamp_length_max(0.72); self.feet[q] = Foot::Step { from: l[FOOT + q].x, to, at: t }; self.last = q; } }
+    }
+}
+/// What a body does about it: stands, steps, drives, reaches and holds on.
+fn act(men: &[Body], all: &mut [Solid], n: usize, hunts: Option<(usize, Tackle)>, foe: Option<usize>) {
+    let m = &men[n]; let b0 = n * N; let mass: f32 = all[b0..b0 + N].iter().map(|o| o.m).sum(); let able = m.able; let t = m.t; let mut on = 0; let hunting = hunts.is_some(); let pulls = matches!(hunts, Some((_, Tackle::Drag | Tackle::HipDrop)));
+    for q in 0..2 {
+        let k = b0 + FOOT + q;
+        // Flat on the ground, toes the way the hips face.
+        if able > 0.05 && m.feet[q] != Foot::Air { let face = flat(all[b0].q * -Vec3::Y).normalize_or(-Vec3::Y); let o = &mut all[k]; let to = short(Quat::from_rotation_arc((o.q * Vec3::Z).normalize(), Vec3::Z)) * 30.0 + Vec3::Z * (o.q * -Vec3::Y).cross(face).z * 5.0 - o.w * 1.2; o.torque(to * able); }
+        match m.feet[q] {
+            Foot::Down(p) => { on += 1; let o = &mut all[k]; let e = flat(p - o.x); let g = (e * 7000.0 - flat(o.v) * 160.0).clamp_length_max(700.0) * able; o.force(Vec3::ZERO, g); }
+            Foot::Step { from, to, at } => { let s = ((t - at) / STEP).clamp(0.0, 1.0); let e = s * s * (3.0 - 2.0 * s); let want = vec3(from.x + (to.x - from.x) * e, from.y + (to.y - from.y) * e, 0.045 + 0.13 * (PI * s).sin()); let go = flat(to - from) * 6.0 * s * (1.0 - s) / STEP;
+                let g = ((want - all[k].x) * 1700.0 + (go - all[k].v) * 70.0).clamp_length_max(650.0) * able; all[k].force(Vec3::ZERO, g); all[b0].force(Vec3::ZERO, -g * 0.8); }
+            Foot::Air => {}
+        }
+    }
+    if on > 0 {
+        // Legs hold the weight up, and push against the way it is going.
+        let o = &mut all[b0]; let stand = if hunting { 0.64 } else { 0.90 } * m.tall; let g = (mass * 9.81 * 0.93 + (stand - o.x.z) * 5200.0 - o.v.z * 650.0).clamp(0.0, mass * 9.81 * 2.4) * able; o.force(Vec3::ZERO, Vec3::Z * g);
+        if !hunting || pulls { let b = (-flat(m.v) * mass * 1.6).clamp_length_max(260.0) * able; o.force(Vec3::ZERO, b); }
+        else if m.hit.is_none_or(|x| t - x < 1.0) { let g = ((if m.hit.is_some() { DRIVE } else { 4.6 } - m.v.dot(m.way)) * 500.0).clamp(0.0, if m.hit.is_some() { 560.0 } else { 1100.0 }); o.force(Vec3::ZERO, m.way * g * able); }
+    }
+    // Back straight, or down and into the tackle.
+    let lean = if pulls { (Vec3::Z - m.way * 0.45).normalize() } else if hunting { (m.way * 0.86 + Vec3::Z * 0.52).normalize() } else { (Vec3::Z - m.way * 0.10 * m.v.length().min(2.0)).normalize() };
+    if on > 0 { for (k, g) in [(PELVIS, 260.0), (CHEST, 300.0)] { let o = &mut all[b0 + k]; let to = if hunting && k == PELVIS { (lean + Vec3::Z * 0.6).normalize() } else { lean }; let mut e = short(Quat::from_rotation_arc((o.q * Vec3::Z).normalize(), to)) * g; if hunting { e += Vec3::Z * (o.q * -Vec3::Y).cross(m.way).z * 120.0; } let w = o.w; o.torque((e - w * 22.0) * able); } }
+    // Squeezes in tight once it has a hold.
+    if let (Some((o, how)), true, true) = (hunts, m.down < 0.9, m.grab.iter().any(|g| g.is_some())) { let k = match how { Tackle::Ankle => THIGH, Tackle::HipDrop => PELVIS, Tackle::Drag => CHEST, _ => BELLY }; let b = o * N + k; let to = all[b].x - m.way * (all[b].r + 0.12) + Vec3::Z.cross(m.way) * 0.10; let c = b0 + CHEST; let g = ((to - all[c].x) * 3000.0 - (all[c].v - all[b].v) * 120.0).clamp_length_max(700.0); all[c].force(Vec3::ZERO, g); all[b].force(Vec3::ZERO, -g); }
+    for q in 0..2 {
+        let k = b0 + HAND + q; let tip = all[k].a.lerp(all[k].b, 0.55); let mut want = None;
+        if let Some((o, how)) = hunts {
+            if let Some((b, spot)) = m.grab[q] { let most = 1500.0 - 1000.0 * ramp(m.down, 0.9, 1.6); let (x, y) = two(all, k, o * N + b); let (ra, rb) = (x.q * tip, y.q * spot); let e = y.x + rb - x.x - ra; let g = (e * 9000.0 + (y.speed(rb) - x.speed(ra)) * 110.0).clamp_length_max(most); x.force(ra, g); y.force(rb, -g); continue; }
+            if m.down < 1.2 { let c = &all[o * N + target(how, q, &all[o * N..o * N + N], m.way)]; let side = Vec3::Z.cross(m.way) * if q == 0 { 1.0 } else { -1.0 }; let past = (all[k].at(tip) - c.x).dot(m.way); let r = c.r + 0.04;
+                // First wide of him, then in behind.
+                want = Some((c.x + side * (r + 0.09 - 0.20 * ramp(past, -0.12, 0.10)) + m.way * r.min(past + 0.16) - Vec3::Z * if q == 0 { 0.10 } else { 0.0 }, 2600.0, 620.0)); }
+        } else if (m.hit.is_some() || foe.is_none()) && !(m.tuck && q == 1) && m.down < 0.9 {
+            if 1.0 - able > 0.45 && all[b0 + CHEST].x.z > 0.35 {
+                // Out to where the ground is coming from.
+                let s = all[b0 + ARM + q].x; let d = flat(m.v).normalize_or(-m.way); let out = flat(all[b0 + CHEST].q * Vec3::X) * if q == 0 { 1.0 } else { -1.0 }; want = Some((vec3(s.x, s.y, 0.05) + d * 0.30 + out * 0.28, 1300.0, 330.0));
+            } else if let Some(o) = foe { // Shoves at the one who hangs on.
+                let o = &all[o * N + CHEST]; let top = o.at(vec3(0.0, 0.10, 0.12)); want = Some((top + (all[k].x - top).normalize_or(Vec3::Z) * 0.10, 1100.0, 260.0)); }
+        }
+        // The one with the ball pulls it in, both hands on it at first.
+        if m.tuck && m.down < 1.6 && (q == 1 || m.t < 0.85 && m.fight > 0.1 && hunts.is_none()) { let c = &all[b0 + CHEST]; want = Some((c.at(vec3(if q == 1 { -0.09 } else { 0.03 }, -0.23, -0.17) * m.tall), 1500.0, 280.0)); }
+        if let Some((to, hard, most)) = want { let ra = all[k].q * tip; let base = all[b0 + CHEST].v; let e = to - all[k].x - ra; let g = (e * hard - (all[k].speed(ra) - base) * 45.0).clamp_length_max(most); all[k].force(ra, g); all[b0 + CHEST].force(Vec3::ZERO, -g); }
+    }
+}

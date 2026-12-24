@@ -1,0 +1,47 @@
+name: Build
+# Private builds only: the files stay with the run and nothing is ever released.
+on: { push: { branches: [main] }, workflow_dispatch: {} }
+permissions: { contents: read }
+concurrency: { group: build, cancel-in-progress: true }
+jobs:
+  ios:
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update stable --no-self-update && rustup target add aarch64-apple-ios
+      - uses: actions/cache@v4
+        with: { path: "~/.cargo/registry\ntarget/*/release", key: "${{ runner.os }}-${{ github.job }}-${{ hashFiles('Cargo.lock') }}" }
+      - run: ios/build.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: Fourth-Goal-iOS, path: target/fourth-goal.ipa }
+  ios-try:
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update stable --no-self-update && rustup target add x86_64-apple-ios
+      - uses: actions/cache@v4
+        with: { path: "~/.cargo/registry\ntarget/*/release", key: "${{ runner.os }}-${{ github.job }}-${{ hashFiles('Cargo.lock') }}" }
+      - run: ios/build.sh sim
+      - name: Try it on a simulator
+        run: |
+          mkdir -p target/try; app=app.fourthgoal.game
+          id=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print(next(d['udid'] for l in json.load(sys.stdin)['devices'].values() for d in l if d['name'].startswith('iPhone')))")
+          xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b
+          xcrun simctl install "$id" target/sim/FourthGoal.app
+          xcrun simctl launch --stdout="$PWD/target/try/out.txt" --stderr="$PWD/target/try/err.txt" "$id" $app
+          pic() { xcrun simctl io "$id" screenshot "target/try/$1.png"; }
+          say() { xcrun simctl spawn "$id" notifyutil -p "app.fourthgoal.try.$1"; sleep "$2"; }
+          sleep 40; pic 1-menu
+          say play 40; pic 2-plays
+          say snap 20; pic 3-live
+          # Leave for another app and come back.
+          xcrun simctl launch "$id" com.apple.Preferences; sleep 8
+          xcrun simctl launch "$id" $app; sleep 15; pic 4-back
+          head -c 6000 target/try/err.txt
+          for n in 1-menu 2-plays 3-live 4-back; do [ "$(stat -f %z "target/try/$n.png")" -gt 200000 ] || { echo "$n is black"; exit 1; }; done
+          xcrun simctl spawn "$id" launchctl list | grep $app
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: try-ios, path: target/try }

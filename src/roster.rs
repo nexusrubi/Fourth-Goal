@@ -1,0 +1,24 @@
+//! Everyone on every team, from assets/rosters.txt, and what each of them wears.
+use crate::{look::*, teams::all};
+use std::sync::OnceLock;
+#[derive(Clone, Debug)]
+pub struct Player { pub team: usize, pub pos: String, /** 1 starts. */ pub depth: u32, pub num: u32, pub first: String, pub last: String, pub inches: u32, pub pounds: u32, pub years: u32, pub pick: u32, /** Skin tone from his team photo, or empty. */ pub tone: String }
+pub fn everyone() -> &'static [Vec<Player>] {
+    static L: OnceLock<Vec<Vec<Player>>> = OnceLock::new();
+    L.get_or_init(|| { let mut o = vec![vec![]; all().len()]; for l in include_str!("../assets/rosters.txt").lines().filter(|l| !l.starts_with('#')) { let f: Vec<&str> = l.split('|').collect(); let n = |i: usize| f[i].parse().unwrap_or(0); let Some(t) = all().iter().position(|t| t.ab == f[0]) else { continue }; o[t].push(Player { team: t, pos: f[1].into(), depth: n(2), num: n(3), first: f[4].into(), last: f[5].into(), inches: n(6), pounds: n(7), years: n(8), pick: n(9), tone: f.get(10).copied().unwrap_or("").into() }); } o })
+}
+/// The best at a position, `k` of them down.
+pub fn at(team: usize, pos: &str, k: usize) -> Option<&'static Player> { everyone()[team].iter().filter(|p| p.pos == pos).nth(k) }
+impl Player {
+    fn dice(&self, k: u32) -> u32 { let mut h = 2166136261u32 ^ k.wrapping_mul(0x9E3779B1); for b in self.first.bytes().chain(self.last.bytes()) { h = (h ^ b as u32).wrapping_mul(16777619); } h ^= h >> 15; h = h.wrapping_mul(0x2C1B3C6D); h ^ (h >> 13) }
+    /// Drip. The real rosters say nothing about it, so it is made up, but it is the same every time.
+    pub fn look(&self) -> Look {
+        let r = |k: u32, l: &[usize]| l[self.dice(k) as usize % l.len()]; let p = self.pos.as_str();
+        let line = matches!(p, "LT" | "LG" | "C" | "RG" | "RT" | "DT" | "LS"); let skill = matches!(p, "WR" | "CB" | "S" | "RB"); let kick = matches!(p, "K" | "P" | "LS"); let qb = p == "QB";
+        let hair = r(1, &[1, 1, 1, 0, 2, 2, 3, 4, 5, 6, 7, 8]); let mouth = if qb || kick { r(2, &[0, 0, 1]) } else { r(2, &[1, 2, 3, 4, 5, 6, 7, 8, 10, 9, 11, 12, 1]) };
+        let body = match p { "LT" | "LG" | "C" | "RG" | "RT" | "DT" => 4, "WR" | "CB" => r(3, &[1, 1, 0, 2, 3]), "RB" | "LB" | "DE" => r(3, &[3, 3, 2]), "S" | "TE" => r(3, &[2, 3, 2]), _ => r(3, &[2, 1]) };
+        Look { first: self.first.clone(), last: self.last.clone(), num: self.num, tone: self.tone.clone(), skin: r(4, &[0, 1, 2, 3, 4, 5, 5, 6, 6, 7]), height: self.inches, weight: self.pounds, body, visor: if skill || p == "LB" || p == "DE" { r(5, &[0, 1, 2, 2, 3, 7, 0, 5]) } else { r(5, &[0, 0, 0, 1]) },
+            mouth, hang: mouth > 0 && r(6, &[0, 1, 0, 1, 1]) == 1, sleeves: if qb { r(7, &[0, 2, 0, 3]) } else { r(7, &[0, 1, 2, 3, 3]) }, sleeve_col: r(8, &[1, 2, 0, 1, 2]), gloves: if qb || kick { 0 } else { r(9, &[1, 2, 0, 0, 1]) }, bare: qb || kick, glove_kind: if line { r(20, &[6, 6, 1]) } else { r(20, &[1, 2, 3, 4, 5, 7, 1]) }, glove_col2: r(21, &[0, 1, 2, 0]), sleeve_kind: r(22, &[0, 1, 2, 3, 4, 5, 6, 7, 0, 0]), sleeve_col2: r(23, &[0, 0, 2, 1]), bands: if line { r(10, &[0, 3]) } else { r(10, &[0, 1, 2, 3, 3]) }, band_col: r(11, &[1, 2, 0, 1]), towel: if skill || qb { r(12, &[1, 1, 0, 2]) } else { r(12, &[0, 0, 1]) }, no_towel: r(13, &[0, 1]) == 1 && !skill,
+            hair, hair_col: r(14, &[0, 0, 0, 0, 1, 2, 3]), cleats: r(15, &[1, 2, 0, 1, 0]), socks: r(16, &[0, 0, 0, 1]), black: r(17, &[0, 1, 1]) == 1, tights: r(18, &[0, 0, 1, 2]), no_helmet: false }
+    }
+}
