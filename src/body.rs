@@ -403,7 +403,10 @@ impl Doll {
     fn pose(&mut self, rig: &Rig, old: &Pose) -> Pose {
         let Some(u) = &self.up else { return (*self.seen).clone() }; let k = ramp(u.t, 0.0, u.first * 0.75); let p = self.bent(rig, old); let mut p = if k < 1.0 { self.seen.mix(&p, k, rig, self.tall) } else { p };
         // Nobody whips an arm round faster than this just to get up.
-        for b in 0..NB { let a = old.rot[b].angle_between(p.rot[b]); let most = 9.0 * self.gap; if a > most { p.rot[b] = old.rot[b].slerp(p.rot[b], most / a); } } rig.place(p.at[0], &p.rot, self.tall)
+        for b in 0..NB { let a = old.rot[b].angle_between(p.rot[b]); let most = 9.0 * self.gap; if a > most { p.rot[b] = old.rot[b].slerp(p.rot[b], most / a); } } let mut p = rig.place(p.at[0], &p.rot, self.tall);
+        // Elbows, then fingertips, stay on top of the grass.
+        for i in 0..2 { for top in [rig.id.up[i], rig.id.low[i]] { let under = |b: usize| { let mut k = b; while k != usize::MAX { if k == top { return true; } k = rig.bones[k].up; } false }; let l: Vec<usize> = (0..NB).filter(|b| under(*b)).collect(); let tips: Vec<usize> = if top == rig.id.up[i] { vec![rig.id.low[i]] } else { l.iter().copied().filter(|b| *b != top).collect() };
+            for _ in 0..2 { let Some(b) = tips.iter().copied().min_by(|a, b| p.at[*a].z.total_cmp(&p.at[*b].z)) else { break }; let deep = 0.012 - p.at[b].z; if deep <= 0.0 { break; } let d = p.at[b] - p.at[top]; let far = d.length().max(0.05); let a = ((d.z + deep) / far).clamp(-1.0, 1.0).asin() - (d.z / far).clamp(-1.0, 1.0).asin(); let q = Quat::from_axis_angle(d.cross(Vec3::Z).normalize_or(Vec3::X), a); for k in &l { p.rot[*k] = q * p.rot[*k]; } p = rig.place(p.at[0], &p.rot, self.tall); } } } p
     }
     fn bent(&mut self, rig: &Rig, old: &Pose) -> Pose {
         let id = &rig.id; let mut rot = old.rot; let p = &self.p; let q0 = |i: usize| rig.bones[i].at;

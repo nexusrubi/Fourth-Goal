@@ -214,11 +214,11 @@ impl Game {
         let (mi, mh) = (self.guys[i].who.pounds as f32, self.guys[h].who.pounds as f32); let k = mi / (mi + mh); let both = cv * (1.0 - k) + gv * k; let hard = how == Tackle::Stick;
         // Speeds after the bodies meet: what they had between them, never more.
         let (hv, hit, high, tv) = match how {
-            Tackle::Stick => (both * 0.55, n * (close * k * 1.15).min(4.6), 1.18, both * 0.70 + n * 0.5),
-            Tackle::Wrap => (both * 0.85, n * (close * 0.22).min(1.6), 1.05, both * 0.85 + n * 0.3),
-            Tackle::HipDrop => (cv * 0.62, -run * 1.0, 0.95, cv * 0.62),
-            Tackle::Drag => (cv * 0.60, -run * 1.3, 1.30, cv * 0.60),
-            Tackle::Ankle => (cv * 0.80, -run * 2.4, 0.30, cv * 0.45 + gv * 0.25) };
+            Tackle::Stick => (both * 0.60, n * (close * k * 1.30).min(5.2), 1.22, both * 0.80 + n * 0.8),
+            Tackle::Wrap => (both * 0.95 + n * (close * 0.10).min(0.9), n * (close * 0.30).min(2.6), 0.95, both * 0.95 + n * (close * 0.16).min(1.4)),
+            Tackle::HipDrop => (cv * 0.82, -run * 1.2, 0.90, cv * 0.76),
+            Tackle::Drag => (cv * 0.88, -run * 1.0, 1.30, cv * 0.82),
+            Tackle::Ankle => (cv * 0.92, -run * 3.0, 0.30, cv * 0.45 + gv * 0.25) };
         { let g = &mut self.guys[h]; let (t, f) = (g.look.tall(), g.look.heft()); g.anim.fall(rig, hv.extend(0.0), hit.extend(0.0), high, t, f); g.trick = None; g.dive = None; }
         // Both men go down. The one who lowered his shoulder is knocked back off it, still trying to catch himself.
         { let g = &mut self.guys[i]; let (t, f) = (g.look.tall(), g.look.heft()); let drop = match how { Tackle::HipDrop => -1.6, Tackle::Drag => -0.8, Tackle::Ankle => -0.8, _ => 0.0 }; if g.anim.loose() { if let Some(d) = &mut g.anim.doll { if low { d.nudge(tv.extend(-0.6), 0.3); } else { d.nudge(tv.extend(drop), 0.6); } } } else { g.anim.fall(rig, tv.extend(drop), if hard { (n * -(close * (1.0 - k) * 0.55).min(2.4)).extend(0.0) } else { Vec3::ZERO }, if hard { 1.32 } else { 1.0 }, t, f); if hard { if let Some(d) = &mut g.anim.doll { d.body.fight = 0.22; } } } if let (false, Some(d)) = (hard, &mut g.anim.doll) { d.grip = Some(4.0); } g.foe = None; g.trick = None; }

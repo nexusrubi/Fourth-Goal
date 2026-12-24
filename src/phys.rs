@@ -8,7 +8,7 @@ const N: usize = 16;
 const H: f32 = 1.0 / 600.0;
 const STEP: f32 = 0.21;
 /// How fast a tackler tries to run someone over, in metres a second.
-const DRIVE: f32 = 2.6;
+const DRIVE: f32 = 3.9;
 
 #[derive(Clone, Copy)]
 struct Solid { m: f32, im: f32, /** How easily it turns, around its own axes. */ ii: Vec3, own: Quat, x: Vec3, q: Quat, v: Vec3, w: Vec3, x0: Vec3, q0: Quat, /** Middle and ends from the middle, at rest. */ mid: Vec3, a: Vec3, b: Vec3, r: f32 }
@@ -72,7 +72,7 @@ impl Body {
             let (mut v, mut w) = (vel, Vec3::ZERO);
             if let Some((o, dt)) = old { if dt > 1e-3 { let before = o.at[b] + o.rot[b] * (mid - a(b)); let own = ((at - before) - (pose.at[0] - o.at[0])) / dt; v += own.clamp_length_max(5.0); w = (short(turn * o.rot[b].inverse()) / dt).clamp_length_max(10.0); } }
             // The nearer to where he was hit, the more of it a part takes.
-            v += hit * (0.35 + 0.95 * (-(((at.z - high) / 0.42).powi(2))).exp());
+            v += hit * (0.16 + 1.30 * (-(((at.z - high) / 0.42).powi(2))).exp());
             Solid { m, im: 1.0 / m, ii: vec3(1.0 / ix, 1.0 / ix, 1.0 / iz) / 1.4, own: Quat::from_rotation_arc(z, (q - p).normalize_or(z)), x: at, q: turn, v, w, x0: at, q0: turn, mid, a: p - mid, b: q - mid, r }
         });
         let deg = |d: f32| d.to_radians();
@@ -81,8 +81,8 @@ impl Body {
             [tie(CHEST, ARM + q, id.up[q], u, Limit::Cone(vec3(0.62 * s, -0.72, 0.05).normalize(), deg(96.0)), 75.0, 60.0), tie(ARM + q, FORE + q, id.low[q], v, Limit::Fold(n, deg(135.0)), 80.0, 45.0), tie(FORE + q, HAND + q, id.hand[q], palm[q], Limit::Cone(palm[q], deg(65.0)), 35.0, 9.0)] };
         let leg = |q: usize| { let s = if q == 0 { 1.0 } else { -1.0 }; let (u, v) = (a(id.calf[q]) - a(id.thigh[q]), a(id.foot[q]) - a(id.calf[q]));
             [tie(PELVIS, THIGH + q, id.thigh[q], u, Limit::Cone(vec3(0.28 * s, -0.78, -0.62).normalize(), deg(72.0)), 35.0, 170.0), tie(THIGH + q, SHIN + q, id.calf[q], v, Limit::Fold(u.cross(Vec3::Y).normalize_or(x), deg(140.0)), 12.0, 110.0), tie(SHIN + q, FOOT + q, id.foot[q], -Vec3::Y, Limit::Cone(vec3(0.0, -1.0, -0.25).normalize(), deg(38.0)), 20.0, 25.0)] };
-        let back = Limit::Cone(vec3(0.0, -0.17, 1.0).normalize(), deg(26.0)); let (a0, a1, l0, l1) = (arm(0), arm(1), leg(0), leg(1));
-        let j = [tie(PELVIS, BELLY, id.spine[0], z, back, 18.0, 260.0), tie(BELLY, CHEST, id.spine[2], z, back, 18.0, 260.0), tie(CHEST, HEAD, id.neck, z, Limit::Cone(vec3(0.0, -0.1, 1.0).normalize(), deg(42.0)), 60.0, 45.0), a0[0], a0[1], a0[2], a1[0], a1[1], a1[2], l0[0], l0[1], l0[2], l1[0], l1[1], l1[2]];
+        let back = Limit::Cone(vec3(0.0, -0.17, 1.0).normalize(), deg(36.0)); let (a0, a1, l0, l1) = (arm(0), arm(1), leg(0), leg(1));
+        let j = [tie(PELVIS, BELLY, id.spine[0], z, back, 26.0, 190.0), tie(BELLY, CHEST, id.spine[2], z, back, 26.0, 190.0), tie(CHEST, HEAD, id.neck, z, Limit::Cone(vec3(0.0, -0.1, 1.0).normalize(), deg(52.0)), 65.0, 22.0), a0[0], a0[1], a0[2], a1[0], a1[1], a1[2], l0[0], l0[1], l0[2], l1[0], l1[1], l1[2]];
         Body { l, j, first: pose.rot, tall, feet: [Foot::Air; 2], last: 1, able: 1.0, down: 0.0, v: vel, way: flat(vel).normalize_or(-Vec3::Y), grab: [None; 2], land: false, hit: None, t: 0.0, tuck: false, fight: 0.0, dived: false, laid: false, felt: Vec3::ZERO, hard: 0.0 }
     }
     /// Brings its speed toward this.
@@ -121,6 +121,8 @@ pub fn run(men: &mut [Body], free: usize, links: &[Link], dt: f32) {
     for _ in 0..subs {
         // Muscles let go of how the arms were when he caught it.
         for n in 0..free { if men[n].tuck { for k in 3..9 { let j = &mut men[n].j[k]; let now = (l[n * N + j.p].q.inverse() * l[n * N + j.c].q).normalize(); j.aim = j.aim.slerp(now, 6.0 * H); } } }
+        // Nobody holds the pose he was hit in: how he holds himself gives way to how he is being thrown about, and drifts back to loosely bent.
+        for n in 0..free { let slack = 1.0 - men[n].able; let hit = men[n].hit.is_some(); if !hit && slack < 0.3 { continue; } let rate = (2.0 + 6.0 * slack) * H; let tuck = men[n].tuck; for k in 0..15 { if tuck && (3..9).contains(&k) { continue; } let j = &mut men[n].j[k]; let now = (l[n * N + j.p].q.inverse() * l[n * N + j.c].q).normalize(); j.aim = j.aim.slerp(now, rate); let rest = match k { 4 | 7 => 0.45, 10 | 13 => 0.40, _ => 0.0 }; if rest > 0.0 { if let Limit::Fold(ax, _) = j.limit { j.aim = j.aim.slerp(Quat::from_axis_angle(ax, rest), 0.8 * H); } } } }
         for n in 0..free { men[n].t += H; act(men, &mut l, n, hunts[n], foe[n]); }
         // A hand that touches what it was after closes on it.
         for n in 0..free { let Some((o, how)) = hunts[n] else { continue }; for q in 0..2 { if men[n].grab[q].is_some() { continue; } let h = &l[n * N + HAND + q]; let hand = h.at(h.a.lerp(h.b, 0.55)); let b = target(how, q, &l[o * N..o * N + N], men[n].way); let c = &l[o * N + b]; let e = hand - c.at(c.a.lerp(c.b, 0.5));
@@ -150,22 +152,24 @@ pub fn run(men: &mut [Body], free: usize, links: &[Link], dt: f32) {
         }
         for o in &mut l[..free * N] { for e in [o.a, o.b] {
             let deep = o.r - o.at(e).z; if deep <= 0.0 { continue; } let arm = o.q * e - Vec3::Z * o.r; let moved = (o.x + arm) - o.was(o.q.inverse() * arm); let push = deep.min((-moved.z).max(0.0) + 0.8 * H); let j = push / o.give(arm, Vec3::Z); o.shove(arm, Vec3::Z * j);
-            let side = flat(moved); let sl = side.length(); let rough = if o.r < 0.045 && o.m > 1.2 { 0.95 } else { 0.62 }; if sl > 1e-7 { let n = side / sl; let j = (sl / o.give(arm, n)).min(j * rough); o.shove(arm, -n * j); } } }
+            let side = flat(moved); let sl = side.length(); let rough = if o.r < 0.045 && o.m > 1.2 { 0.95 } else { 0.50 }; if sl > 1e-7 { let n = side / sl; let j = (sl / o.give(arm, n)).min(j * rough); o.shove(arm, -n * j); } } }
         for (k, o) in l.iter_mut().enumerate() {
             if k >= free * N { let v = (o.x - o.x0) / H; o.v = v.lerp(o.v, 0.5); o.q = o.q0; continue; }
             o.v = (o.x - o.x0) / H; o.w = short(o.q * o.q0.inverse()) / H;
             // Grass and pads soak things up.
-            let k = if o.low() < 0.01 { 2.2 } else { 0.05 }; o.v *= 1.0 - k * 0.5 * H; o.w *= 1.0 - k * H; o.v = o.v.clamp_length_max(14.0); o.w = o.w.clamp_length_max(30.0);
+            let k = if o.low() < 0.01 { 1.5 } else { 0.05 }; o.v *= 1.0 - k * 0.5 * H; o.w *= 1.0 - k * H; o.v = o.v.clamp_length_max(14.0); o.w = o.w.clamp_length_max(30.0);
         }
         // Living muscles catch a swing before it comes back.
-        for n in 0..free { let tone = men[n].tone(); let l = &mut l[n * N..n * N + N]; for j in &men[n].j { let (p, c) = two(l, j.p, j.c); let d = c.w - p.w; let heavy = 1.0 / c.ii.x + c.m * c.a.distance_squared(c.b) * 0.5; let k = (H * (3.0 + 1.8 * (j.hard * tone.max(0.012) / heavy).sqrt())).min(0.6); let (mp, mc) = (1.0 / p.ii.x, 1.0 / c.ii.x); c.w -= d * k * mp / (mp + mc); p.w += d * k * mc / (mp + mc); } }
+        for n in 0..free { let tone = men[n].tone(); let l = &mut l[n * N..n * N + N]; for j in &men[n].j { let (p, c) = two(l, j.p, j.c); let d = c.w - p.w; let heavy = 1.0 / c.ii.x + c.m * c.a.distance_squared(c.b) * 0.5; let k = (H * (0.9 + 1.3 * (j.hard * tone.max(0.012) / heavy).sqrt())).min(0.6); let (mp, mc) = (1.0 / p.ii.x, 1.0 / c.ii.x); c.w -= d * k * mp / (mp + mc); p.w += d * k * mc / (mp + mc); } }
     }
     for (n, m) in men.iter_mut().enumerate() { m.l.copy_from_slice(&l[n * N..n * N + N]); }
 }
 /// What a tackler's hand goes for.
 fn target(how: Tackle, q: usize, c: &[Solid], way: Vec3) -> usize { match how { Tackle::Drag => CHEST, Tackle::HipDrop => PELVIS, Tackle::Ankle => { let side = Vec3::Z.cross(way); let d = (c[THIGH].x - c[THIGH + 1].x).dot(side); THIGH + if (d > 0.0) == (q == 0) { 0 } else { 1 } } _ => BELLY } }
 impl Body {
-    fn tone(&self) -> f32 { (if self.hit.is_some() { 1.5 } else { 3.0 }) * (1.0 - 0.70 * ramp(self.down, 0.1, 0.6)) * (1.0 - 0.85 * ramp(self.down, 0.7, 1.4)) }
+    fn tone(&self) -> f32 {
+        // The blow knocks the strength out of him for a moment. It comes back only as far as he is still fighting for his feet.
+        let hurt = self.hit.map_or(1.0, |x| 0.22 + 0.78 * ramp(self.t - x, 0.10, 0.45)); (0.30 + 1.10 * self.able) * hurt * (1.0 - 0.80 * ramp(self.down, 0.15, 0.7)) }
     /// Works out where it is falling and where to put its feet.
     fn think(&mut self, dt: f32, hunts: Option<(usize, Tackle)>, to: Option<Vec3>) {
         let (com, v) = self.mean(); self.v = v; let t = self.t; let l = &self.l; let tall = l[PELVIS].x.z / self.tall; let up = (l[CHEST].q * Vec3::Z).z;
@@ -205,8 +209,8 @@ fn act(men: &[Body], all: &mut [Solid], n: usize, hunts: Option<(usize, Tackle)>
     if on > 0 {
         // Legs hold the weight up, and push against the way it is going.
         let o = &mut all[b0]; let stand = if hunting { 0.64 } else { 0.90 } * m.tall; let g = (mass * 9.81 * 0.93 + (stand - o.x.z) * 5200.0 - o.v.z * 650.0).clamp(0.0, mass * 9.81 * 2.4) * able; o.force(Vec3::ZERO, Vec3::Z * g);
-        if !hunting || pulls { let b = (-flat(m.v) * mass * 1.6).clamp_length_max(260.0) * able; o.force(Vec3::ZERO, b); }
-        else if m.hit.is_none_or(|x| t - x < 1.0) { let g = ((if m.hit.is_some() { DRIVE } else { 4.6 } - m.v.dot(m.way)) * 500.0).clamp(0.0, if m.hit.is_some() { 560.0 } else { 1100.0 }); o.force(Vec3::ZERO, m.way * g * able); }
+        if !hunting || pulls { let b = (-flat(m.v) * mass * if m.tuck { 0.25 } else if pulls { 0.8 } else { 1.4 }).clamp_length_max(240.0) * able; o.force(Vec3::ZERO, b); }
+        else if m.hit.is_none_or(|x| t - x < 1.0) { let g = ((if m.hit.is_some() { DRIVE } else { 4.6 } - m.v.dot(m.way)) * 500.0).clamp(0.0, if m.hit.is_some() { 900.0 } else { 1200.0 }); o.force(Vec3::ZERO, m.way * g * able); }
     }
     // Back straight, or down and into the tackle.
     let lean = if pulls { (Vec3::Z - m.way * 0.45).normalize() } else if hunting { (m.way * 0.86 + Vec3::Z * 0.52).normalize() } else { (Vec3::Z - m.way * 0.10 * m.v.length().min(2.0)).normalize() };
