@@ -1,5 +1,5 @@
 //! Replays: every play is kept as it was drawn, then shown again slowly from close up.
-use crate::{app::App, body::Pose, game::{turn_round, Match}, gfx::{Man, Shot, SHARP}, live::GOAL, look::Dress, play::{Ev, Phase}, stadium::{HW, YD}, ui::*};
+use crate::{app::App, body::Pose, game::{turn_round, Match}, gfx::{Man, Shot}, live::GOAL, look::Dress, play::{Ev, Phase}, stadium::{HW, YD}, ui::*};
 use egui::{pos2, vec2, Align2, Color32, Pos2, Rect, Sense, Stroke, Ui};
 use glam::{vec3, Quat, Vec3};
 const STEP: f32 = 1.0 / 30.0;
@@ -46,7 +46,7 @@ impl App {
         let e = match w.eye { Some((a, b)) if a.distance(eye) < 5.0 => { let k = 1.0 - (-dt * 7.0).exp(); (a.lerp(eye, k), b.lerp(at, k)) } _ => (eye, at) }; w.eye = Some(e); let (mut eye, mut at) = e;
         let (mut men, mut balls): (Vec<Man>, _) = (men.into_iter().zip(&tape.cast).map(|(p, c)| { let lod = if (p.at[0] - eye).length() < 14.0 { 0 } else { 1 }; Man { pose: Box::new(p), dress: c.0.clone(), tall: c.1, heft: c.2, lod, mark: None } }).collect(), vec![ball]); let mut lines = tape.lines;
         if tape.turned { for x in &mut men { turn_round(x); } for b in &mut balls { b.0 = vec3(-b.0.x, -b.0.y, b.0.z); b.1 = Quat::from_rotation_z(std::f32::consts::PI) * b.1; } eye = vec3(-eye.x, -eye.y, eye.z); at = vec3(-at.x, -at.y, at.z); lines = (-lines.0, -lines.1); }
-        let g = &m.g; self.scene(ui, r, Shot { eye, at, fov, men, balls, home: g.teams[1], time: m.t + w.open, night: true, cheer: 1.0, lines: Some(lines), flip: false, stage: false, open: g.flip, blur: 0.004, scale: SHARP, score: [g.pts[0] as i32, g.pts[1] as i32, g.teams[0] as i32, g.teams[1] as i32, 0, 0], rings: vec![] });
+        let g = &m.g; self.scene(ui, r, Shot { eye, at, fov, men, balls, home: g.teams[1], time: m.t + w.open, night: true, cheer: 1.0, lines: Some(lines), flip: false, stage: false, open: g.flip, blur: 0.004, scale: 1.0, fine: 2, score: [g.pts[0] as i32, g.pts[1] as i32, g.teams[0] as i32, g.teams[1] as i32, 0, 0], rings: vec![] });
         if busy { if let Some(s) = &w.save { s.grab(ui, self.glass(r)); if w.t >= w.to { s.end(); w.done = true; } } }
         let p = ui.painter().clone(); let wide = self.glass(r); let bar = 46.0 * u; for b in [Rect::from_min_size(wide.min, vec2(wide.width(), bar)), Rect::from_min_max(pos2(wide.left(), wide.bottom() - bar * 1.7), wide.max)] { p.rect_filled(b, 0.0, Color32::BLACK); }
         let blink = if (w.open * 1.6) as i32 % 2 == 0 { RED } else { Color32::from_rgb(120, 10, 26) }; p.circle_filled(pos2(r.left() + 34.0 * u, wide.top() + bar * 0.5), 8.0 * u, blink); text(&p, pos2(r.left() + 52.0 * u, wide.top() + bar * 0.5), Align2::LEFT_CENTER, if w.booth.is_some() { "VAR REVIEW" } else { "REPLAY" }, black(30.0 * u), Color32::WHITE);

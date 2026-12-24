@@ -169,3 +169,17 @@ mod t {
         let rig = std::sync::Arc::new(Rig::load()); let l: Vec<_> = (0..4u64).map(|s| { let rig = rig.clone(); std::thread::spawn(move || { let mut g = Game::new([10, 11], 1, 600.0, 700 + s, &rig); g.auto = true; let (mut n, mut slow, mut long, mut now, mut miss) = (0, 0, 0, 0, 0);
             for _ in 0..22 { g.pick_plays(None); g.line_up(&rig); g.snap(); for _ in 0..900 { g.tick(&rig, 1.0 / 60.0); g.ev.clear(); if let Phase::Dead(t) = g.phase { if t > 0.5 { break; } continue; } if let Some(h) = g.holder().filter(|h| *h != 5) { let c = &g.guys[h]; if !c.anim.loose() { n += 1; if c.v.length() < 1.2 { slow += 1; now += 1; if now == 40 { let near: Vec<_> = g.guys.iter().filter(|o| o.off != c.off && o.p.distance(c.p) < 1.6).map(|o| (o.p - c.p, o.up(), o.foe.is_some(), o.beat, o.trick)).collect(); println!("{s} stands: ran {} t {:.1} v {:?} reel {:.2} trick {:?} foe {:?} got {:?} near {near:?}", g.ran, g.t, c.v, c.reel, c.trick, c.foe, g.got.is_some()); } long = long.max(now); } else { now = 0; } if c.reel > 0.5 { miss += 1; } } } } if g.phase == Phase::Live { g.whistle(None, true); } g.advance(); } (n, slow, long, miss) }) }).collect();
         for h in l { let r = h.join().unwrap(); println!("{r:?} with the ball, slow, longest, stumbling"); assert!(r.0 > 100 && r.2 < 40); } } }
+#[cfg(test)] mod cost { use super::*; use std::time::Instant;
+    /// What one step of the game costs, and how much there is to draw. Run it in a release build.
+    #[test] fn what_a_step_costs() {
+        let rig = Rig::load(); for (i, l) in rig.lods.iter().enumerate() { println!("man {i}: {} corners, {} triangles", l.verts.len() / 32, l.index.len() / 3); }
+        for t in [10, 11, 3] { let a = Instant::now(); let s = crate::stadium::build(&crate::teams::all()[t]); println!("stadium {t}: {} corners, {} triangles, built in {:?}", s.v.len(), s.i.len() / 3, a.elapsed()); }
+        let mut g = Game::new([10, 11], 1, 600.0, 77, &rig); g.auto = true; let (mut n, mut all, mut top) = (0u32, 0.0f64, 0.0f64); for _ in 0..10 { g.pick_plays(None); g.line_up(&rig); g.snap(); for _ in 0..600 { let a = Instant::now(); g.tick(&rig, 1.0 / 60.0); let d = a.elapsed().as_secs_f64() * 1000.0; n += 1; all += d; top = top.max(d); g.ev.clear(); if let Phase::Dead(t) = g.phase { if t > 1.0 { break; } } } if g.phase == Phase::Live { g.whistle(None, true); } g.advance(); }
+        println!("one step {:.3} ms, worst {top:.2} ms", all / n as f64);
+    } }
+#[cfg(test)] mod ease { use crate::app::Ease;
+    /// A slow device ends up fast enough, a quick one is left alone, and a screen that can't go faster isn't blamed on the picture.
+    #[test] fn the_picture_gives_way() {
+        let run = |goal: f32, cap: f32, cost: f32, fixed: f32, secs: f32| { let mut e = Ease::default(); let mut t = 0.0; while t < secs { let real = (cost * e.fit() * e.fit() + fixed).max(1.0 / cap); e.tick(real, goal); t += real; } (e.fit(), 1.0 / (cost * e.fit() * e.fit() + fixed).max(1.0 / cap)) };
+        let slow = run(60.0, 60.0, 0.035, 0.004, 30.0); assert!(slow.1 > 53.0, "{slow:?}"); let quick = run(60.0, 60.0, 0.006, 0.002, 30.0); assert!(quick.0 == 1.0, "{quick:?}"); let screen = run(120.0, 60.0, 0.004, 0.002, 15.0); assert!(screen.0 == 1.0, "{screen:?}"); println!("{slow:?} {quick:?} {screen:?}");
+    } }

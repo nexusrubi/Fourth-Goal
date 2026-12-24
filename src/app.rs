@@ -15,7 +15,21 @@ pub struct Load { n: u32, t: f32, bar: f32, all: u32, least: f32 }
 pub enum Who { /** One man, his own. */ Me, Career, /** The whole team. */ Team, Franchise }
 /// Someone standing around in a menu.
 pub struct Model { pub anim: Anim, pub team: usize, pub home: bool, pub look: Look, pub at: Vec2, pub yaw: f32, pub ball: bool, pub hands: Hands }
-pub struct App { /** Round a stadium: how long he has flown, by day, and with nothing written over it. */ pub flight: (f32, bool, bool), pub game: Option<Box<crate::game::Match>>, pub sound: crate::sound::Sound, pub screen: Screen, gfx: Arc<Mutex<Option<Gfx>>>, pub rig: Arc<Rig>, pub me: Look, pub team: usize, pub models: Vec<Model>, pub save: crate::career::Save, pub maker: Option<crate::screens::Maker>, /** Helmet off while choosing hair. */ pub head_off: bool, pub drafted: bool, pub view: [f32; 3], pub logos: Vec<Option<egui::TextureHandle>>, pub mark: Option<egui::TextureHandle>, pub t: f64, last: f64, pub shot: Option<Shoot>, pub pick: usize, /** Looking through a team's men: how far down the list, and who is picked. */ mate: Option<(usize, usize)>, title: Option<&'static str>, hot: usize, pub born: f64, /** Edges covered by a phone's notch and bars, in points: left, top, right, bottom. */ pub safe: [f32; 4], pub load: Option<Load>, /** The career he is about to delete. */ pub sure: Option<usize>, legend: Option<egui::TextureHandle>, /** Frames a second lately. */ rate: f32, due: Option<web_time::Instant>, pub pad: crate::pad::Pad, pub desk: crate::office::Desk, pub roll2: f32 }
+/// Keeps the game at the speed that was asked for: when frames come late the 3D picture gets a little smaller, and grows back when there is room.
+#[derive(Default)] pub struct Ease { step: usize, sum: f32, n: u32, /** How fast it was before the last cut, to see whether that helped. */ was: f32, good: u32, wait: f32, /** A size that was too much, and for how long to leave it alone. */ shy: f32 }
+impl Ease {
+    const FIT: [f32; 6] = [1.0, 0.88, 0.76, 0.66, 0.56, 0.48];
+    pub fn fit(&self) -> f32 { Self::FIT[self.step] }
+    pub fn tick(&mut self, real: f32, goal: f32) {
+        if !(0.0005..0.25).contains(&real) { return; } self.wait = (self.wait - real).max(0.0); self.shy = (self.shy - real).max(0.0); if self.wait > 0.0 { return; }
+        self.sum += real; self.n += 1; if self.sum < 0.8 { return; } let rate = self.n as f32 / self.sum; self.sum = 0.0; self.n = 0;
+        // The last cut didn't help: something else is holding it up, like the screen itself. Take it back.
+        if self.was > 0.0 { let was = std::mem::take(&mut self.was); if rate < was * 1.05 { self.step -= 1; self.wait = 20.0; return; } }
+        if rate < goal * 0.90 { self.good = 0; if self.step + 1 < Self::FIT.len() { self.was = rate; self.step += 1; self.wait = 0.25; self.shy = 45.0; } }
+        else if rate > goal * 0.97 { self.good += 1; if self.good > 7 && self.step > 0 && self.shy == 0.0 { self.good = 0; self.step -= 1; self.wait = 0.25; } }
+    }
+}
+pub struct App { pub ease: Ease,  /** Round a stadium: how long he has flown, by day, and with nothing written over it. */ pub flight: (f32, bool, bool), pub game: Option<Box<crate::game::Match>>, pub sound: crate::sound::Sound, pub screen: Screen, gfx: Arc<Mutex<Option<Gfx>>>, pub rig: Arc<Rig>, pub me: Look, pub team: usize, pub models: Vec<Model>, pub save: crate::career::Save, pub maker: Option<crate::screens::Maker>, /** Helmet off while choosing hair. */ pub head_off: bool, pub drafted: bool, pub view: [f32; 3], pub logos: Vec<Option<egui::TextureHandle>>, pub mark: Option<egui::TextureHandle>, pub t: f64, last: f64, pub shot: Option<Shoot>, pub pick: usize, /** Looking through a team's men: how far down the list, and who is picked. */ mate: Option<(usize, usize)>, title: Option<&'static str>, hot: usize, pub born: f64, /** Edges covered by a phone's notch and bars, in points: left, top, right, bottom. */ pub safe: [f32; 4], pub load: Option<Load>, /** The career he is about to delete. */ pub sure: Option<usize>, legend: Option<egui::TextureHandle>, /** Frames a second lately. */ rate: f32, due: Option<web_time::Instant>, pub pad: crate::pad::Pad, pub desk: crate::office::Desk, pub roll2: f32 }
 /// Pictures for checking the game without a screen: FG_SHOT="menu;uni:GB,DET" saves 0.png and so on in FG_OUT.
 pub struct Shoot { took: u32, audio: Vec<u8>, todo: Vec<String>, n: usize, wait: u32, /** Pictures to skip while everyone settles into place. */ need: u32, out: String }
 
@@ -27,7 +41,7 @@ impl App {
         let shot = std::env::var("FG_SHOT").ok().map(|s| Shoot { took: 0, audio: vec![], todo: s.split(';').map(String::from).collect(), n: 0, wait: 0, need: 0, out: std::env::var("FG_OUT").unwrap_or(".".into()) });
         let save = crate::career::Save::load();
         crate::league::apply(&save.owns, None);
-        let mut a = App { flight: (0.0, false, false), game: None, sound: crate::sound::Sound::new(shot.is_none()), screen: Screen::Menu, gfx: Default::default(), rig, me: save.me.clone().unwrap_or_default(), team: save.team.filter(|t| *t < all().len()).unwrap_or(by("GB")), save, maker: None, head_off: true, drafted: false, view: [0.0; 3], models: vec![], logos: vec![None; all().len()], mark: picture(ctx, "mark", include_bytes!("../assets/logo.png")), t: 0.0, last: 0.0, shot, pick: 0, mate: None, title: None, hot: 0, born: 0.0, safe: [0.0; 4], load: None, sure: None, legend: None, rate: 0.0, due: None, pad: Default::default(), desk: Default::default(), roll2: 0.0 };
+        let mut a = App { ease: Ease::default(), flight: (0.0, false, false), game: None, sound: crate::sound::Sound::new(shot.is_none()), screen: Screen::Menu, gfx: Default::default(), rig, me: save.me.clone().unwrap_or_default(), team: save.team.filter(|t| *t < all().len()).unwrap_or(by("GB")), save, maker: None, head_off: true, drafted: false, view: [0.0; 3], models: vec![], logos: vec![None; all().len()], mark: picture(ctx, "mark", include_bytes!("../assets/logo.png")), t: 0.0, last: 0.0, shot, pick: 0, mate: None, title: None, hot: 0, born: 0.0, safe: [0.0; 4], load: None, sure: None, legend: None, rate: 0.0, due: None, pad: Default::default(), desk: Default::default(), roll2: 0.0 };
         if a.shot.is_none() { a.cover(all().len() as u32 + 8, 2.4); }
         a.cast(); a
     }
@@ -61,10 +75,11 @@ impl App {
         }
         (men, balls)
     }
-    pub fn frame(&mut self, ctx: &Context) {
+    pub fn frame(&mut self, ctx: &Context) { let t0 = web_time::Instant::now(); self.frame_(ctx); if std::env::var("FG_BENCH").is_ok() { eprintln!("STEP thinking: {:.3}", t0.elapsed().as_secs_f64() * 1000.0); } }
+    fn frame_(&mut self, ctx: &Context) {
         self.sound.mute(false);
         self.t = ctx.input(|i| i.time); let dt = if self.shot.is_some() { 1.0 / 60.0 } else { (self.t - self.last).clamp(0.0, 0.05) as f32 }; let real = (self.t - self.last) as f32; if real > 0.0 { self.rate = if self.rate == 0.0 { 1.0 / real } else { 1.0 / (1.0 / self.rate * 0.95 + real * 0.05) }; } self.last = self.t;
-        self.direct(ctx); self.pace();
+        self.direct(ctx); self.pace(); if self.shot.is_none() && self.load.is_none() { let goal = self.fps() as f32; self.ease.tick(real, goal); }
         // The cover goes up first. What is slow to get ready is then drawn underneath it.
         let (dt, bare) = match &self.load { Some(l) => (if l.bar < 1.0 { 0.0 } else { dt }, l.bar < 1.0 && l.n != 4), None => (dt, false) };
         if self.load.is_some() { self.loading(ctx, real.min(0.1)); if bare { ctx.request_repaint(); return; } }
@@ -179,7 +194,7 @@ impl App {
     pub fn glass(&self, r: Rect) -> Rect { let e = self.safe; Rect::from_min_max(r.min - vec2(e[0], e[1]), r.max + vec2(e[2], e[3])) }
     /// Draws the 3D picture under everything else.
     pub fn scene(&self, ui: &Ui, r: Rect, mut s: Shot) {
-        let q = self.save.quality.unwrap_or(2).min(2); s.scale *= [0.55, 0.78, 1.0][q]; if q == 0 && !s.stage { for m in &mut s.men { m.lod = (m.lod + 1).min(2); } }
+        s.fine = self.save.fine(); s.scale *= self.ease.fit();
         if self.shot.as_ref().is_some_and(|h| h.wait < h.need) { return; }
         let (g, rig) = (self.gfx.clone(), self.rig.clone());
         let r = self.glass(r);
@@ -190,7 +205,7 @@ impl App {
             g.as_mut().unwrap().paint(gl, &s, [v.left_px, v.from_bottom_px, v.width_px, v.height_px], fb);
         })) });
     }
-    pub fn stage(&self, eye: Vec3, at: Vec3, fov: f32, men: Vec<Man>, balls: Vec<(Vec3, glam::Quat)>) -> Shot { Shot { eye, at, fov, men, balls, home: self.team, time: self.t as f32, night: true, cheer: 0.5, lines: None, flip: false, stage: true, open: false, blur: 0.012, scale: crate::gfx::SHARP, score: [0, 0, self.team as i32, self.team as i32, 0, 0], rings: vec![] } }
+    pub fn stage(&self, eye: Vec3, at: Vec3, fov: f32, men: Vec<Man>, balls: Vec<(Vec3, glam::Quat)>) -> Shot { Shot { eye, at, fov, men, balls, home: self.team, time: self.t as f32, night: true, cheer: 0.5, lines: None, flip: false, stage: true, open: false, blur: 0.012, scale: 1.0, fine: 2, score: [0, 0, self.team as i32, self.team as i32, 0, 0], rings: vec![] } }
 
     fn menu(&mut self, ui: &mut Ui, r: Rect, dt: f32) {
         let u = (r.height() / 720.0).min(r.width() / 1200.0); let t = self.t as f32; let into = if self.shot.is_some() { 9.0 } else { (self.t - self.born) as f32 };

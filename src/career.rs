@@ -123,6 +123,8 @@ fn spot() -> Option<std::path::PathBuf> {
     #[cfg(any(target_os = "android", target_os = "ios"))] { std::env::var("HOME").ok().map(|h| std::path::PathBuf::from(h).join("Documents/save.json")) }
 }
 impl Save {
+    /// Graphics quality, 0 to 2: phones and browsers start in the middle.
+    pub fn fine(&self) -> usize { self.quality.unwrap_or(if crate::gfx::SMALL { 1 } else { 2 }).min(2) }
     /// Puts the career he is in back with the others.
     pub fn stash(&mut self) { self.careers.resize(POS.len(), None); if let Some(c) = self.career.take() { let k = c.build.pos.min(POS.len() - 1); self.careers[k] = Some(c); } }
     /// Takes one out to play. False if there is none for that position.

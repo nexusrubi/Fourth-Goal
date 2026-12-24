@@ -65,7 +65,7 @@ pub fn pause() { with(|a| a.app.away()) }
 pub fn telling() -> bool { static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new(); *ON.get_or_init(|| std::env::var("FG_TELL").is_ok()) }
 pub fn tell(s: impl FnOnce() -> String) { if telling() { eprintln!("{}", s()); } }
 /// How long one graphics step took, waiting until the drawing is really done.
-pub fn step_done(gl: &glow::Context, what: &str) {
+pub fn step_done(gl: &glow::Context, what: &str) { if std::env::var("FG_BENCH").is_ok() { use egui_glow::glow::HasContext; thread_local! { static T: std::cell::Cell<Option<web_time::Instant>> = const { std::cell::Cell::new(None) }; } unsafe { gl.finish(); } let n = web_time::Instant::now(); if let Some(t) = T.replace(Some(n)) { eprintln!("STEP {what}: {:.1}", (n - t).as_secs_f64() * 1000.0); } }
     if !telling() { return; } thread_local! { static AT: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) }; }
     unsafe { use glow::HasContext; gl.finish(); } let now = Instant::now(); let was = AT.with(|a| a.replace(Some(now))); eprintln!("  {what}: {:.2} s", was.map_or(0.0, |w| (now - w).as_secs_f32()));
 }
