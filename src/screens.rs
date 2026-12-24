@@ -10,7 +10,7 @@ pub struct Maker { pub look: Look, pub build: Build, pub points: u32, pub tab: u
 fn unit(r: Rect) -> f32 { (r.height() / 720.0).min(r.width() / 1200.0) }
 fn edge(r: Rect, u: f32) -> f32 { (44.0 * u).max(r.width() * 0.038) }
 /// Green for good, red for bad, like a rating on television.
-fn heat(v: u32) -> Color32 { let k = v as f32; if k >= 90.0 { Color32::from_rgb(38, 214, 120) } else if k >= 80.0 { Color32::from_rgb(140, 214, 60) } else if k >= 70.0 { GOLD } else if k >= 60.0 { Color32::from_rgb(255, 140, 40) } else { Color32::from_rgb(240, 72, 72) } }
+pub fn heat(v: u32) -> Color32 { let k = v as f32; if k >= 90.0 { Color32::from_rgb(38, 214, 120) } else if k >= 80.0 { Color32::from_rgb(140, 214, 60) } else if k >= 70.0 { GOLD } else if k >= 60.0 { Color32::from_rgb(255, 140, 40) } else { Color32::from_rgb(240, 72, 72) } }
 fn button(ui: &Ui, p: &egui::Painter, r: Rect, id: &str, s: &str, c: Color32, u: f32) -> bool { let (h, hit) = press(ui, r, id); slab(p, r, mix(c, W, h * 0.18)); text(p, r.center() + vec2(r.height() * 0.1, 0.0), Align2::CENTER_CENTER, s, black(27.0 * u), on(c)); hit }
 /// One line to change: a name, what it is set to, and an arrow each way.
 fn row(ui: &Ui, p: &egui::Painter, r: Rect, name: &str, val: &str, dot: Option<Color32>, u: f32) -> i32 {

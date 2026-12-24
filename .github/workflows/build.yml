@@ -1,5 +1,5 @@
 name: Build
-# Private builds only: the files stay with the run and nothing is ever released.
+# The iPhone file goes to the "test" pre-release, which the test page links to.
 on: { push: { branches: [main] }, workflow_dispatch: {} }
 permissions: { contents: read }
 concurrency: { group: build, cancel-in-progress: true }
@@ -15,6 +15,17 @@ jobs:
       - run: ios/build.sh
       - uses: actions/upload-artifact@v4
         with: { name: Fourth-Goal-iOS, path: target/fourth-goal.ipa }
+  share-ios:
+    needs: ios
+    runs-on: ubuntu-latest
+    permissions: { contents: write }
+    env: { GH_TOKEN: "${{ github.token }}", GH_REPO: "${{ github.repository }}" }
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: Fourth-Goal-iOS, path: out }
+      - run: |
+          gh release view test >/dev/null 2>&1 || gh release create test --prerelease --target "$GITHUB_SHA" --title "Test build" --notes "For testing only. Unofficial and not for sale."
+          mv out/fourth-goal.ipa out/Fourth-Goal.ipa; gh release upload test out/Fourth-Goal.ipa --clobber
   ios-try:
     runs-on: macos-15-intel
     timeout-minutes: 45

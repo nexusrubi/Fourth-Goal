@@ -30,8 +30,14 @@ pub const COVERS: [(&str, &str, Cover); 5] = [("Cover 2", "Two deep, safe agains
 #[derive(Clone, Copy, Debug)]
 pub struct Skill { pub top: f32, pub quick: f32, pub strong: f32, pub arm: f32, pub hands: f32, pub cover: f32, pub tackle: f32, pub power: f32, pub elude: f32 }
 impl Skill {
-    /// From his position, size, draft pick and place on the depth chart, since the free rosters come without ratings.
+    /// Straight from his ratings.
     pub fn of(p: &Player) -> Skill {
+        let Some(v) = (p.rates.len() >= 34).then(|| |n: &str| p.rate(n).unwrap_or(30) as f32) else { return Skill::guess(p) };
+        let k = |x: f32| (0.30 + x * 0.0068).clamp(0.40, 0.99); let line = matches!(p.pos.as_str(), "LT" | "LG" | "C" | "RG" | "RT");
+        Skill { top: 9.3 + (v("SPD") - 92.0) * 0.080, quick: ((v("ACC") + v("AGI")) * 0.5 * 0.0125 - 0.24).clamp(0.45, 0.99), strong: (0.24 + (v("STR") + if line { (v("PBK") + v("RBK")) * 0.5 } else { v("BSH").max(v("RBK")) }) * 0.0039).min(0.99), arm: k((v("SAC") + v("MAC") + v("DAC")) / 3.0), hands: k(v("CTH")), cover: k(v("MCV").max(v("ZCV"))), tackle: k(v("TAK")), power: (0.15 + v("POW").max(v("TRK")) * 0.0055 + p.pounds as f32 / 1100.0).min(0.99), elude: k((v("JKM") + v("SPM") + v("BTK")) / 3.0) }
+    }
+    /// For a man without ratings: from his position, size, draft pick and place on the depth chart.
+    fn guess(p: &Player) -> Skill {
         let t = (0.95 - (p.pick as f32 / 260.0).min(1.0) * 0.16 - (p.depth.max(1) - 1).min(3) as f32 * 0.05 + (p.years as f32).min(6.0) * 0.008).clamp(0.55, 0.99);
         let (top, weight) = match p.pos.as_str() { "WR" => (9.35, 198.0), "CB" => (9.3, 193.0), "S" => (9.1, 205.0), "RB" => (9.1, 212.0), "TE" => (8.5, 250.0), "LB" => (8.5, 236.0), "DE" => (8.1, 264.0), "QB" => (7.9, 220.0), "DT" => (6.9, 308.0), "K" | "P" => (6.9, 200.0), _ => (6.4, 312.0) };
         let q = |on: &[&str]| if on.contains(&p.pos.as_str()) { t } else { t * 0.62 };

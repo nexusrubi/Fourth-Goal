@@ -42,6 +42,18 @@ fn ring(out: f32, n: usize) -> Vec<(Vec2, Vec2)> {
 const DARK: Rgb = [0.10, 0.11, 0.125];
 const CONC: Rgb = [0.42, 0.43, 0.45];
 
+/// A practice field out in the open: grass, goal posts, and trees a long way off.
+pub fn open() -> Shape {
+    let mut s = Shape::default(); let g = 420.0; s.quad([vec3(-g, -g, 0.0), vec3(g, -g, 0.0), vec3(g, g, 0.0), vec3(-g, g, 0.0)], [1.0, 0.0, 0.0], [[0.0; 2]; 4], 1.0);
+    for y in [-1.0f32, 1.0] { let b = vec3(0.0, y * (HL + 1.6), 0.0); let f = vec3(0.0, y * HL, 3.05); let c = [0.92, 0.74, 0.06]; s.bar(b, b + Vec3::Z * 2.2, 0.09, c, 0.0); s.bar(b + Vec3::Z * 2.2, f, 0.09, c, 0.0); s.bar(f - Vec3::X * 2.82, f + Vec3::X * 2.82, 0.07, c, 0.0); for x in [-2.82, 2.82] { s.bar(f + Vec3::X * x, f + vec3(x, 0.0, 9.1), 0.05, c, 0.0); } }
+    let mut n = 7u32; let mut dice = move || { n = n.wrapping_mul(1664525).wrapping_add(1013904223); (n >> 8) as f32 / 16777216.0 };
+    for i in 0..420 { let a = i as f32 / 420.0 * TAU; let far = 105.0 + dice() * 60.0; let c = vec3(a.cos() * far, a.sin() * far * 1.25, 0.0); let h = 6.0 + dice() * 7.0; s.bar(c, c + Vec3::Z * h * 0.45, 0.22, [0.20, 0.15, 0.10], 0.0);
+        let k = 0.75 + dice() * 0.45; let green = [0.30 * k + dice() * 0.08, 0.46 * k, 0.20 * k];
+        for j in 0..7 { let up = j as f32 / 6.0; let m = c + vec3((dice() - 0.5) * h * 0.7 * (1.0 - up * 0.7), (dice() - 0.5) * h * 0.7 * (1.0 - up * 0.7), h * (0.14 + 0.68 * up)); let r = h * (0.24 - 0.10 * up + dice() * 0.06); let green = green.map(|x| x * (0.72 + 0.42 * up)); const U: usize = 8; const V: usize = 5;
+            let at = |u: usize, v: usize| { let (x, y) = (u as f32 / U as f32 * TAU, v as f32 / V as f32 * PI); let n = vec3(y.sin() * x.cos(), y.sin() * x.sin(), y.cos()); (m + n * r * vec3(1.0, 1.0, 0.85), n) };
+            for u in 0..U { for v in 0..V { let q = [at(u, v + 1), at(u + 1, v + 1), at(u + 1, v), at(u, v)]; let b = s.v.len(); s.plain(q.map(|x| x.0), green, 0.0); for (j, x) in q.iter().enumerate() { s.v[b + j].n = x.1.into(); } } } } }
+    s
+}
 pub fn build(t: &Team) -> Shape {
     let mut s = Shape::default();
     let (main, second) = (t.main(), t.second());

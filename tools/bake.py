@@ -8,8 +8,8 @@ par=[bi.get(o.get('attach'),-1) for o in bones]
 PART={'Jersey':0,'Collar':1,'Pants':2,'Socks':3,'Gloves':4,'Arms':5,'Elbow Band':6,'Head':7,'Sleeve Cuff L':8,'Sleeve Cuff R':8,'Glove Strap L':9,'Glove Strap R':9,'Belt':10,'Belt Buckle':11,
 'Cleat L':12,'Cleat R':12,'Cleat Midsole L':13,'Cleat Midsole R':13,'Cleat Plate L':14,'Cleat Plate R':14,'Cleat Studs L':14,'Cleat Studs R':14,'Helmet':15,'Facemask':16,'Facemask Top':16,'Helmet Parts':17,'Helmet Padding':17,'Helmet Clips':18}
 # target triangles near / far / tiny
-T={'Jersey':(9000,2200,500),'Collar':(700,160,0),'Pants':(5200,1500,400),'Socks':(1400,420,150),'Gloves':(3600,700,160),'Arms':(1700,500,160),'Elbow Band':(400,90,0),'Head':(3600,500,80),'Sleeve Cuff L':(224,60,0),'Sleeve Cuff R':(224,60,0),'Glove Strap L':(200,40,0),'Glove Strap R':(200,40,0),'Belt':(560,140,0),'Belt Buckle':(12,0,0),
-'Cleat L':(2600,420,90),'Cleat R':(2600,420,90),'Cleat Midsole L':(900,150,0),'Cleat Midsole R':(900,150,0),'Cleat Plate L':(700,60,0),'Cleat Plate R':(700,60,0),'Cleat Studs L':(500,0,0),'Cleat Studs R':(500,0,0),'Helmet':(3400,900,260),'Facemask':(1654,900,160),'Facemask Top':(200,90,0),'Helmet Parts':(500,100,0),'Helmet Padding':(700,120,0),'Helmet Clips':(500,0,0)}
+T={'Jersey':(9000,2200,500),'Collar':(700,160,0),'Pants':(4600,1500,400),'Socks':(1400,420,150),'Gloves':(3600,700,160),'Arms':(1700,500,160),'Elbow Band':(400,90,0),'Head':(3600,500,80),'Sleeve Cuff L':(224,60,0),'Sleeve Cuff R':(224,60,0),'Glove Strap L':(200,40,0),'Glove Strap R':(200,40,0),'Belt':(560,140,0),'Belt Buckle':(12,0,0),
+'Cleat L':(2200,420,90),'Cleat R':(2200,420,90),'Cleat Midsole L':(900,150,0),'Cleat Midsole R':(900,150,0),'Cleat Plate L':(700,60,0),'Cleat Plate R':(700,60,0),'Cleat Studs L':(500,0,0),'Cleat Studs R':(500,0,0),'Helmet':(3400,900,260),'Facemask':(1654,900,160),'Facemask Top':(200,90,0),'Helmet Parts':(500,100,0),'Helmet Padding':(700,120,0),'Helmet Clips':(500,0,0)}
 meshes=[]
 for o in s['objects']:
     if o['name'] not in PART: continue
@@ -75,15 +75,47 @@ for m in meshes:
     if m['part']!=1: Q[:,1]=.018+(Q[:,1]-.018)*(1-.10*k)
     m['P']=Q; N=smooth_n(Q,m['I']); m['N']=np.where(((N*m['N']).sum(1)<-.2)[:,None],-N,N)
     J=m['J'];W=m['W']; hard=[nb[n] for n in nb if n.split()[0] in('clavicle','upperarm','lowerarm','neck','head')]
-    J[np.isin(J,hard)]=nb['spine03']
-    kp=ss(.150,.184,ax) if m['part']==0 else k; nJ=np.zeros_like(J);nW=np.zeros_like(W)
+    J[np.isin(J,hard)]=nb['spine03']; J[np.isin(J,[nb['breast L'],nb['breast R']])]=nb['spine03']
+    kp=ss(.150,.184,ax)*np.maximum(ss(.200,.225,ax),ss(1.38,1.47,P[:,2])) if m['part']==0 else k; nJ=np.zeros_like(J);nW=np.zeros_like(W); cu=ss(.005,.080,t) if m['part']==0 else np.ones(len(P))
     for i in range(len(P)):
         d={}
         for a,b in zip(J[i],W[i]):
             if b>0: d[a]=d.get(a,0)+b*(1-kp[i])
-        if kp[i]>0: a=nb['breast L' if P[i,0]>0 else 'breast R']; d[a]=d.get(a,0)+kp[i]*W[i].sum()
+        if kp[i]>0: a=nb['breast L' if P[i,0]>0 else 'breast R']; q=(.22+.78*cu[i]); d[a]=d.get(a,0)+kp[i]*W[i].sum()*q; a=nb['clavicle L' if P[i,0]>0 else 'clavicle R']; d[a]=d.get(a,0)+kp[i]*W[i].sum()*(1-q)
         for j,(a,b) in enumerate(sorted(d.items(),key=lambda x:-x[1])[:4]): nJ[i,j]=a;nW[i,j]=b
     m['J']=nJ;m['W']=nW
+# Clean sleeve ends: a round, even knit band in place of the ragged one, and nothing closing the hole.
+def ring_fix():
+    jm=next(m for m in meshes if m['part']==0)
+    for sd in(1,-1):
+        cm=next(m for m in meshes if m['part']==8 and m['P'][:,0].mean()*sd>0); Q=cm['P']; c=(Q.max(0)+Q.min(0))/2
+        ax_=np.linalg.svd(Q-Q.mean(0))[2][2]; ax_=ax_*np.sign(-ax_[2]); u=np.cross(ax_,[0,1.,0]); u/=np.linalg.norm(u); v=np.cross(ax_,u)
+        def loc(P): d=P-c; return np.arctan2(d@v,d@u),np.hypot(d@u,d@v),d@ax_
+        th,r,h=loc(Q); bins=np.floor((th+np.pi)/(2*np.pi)*48).astype(int)%48; T=[];R=[];H=[]
+        for b in range(48):
+            k=bins==b
+            if k.any(): i=np.where(k)[0][np.argmax(r[k])]; T.append(th[i]);R.append(r[i]);H.append(h[k].max())
+        def fit(T,Y,n):
+            T=np.array(T); A=np.stack([np.ones(len(T))]+[f(k*T) for k in range(1,n+1) for f in(np.cos,np.sin)],1); x=np.linalg.lstsq(A,np.array(Y),rcond=None)[0]
+            return lambda t:np.stack([np.ones(np.shape(t))]+[f(k*np.asarray(t)) for k in range(1,n+1) for f in(np.cos,np.sin)],-1)@x
+        fr,fh=fit(T,R,3),fit(T,H,2); print('cuff',sd,c.round(3),ax_.round(2),np.round([min(R),max(R),min(H),max(H)],3))
+        n=56; prof=[(.0008,-.0135),(.0022,-.0115),(.0025,-.006),(.0021,.000),(.0008,.0016),(-.0016,.0008),(-.0030,-.006),(-.0045,-.026)]; P=[];U=[]
+        for dr,dh in prof:
+            for i in range(n+1): t=-np.pi+2*np.pi*i/n; rr=fr(t)+dr; P.append(c+u*np.cos(t)*rr+v*np.sin(t)*rr+ax_*(fh(t)+dh)); U.append((.11/.3,i/n))
+        P=np.array(P);I=[]
+        for k in range(len(prof)-1):
+            for i in range(n): a=k*(n+1)+i; I+=[(a,a+1,a+n+2),(a,a+n+2,a+n+1)]
+        I=np.array(I); fn=np.cross(P[I[:,1]]-P[I[:,0]],P[I[:,2]]-P[I[:,0]]); mid=P[I].mean(1); 
+        out=(fn*(mid-c)).sum(1)[:2*n].sum()
+        if out<0: I=I[:,[0,2,1]]
+        b=nb['breast L' if sd>0 else 'breast R']; J=np.zeros((len(P),4),int); J[:,0]=b; W=np.zeros((len(P),4)); W[:,0]=1
+        cm.update(P=P,I=I.reshape(-1).astype(np.uint32),U=np.array(U),J=J,W=W); N=smooth_n(P,cm['I']); 
+        cm['N']=N; cm['t']=(len(I),len(I)//4,0)
+        # the shirt: its end follows the band, and the piece across the hole goes
+        P=jm['P']; s2=P[:,0]*sd>.10; th,r,h=loc(P); near=s2&(h-fh(th)>-.034)&(r<fr(th)+.03)&(jm['U'][:,0]*.3>.03); F=jm['I'].reshape(-1,3).astype(int); inner=near&(r<fr(th)*.80); drop=inner[F].any(1)&(near[F].all(1)); print('dropped',drop.sum()); jm['I']=F[~drop].reshape(-1).astype(np.uint32)
+        k=ss(-.050,-.018,h-fh(th))*s2*(jm['U'][:,0]*.3>.05)*(r>fr(th)*.80); rr=r+(np.minimum(r,fr(th)+.0008)-r)*k; hh=h+(np.minimum(h,fh(th)-.004)-h)*k; jm['P']=np.where((k>0)[:,None],c+np.outer(np.cos(th)*rr,u)+np.outer(np.sin(th)*rr,v)+np.outer(hh,ax_),P)
+    N=smooth_n(jm['P'],jm['I']); jm['N']=np.where(((N*jm['N']).sum(1)<-.2)[:,None],-N,N)
+ring_fix()
 def extra(name,part,P,I,bw,t):
     P=np.array(P,float); I=np.array(I); fn=np.cross(P[I[:,1]]-P[I[:,0]],P[I[:,2]]-P[I[:,0]]); N=np.zeros_like(P)
     for k in range(3): np.add.at(N,I[:,k],fn)
@@ -235,6 +267,104 @@ def pony(p,n):
 style(7,many([strand(np.array([(r.rand()-.5)*.045,.062,1.722]),np.array([(r.rand()-.5)*.5,1,-.6]),.20+.05*r.rand(),7,.45,(.003,.8),r) for _ in range(20)],.0078,5),many([pony(p,n) for p,n in scalp(105,r)],.0078,5),(1200,300,0),(7000,1200,0))
 style(8,([],[]),many([strand(p,n+np.array([0,.25,0]),.055+.012*r.rand(),4,.02,(.0015,1.),r) for p,n in scalp(120,r,lambda p:abs(p[0])<.017)],.0062,5),(0,0,0),(3400,700,0))
 style(9,([],[]),many([strand(p,n,.040+.012*r.rand(),4,.05,(.004,1.8),r) for p,n in scalp(260,r,lambda p:p[2]>1.868)],.0060,5),(0,0,0),(7600,1300,0))
+# --- The cleats: laces with a bow, a tongue, a pull tab, a sculpted sole and studs, built on the left and mirrored.
+for m in meshes:
+    if m['part']==3: # the ankle turns with the shoe, not with the shin, and keeps inside it
+        P=m['P']=m['P'].copy(); f=1-ss(.135,.215,P[:,2]); L=P[:,0]>0
+        k=.24*(1-ss(.105,.150,P[:,2])); c=np.stack([np.where(L,.186,-.186),np.full(len(P),.016)],1); P[:,:2]=c+(P[:,:2]-c)*(1-k)[:,None]
+        J=np.zeros((len(P),4),int); W=np.zeros((len(P),4)); keep=f<=0
+        for i in range(len(P)):
+            if keep[i]: J[i]=m['J'][i]; W[i]=m['W'][i]
+            else: J[i,0]=nb['foot L' if L[i] else 'foot R']; J[i,1]=nb['calf L' if L[i] else 'calf R']; W[i,:2]=f[i],1-f[i]
+        m['J']=J; m['W']=W
+import trimesh
+from trimesh.ray.ray_pyembree import RayMeshIntersector
+meshes[:]=[m for m in meshes if m['part'] not in(13,14)]
+UP=[m for m in meshes if m['name']=='Cleat L'][0]; RAY=RayMeshIntersector(trimesh.Trimesh(UP['P'],UP['I'].reshape(-1,3).astype(int),process=False))
+YS=[-.186,-.18,-.16,-.14,-.12,-.10,-.08,-.06,-.04,-.02,0,.02,.04,.06,.08,.10,.109]
+CX=[.211,.2095,.216,.2165,.2165,.2175,.2175,.213,.2065,.199,.1925,.1865,.184,.182,.1805,.1805,.1805]
+HW=[.001,.0255,.0415,.0495,.0565,.0585,.0585,.059,.0555,.0505,.0475,.0467,.0465,.0445,.041,.0325,.001]
+def mid(y): return float(np.interp(y,YS,CX))
+def skin(x,y):
+    l,_,_=RAY.intersects_location(np.array([[x,y,.3]]),np.array([[0,0,-1.]]),multiple_hits=False); return float(l[0][2]) if len(l) else None
+def over(x,y,h):
+    z=skin(x,y); e=.004; a,b,c,d=[skin(x+i,y+j) for i,j in((e,0),(-e,0),(0,e),(0,-e))]
+    if None in(z,a,b,c,d): return np.array([x,y,(z or .1)+h])
+    n=np.array([-(a-b)/(2*e),-(c-d)/(2*e),1.]); n[:2]=np.clip(n[:2],-1.6,1.6); n/=np.linalg.norm(n); return np.array([x,y,z])+n*h
+def rope(c,r,n=6,flat=1.):
+    """A lace along points: a flat oval, closed at both ends."""
+    c=np.array(c); P=[];I=[]; up=np.array([0,0,1.])
+    for i,q in enumerate(c):
+        d=c[min(i+1,len(c)-1)]-c[max(i-1,0)]; d/=np.linalg.norm(d); a=np.cross(d,up); a/=max(np.linalg.norm(a),1e-6); b=np.cross(a,d); k=r*(.45 if i in(0,len(c)-1) else 1)
+        for j in range(n): t=2*pi*j/n; P.append(q+k*(a*cos(t)+b*sin(t)*flat))
+    for i in range(len(c)-1):
+        for j in range(n): x,y=i*n+j,i*n+(j+1)%n; I+=[(x,y,y+n),(x,y+n,x+n)]
+    for e,o in((0,1),(len(c)-1,-1)):
+        P.append(c[e]); k=len(P)-1
+        for j in range(n): t=(k,e*n+(j+1)%n,e*n+j); I.append(t if o==1 else t[::-1])
+    return P,I
+def join(l):
+    P=[];I=[]
+    for p,i in l: b=len(P); P+=list(p); I+=[tuple(b+k for k in t) for t in i]
+    return P,I
+ROW=[-.112+i*.0135 for i in range(6)]; lace=[]
+HALF=lambda i: .0215+.0008*i
+for i,y in enumerate(ROW):
+    if i==0: lace.append(rope([over(mid(y)+x,y,.0022) for x in np.linspace(-HALF(i),HALF(i),9)],.0031,6,.62))
+    else:
+        for s_ in(-1,1): lace.append(rope([over(mid(y0:=ROW[i-1]+(y-ROW[i-1])*t)+s_*(HALF(i-1)*(1-t)-HALF(i)*t),y0,.0022+(.0030 if s_>0 else .0006)*np.exp(-((t-.5)/.2)**2)) for t in np.linspace(0,1,10)],.0031,6,.62))
+# the bow
+kn=over(mid(-.040),-.040,.0050); lace.append(rope([kn+np.array([x,0,0]) for x in(-.0055,-.002,.002,.0055)],.0048,8,.85))
+for s_ in(-1,1):
+    L=[(0,0,.001),(.010,-.006,.006),(.021,-.012,.004),(.029,-.016,-.003),(.028,-.020,-.006),(.019,-.018,-.001),(.009,-.009,.003),(0,-.001,.001)]; c=[kn+np.array([s_*a,b,z]) for a,b,z in L]; lace.append(rope(c,.0026,6,.6))
+    c=[kn+np.array([s_*a,b,z]) for a,b,z in[(0,0,0),(.008,.004,.003),(.018,.003,-.004),(.026,-.002,-.014),(.030,-.006,-.022)]]; lace.append(rope(c,.0024,6,.6))
+LACE=join(lace)
+# the tongue, standing up in front of the shin, and the loop at the heel
+def ton(u,v):
+    a=(u-.5)*2; w=.0235*(1-.18*v*v)*(1-.25*max(v-.8,0)*5*abs(a)**3); y=-.053+.025*v; z=.112+.052*v-.010*a*a; return (mid(y)-.004*v+a*w,y+.013*a*a,z)
+def thick(f,h,nu,nv):
+    A,I=grid(f,nu,nv); A=np.array(A); T=np.array(I); n=smooth_n(A,T.reshape(-1)); k=len(A); B=A-n*h; o=[]
+    ring=[u for u in range(nu)]+[v*(nu+1)+nu for v in range(nv)]+[nv*(nu+1)+u for u in range(nu,0,-1)]+[v*(nu+1) for v in range(nv,0,-1)]
+    for i in range(len(ring)): a,b=ring[i],ring[(i+1)%len(ring)]; o+=[(b,a,a+k),(b,a+k,b+k)]
+    return list(A)+list(B),[tuple(t) for t in T]+[(a+k,c+k,b+k) for a,b,c in T]+o
+TON=thick(ton,.0055,10,8)
+if np.cross(np.array(TON[0][1])-TON[0][0],np.array(TON[0][11])-TON[0][0])[1]>0: TON=(TON[0],[t[::-1] for t in TON[1]])
+TAB=rope([(mid(.09),y,z) for y,z in[(.084,.118),(.092,.128),(.0975,.141),(.095,.152),(.088,.153),(.083,.145),(.081,.134)]],.0062,6,.35)
+# the sole: a wall with a lip and a groove that climbs over the toes, round the outline of the foot
+def outline(n):
+    y=np.linspace(-1,1,n); y=(np.sin(y*pi/2)+1)/2; y=-.186+y*.295; c=np.interp(y,YS,CX); h=np.interp(y,YS,HW); L=np.stack([c+h,y],1); R=np.stack([c-h,y],1)[::-1][1:-1]; P=np.concatenate([L,R]); 
+    for _ in range(2): P=(np.roll(P,1,0)+2*P+np.roll(P,-1,0))/4
+    return P
+OUT=outline(34); on=np.roll(OUT,-1,0)-np.roll(OUT,1,0); on=np.stack([on[:,1],-on[:,0]],1); on/=np.linalg.norm(on,axis=1,keepdims=True)
+def wall(prof,close):
+    P=[];I=[];n=len(OUT);k=len(prof(0))
+    for i in range(n):
+        for o,z in prof(OUT[i,1]): P.append((*(OUT[i]+on[i]*o),z))
+    for i in range(n):
+        for j in range(k-1): a,b=i*k+j,((i+1)%n)*k+j; I+=[(a,b,b+1),(a,b+1,a+1)]
+    if close:
+        P.append((*OUT.mean(0),prof(0)[0][1])); c=len(P)-1; I+=[(c,((i+1)%n)*k,i*k) for i in range(n)]
+    return P,I
+def rise(y): return .014*ss(-.150,-.182,np.array(y))+.009*ss(.080,.106,np.array(y))
+MID=wall(lambda y:[(-.004,.0165),(.0015,.0168),(.0036,.0190),(.0036,.0235),(.0022,.0250),(.0036,.0265),(.0034,.0320+float(rise(y))),(.0014,.0355+float(rise(y))),(-.0030,.0360+float(rise(y)))],False)
+PLATE=wall(lambda y:[(-.0060,.0100),(-.0010,.0112),(.0012,.0135),(.0004,.0168),(-.004,.0170)],True)
+stud=[]
+for x,y,big in[(-.034,-.146,0),(.030,-.150,0),(-.044,-.112,1),(.042,-.118,1),(-.002,-.128,0),(-.044,-.074,1),(.044,-.082,1),(.0,-.092,0),(-.031,.040,1),(.031,.040,1),(-.026,.078,1),(.026,.078,1)]:
+    c=np.array([mid(y)+x,y]); r0,r1=(.0092,.0050) if big else(.0072,.0040); P=[];I=[]; n=8; pr=[(r0*1.18,.0125),(r0,.0095),(r0*.86,.0040),(r1*1.05,-.0030),(r1*.8,-.0042)]
+    for r_,z in pr:
+        for j in range(n): t=2*pi*(j+.5)/n; P.append((c[0]+r_*cos(t),c[1]+r_*sin(t)*1.18,z))
+    for i in range(len(pr)-1):
+        for j in range(n): a,b=i*n+j,i*n+(j+1)%n; I+=[(a,a+n,b+n),(a,b+n,b)]
+    P.append((*c,-.0044)); I+=[(len(P)-1,(len(pr)-1)*n+(j+1)%n,(len(pr)-1)*n+j) for j in range(n)]; stud.append((P,I))
+STUD=join(stud)
+def outward(P,I):
+    P=np.array(P,float); T=np.array(I); return P,T
+for sd,s_ in(('L',1),('R',-1)):
+    for nm,pt,(P,I),t in(('laces',24,LACE,(len(LACE[1]),260,0)),('tongue',25,TON,(len(TON[1]),60,0)),('tab',25,TAB,(len(TAB[1]),24,0)),('midsole',13,MID,(len(MID[1]),220,0)),('plate',14,PLATE,(len(PLATE[1]),70,40)),('studs',14,STUD,(len(STUD[1]),200,0))):
+        P,I=outward(P,I); P=P*np.array([s_,1,1]); I=I if s_>0 else I[:,::-1]; extra(nm+' '+sd,pt,P,I,[[('foot '+sd,1)]]*len(P),t)
+        # check which way it faces
+        m=meshes[-1]; T=m['I'].reshape(-1,3).astype(int); q=m['P']; vol=np.einsum('ij,ij->i',q[T[:,0]],np.cross(q[T[:,1]],q[T[:,2]])).sum()/6 if nm in('laces','tab','studs','plate','tongue') else ((m['N'][:,:2]*(q[:,:2]-[s_*.2,-.03])).sum())
+        if vol<0: m['I']=T[:,::-1].reshape(-1).astype(np.uint32); m['N']=-m['N']; print('turned',nm,sd)
 # How much of the sky each point sees past the rest of him.
 import trimesh
 from trimesh.ray.ray_pyembree import RayMeshIntersector
@@ -244,7 +374,7 @@ def rays(ms):
     V=np.concatenate([ap(m) for m in ms]); o=0; F=[]
     for m in ms: F.append(m['I'].reshape(-1,3).astype(int)+o); o+=len(m['P'])
     return RayMeshIntersector(trimesh.Trimesh(V,np.concatenate(F),process=False))
-full=[m for m in meshes if m['part']<19]; bare=[m for m in full if m['part'] not in(15,16,17,18)]
+full=[m for m in meshes if m['part']<19 or m['part'] in(24,25)]; bare=[m for m in full if m['part'] not in(15,16,17,18)]
 rf,rb=rays(full),rays(bare); rr=np.random.RandomState(1)
 def ao(m,rm,K=72,off=.0022,fall=.14):
     n=m['N']; P=ap(m)+n*off; hit=np.zeros(len(P))

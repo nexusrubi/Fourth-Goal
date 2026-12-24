@@ -2,14 +2,23 @@
 use crate::{look::*, teams::all};
 use std::sync::OnceLock;
 #[derive(Clone, Debug)]
-pub struct Player { pub team: usize, pub pos: String, /** 1 starts. */ pub depth: u32, pub num: u32, pub first: String, pub last: String, pub inches: u32, pub pounds: u32, pub years: u32, pub pick: u32, /** Skin tone from his team photo, or empty. */ pub tone: String }
+pub struct Player { pub team: usize, pub pos: String, /** 1 starts. */ pub depth: u32, pub num: u32, pub first: String, pub last: String, pub inches: u32, pub pounds: u32, pub years: u32, pub pick: u32, /** Skin tone from his team photo, or empty. */ pub tone: String, /** Out of 99, and each of his ratings in the order of RATES; both empty for a man without any. */ pub ovr: u32, pub rates: Vec<u8> }
+/// What a man on the rosters is rated on: everything a career player is, then blocking and kicking.
+pub const RATES: [(&str, &str); 4] = [("PBK", "Pass blocking"), ("RBK", "Run blocking"), ("KPW", "Kick power"), ("KAC", "Kick accuracy")];
 pub fn everyone() -> &'static [Vec<Player>] {
     static L: OnceLock<Vec<Vec<Player>>> = OnceLock::new();
-    L.get_or_init(|| { let mut o = vec![vec![]; all().len()]; for l in include_str!("../assets/rosters.txt").lines().filter(|l| !l.starts_with('#')) { let f: Vec<&str> = l.split('|').collect(); let n = |i: usize| f[i].parse().unwrap_or(0); let Some(t) = all().iter().position(|t| t.ab == f[0]) else { continue }; o[t].push(Player { team: t, pos: f[1].into(), depth: n(2), num: n(3), first: f[4].into(), last: f[5].into(), inches: n(6), pounds: n(7), years: n(8), pick: n(9), tone: f.get(10).copied().unwrap_or("").into() }); } o })
+    L.get_or_init(|| { let mut o = vec![vec![]; all().len()]; for l in include_str!("../assets/rosters.txt").lines().filter(|l| !l.starts_with('#')) { let f: Vec<&str> = l.split('|').collect(); let n = |i: usize| f[i].parse().unwrap_or(0); let Some(t) = all().iter().position(|t| t.ab == f[0]) else { continue }; o[t].push(Player { team: t, pos: f[1].into(), depth: n(2), num: n(3), first: f[4].into(), last: f[5].into(), inches: n(6), pounds: n(7), years: n(8), pick: n(9), tone: f.get(10).copied().unwrap_or("").into(), ovr: f.get(11).and_then(|x| x.parse().ok()).unwrap_or(0), rates: f.get(12).map_or(vec![], |x| x.split(' ').filter_map(|v| v.parse().ok()).collect()) }); } o })
 }
 /// The best at a position, `k` of them down.
 pub fn at(team: usize, pos: &str, k: usize) -> Option<&'static Player> { everyone()[team].iter().filter(|p| p.pos == pos).nth(k) }
 impl Player {
+    pub fn rate(&self, n: &str) -> Option<u8> { let i = crate::career::STATS.iter().chain(&RATES).position(|x| x.0 == n)?; self.rates.get(i).copied() }
+    /// The ones that matter most where he plays.
+    pub fn best(&self) -> [&'static str; 10] { match self.pos.as_str() {
+        "QB" => ["THP", "SAC", "MAC", "DAC", "TUP", "AWR", "SPD", "ACC", "AGI", "STR"], "RB" => ["SPD", "ACC", "AGI", "CAR", "BTK", "TRK", "JKM", "SPM", "SFA", "CTH"],
+        "WR" => ["SPD", "ACC", "AGI", "CTH", "SPC", "RTE", "RLS", "JKM", "JMP", "AWR"], "TE" => ["SPD", "ACC", "CTH", "SPC", "RTE", "RBK", "PBK", "STR", "BTK", "AWR"],
+        "CB" => ["SPD", "ACC", "AGI", "COD", "MCV", "ZCV", "JMP", "TAK", "PUR", "AWR"], "S" => ["SPD", "ACC", "ZCV", "MCV", "TAK", "POW", "PUR", "JMP", "AGI", "AWR"], "LB" => ["SPD", "ACC", "TAK", "POW", "PUR", "BSH", "ZCV", "MCV", "STR", "AWR"],
+        "DE" | "DT" => ["SPD", "ACC", "STR", "BSH", "TAK", "POW", "PUR", "AGI", "JMP", "AWR"], "K" | "P" => ["KPW", "KAC", "AWR", "SPD", "ACC", "AGI", "STR", "JMP", "STA", "INJ"], _ => ["PBK", "RBK", "STR", "AWR", "AGI", "ACC", "SPD", "STA", "INJ", "JMP"] } }
     fn dice(&self, k: u32) -> u32 { let mut h = 2166136261u32 ^ k.wrapping_mul(0x9E3779B1); for b in self.first.bytes().chain(self.last.bytes()) { h = (h ^ b as u32).wrapping_mul(16777619); } h ^= h >> 15; h = h.wrapping_mul(0x2C1B3C6D); h ^ (h >> 13) }
     /// Drip. The real rosters say nothing about it, so it is made up, but it is the same every time.
     pub fn look(&self) -> Look {

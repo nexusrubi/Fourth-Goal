@@ -41,7 +41,7 @@ pub fn dress(team: usize, home: bool, l: &Look) -> Dress {
     set(13, if l.bare { if l.tone.is_empty() { hex(SKIN[l.skin.min(7)]) } else { hex(&l.tone) } } else { pick(l.gloves, k.sleeve[0]) }, if l.bare { 0.0 } else { l.glove_kind.clamp(1, 7) as f32 }); set(27, pick(l.glove_col2, k.jersey), 1.0); set(28, pick(l.sleeve_col2, k.jersey), 1.0); set(14, k.jersey, 1.0);
     set(15, if l.tone.is_empty() { hex(SKIN[l.skin.min(7)]) } else { hex(&l.tone) }, if l.black { 1.0 } else { 0.0 });
     let sl = pick(l.sleeve_col, k.sleeve[0]); let sk = (l.sleeve_kind.min(7) + 1) as f32; set(16, sl, (l.sleeves & 1) as f32 * sk); set(17, sl, (l.sleeves >> 1 & 1) as f32 * sk);
-    set(18, pick(l.band_col, k.sleeve[0]), l.bands as f32); set(19, pick(l.cleats, k.jersey), 1.0); set(20, k.sleeve[0], 1.0);
+    set(18, pick(l.band_col, k.sleeve[0]), l.bands as f32); set(19, pick(l.cleats, k.jersey), 1.0); { let (a, b) = (pick(l.cleats, k.jersey), k.sleeve[0]); let far = |x: [f32; 3]| (0..3).map(|i| (a[i] - x[i]).abs()).sum::<f32>(); set(20, if far(b) > 0.5 { b } else { *[k.jersey, k.pants, [0.03; 3]].iter().find(|x| far(**x) > 0.5).unwrap_or(&[0.9; 3]) }, 1.0); }
     let v = [("000000", 0.0), ("BFD4E0", 0.16), ("1A1D22", 0.72), ("050507", 0.96), ("C98A1E", 0.80), ("1F62C8", 0.80), ("D9479A", 0.78), ("7A3FE0", 1.80)][l.visor.min(7)]; set(21, hex(v.0), v.1);
     let mc = if l.mouth == 7 { k.sleeve[0] } else { hex(["F4F4F4", "F4F4F4", "131316", "D01628", "E8B23A", "D8FF2E", "FF5FA8", "", "DCE6F0", "2C7BFF", "9C0A14", "F2650F", "4E6B2E"][l.mouth.min(12)]) }; set(22, mc, match l.mouth { 4 => 1.0, 8 => 2.0, 10 => 3.0, 11 => 4.0, 12 => 5.0, _ => 0.0 });
     set(26, if l.mouth == 2 { [0.9; 3] } else { hex("131316") }, 1.0);
