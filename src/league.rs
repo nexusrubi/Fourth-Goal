@@ -149,7 +149,12 @@ pub mod album { use std::sync::{atomic::{AtomicBool, Ordering::Relaxed}, Mutex};
     static WANT: AtomicBool = AtomicBool::new(false); static GOT: Mutex<Option<Vec<u8>>> = Mutex::new(None);
     pub fn ask() { *GOT.lock().unwrap() = None;
         #[cfg(target_arch = "wasm32")] { crate::web::album(); }
-        #[cfg(any(windows, target_os = "macos"))] { std::thread::spawn(|| if let Some(p) = rfd::FileDialog::new().add_filter("Pictures", &["png", "jpg", "jpeg"]).pick_file() { if let Ok(b) = std::fs::read(p) { give(b); } }); }
+        // A Mac only opens windows from the main thread, so there it is opened here and waited for elsewhere.
+        #[cfg(target_os = "macos")] { let ask = rfd::AsyncFileDialog::new().add_filter("Pictures", &["png", "jpg", "jpeg"]).pick_file();
+            std::thread::spawn(move || { struct Wake(std::thread::Thread); impl std::task::Wake for Wake { fn wake(self: std::sync::Arc<Self>) { self.0.unpark(); } }
+                let w = std::sync::Arc::new(Wake(std::thread::current())).into(); let mut cx = std::task::Context::from_waker(&w); let mut ask = std::pin::pin!(ask);
+                let got = loop { match std::future::Future::poll(ask.as_mut(), &mut cx) { std::task::Poll::Ready(x) => break x, _ => std::thread::park() } }; if let Some(b) = got.and_then(|f| std::fs::read(f.path()).ok()) { give(b); } }); }
+        #[cfg(windows)] { std::thread::spawn(|| if let Some(p) = rfd::FileDialog::new().add_filter("Pictures", &["png", "jpg", "jpeg"]).pick_file() { if let Ok(b) = std::fs::read(p) { give(b); } }); }
         WANT.store(true, Relaxed); }
     /// The phone's shell looks here each frame and opens its photo picker.
     pub fn wanted() -> bool { WANT.swap(false, Relaxed) }
