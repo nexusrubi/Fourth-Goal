@@ -6,6 +6,7 @@ pub mod bug;
 pub mod career;
 pub mod game;
 pub mod gfx;
+pub mod grip;
 pub mod live;
 pub mod look;
 pub mod mobile;

@@ -117,7 +117,7 @@ mod t {
     }
 }
 #[cfg(test)] mod lay { use super::*; use crate::{body::*, stadium::HW};
-    #[test] fn dive_meets_ball() { let rig = Rig::load(); for k in [1, 3, 4] { let mut g = Game::new([10, 11], 1, 180.0, 44, &rig); g.stage_lay(&rig, k); for n in 0..110 { g.tick_drill(&rig, 1.0 / 60.0); if (84..97).contains(&n) && false { let a = &g.guys[6].anim; println!("{k} {n} hands {:.2} ball {:.2} faces {:.2}", (a.hand(&rig, 0).0 + a.hand(&rig, 1).0) * 0.5, g.spot(&rig).0, a.pose.rot[rig.id.spine[2]] * -glam::Vec3::Y); } } assert_eq!(g.holder(), Some(6), "he came up empty, {k}"); } }
+    #[test] fn dive_meets_ball() { let rig = Rig::load(); for k in [1, 3, 4] { let mut g = Game::new([10, 11], 1, 180.0, 44, &rig); g.stage_lay(&rig, k); for n in 0..110 { g.tick_drill(&rig, 1.0 / 60.0); if (80..104).contains(&n) && std::env::var("SAY").is_ok() { let a = &g.guys[6].anim; println!("{k} {n} hands {:.2} ball {:.2} faces {:.2} held {} sh {:.2}", crate::grip::cup(&rig, &a.pose, 1.0), g.spot(&rig).0, a.pose.rot[rig.id.spine[2]] * -glam::Vec3::Y, g.holder().is_some(), a.pose.at[rig.id.up[0]]); } } assert_eq!(g.holder(), Some(6), "he came up empty, {k}"); } }
     /// The passer turns to where he throws, and leads a man who goes his own way instead of the way it was drawn.
     #[test] fn throws_the_right_way() {
         let rig = Rig::load(); let (mut n, mut good, mut faced) = (0, 0, 0); for s in 0..24u64 { let mut g = Game::new([10, 11], 1, 180.0, 60 + s * 7, &rig); g.pick_plays(Some(s as usize % 4)); if g.play.kind != crate::book::Kind::Pass { continue; } g.line_up(&rig); g.ctl = 6 + s as usize % 3; let c = g.ctl; g.solo = Some(g.guys[c].who.clone()); g.snap(); let way = glam::vec2(if s % 2 == 0 { 0.8 } else { -0.8 }, 0.6); let mut to = None;
@@ -143,3 +143,11 @@ mod t {
 #[cfg(test)] mod cloth { use crate::body::*;
     /// Nothing on his chest is tied to his legs.
     #[test] fn shirt_goes_with_the_chest() { let rig = Rig::load(); for l in &rig.lods { for v in l.verts.chunks_exact(32).filter(|v| v[15] == 0) { let z = f32::from_le_bytes(v[8..12].try_into().unwrap()); for j in 0..4 { assert!(v[24 + j] == 0 || z < 1.14 || !rig.id.thigh.contains(&(v[20 + j] as usize)), "{z}"); } } } } }
+#[cfg(test)] mod solid { use super::*; use crate::{body::*, grip};
+    /// The ball is solid to his hands, and his fingers move and close on it.
+    #[test] fn nothing_goes_through_the_ball() { let rig = Rig::load(); for k in [1, 3, 4] { let mut g = Game::new([10, 11], 1, 180.0, 44, &rig); g.stage_lay(&rig, k); let (mut n, mut deep, mut bad, mut on, mut held, mut moved) = (0, 0.0f32, 0, 0, 0, 0.0f32); let mut first = None;
+        for f in 0..125 { g.tick_drill(&rig, 1.0 / 60.0); if f < 60 { continue; } let a = &g.guys[6]; let p = &a.anim.pose; let ball = g.spot(&rig); let tall = a.look.tall(); let mut touch = [0; 2];
+            for h in 0..2 { for x in grip::palm(&rig, p, h, tall) { let d = grip::outside(x, ball).0; n += 1; deep = deep.min(d); bad += (d < 0.0) as usize; touch[h] += (d < 0.035) as usize; } } for &(b, h, ..) in &rig.id.fingers { let d = grip::outside(p.at[b], ball).0; n += 1; deep = deep.min(d); bad += (d < 0.0) as usize; touch[h] += (d < 0.03) as usize; if d < -0.004 && std::env::var("SAY").is_ok() { println!("{k} {f} {} {:.1} {:?}", rig.bones[b].name, d * 1000.0, g.got.map(|x| x.1)); } }
+            let q: Vec<_> = rig.id.fingers.iter().map(|x| p.rot[rig.bones[x.0].up].inverse() * p.rot[x.0]).collect(); if let Some(w) = &first { let w: &Vec<glam::Quat> = w; moved = moved.max(q.iter().zip(w).map(|(a, b)| a.angle_between(*b)).fold(0.0, f32::max)); } else { first = Some(q); }
+            if g.holder() == Some(6) { held += 1; on += (touch[0] + touch[1] > 1) as usize; } }
+        println!("lay {k}: {n} places, {bad} inside, deepest {:.1} mm, touching {on} of {held} frames held, fingers moved {:.0} degrees", -deep * 1000.0, moved.to_degrees()); assert!(bad * 100 < n && deep > -0.02 && on * 10 >= held * 9 && held > 20 && moved > 0.4); } } }

@@ -7,11 +7,11 @@ impl Game {
         if let Some(g) = &mut self.got { g.1 += dt; if g.1 > 0.62 { self.got = None; } }
         match self.phase {
             Phase::Set => { self.t += dt; self.play_clock -= dt; self.bodies(rig, dt); }
-            Phase::Live => { self.t += dt; if let Some(t) = &mut self.asked { *t += dt; } self.clock -= dt; self.think(dt); self.step(dt); self.bodies(rig, dt); self.contact(rig); self.fly(rig, dt); self.check(); }
+            Phase::Live => { self.t += dt; if let Some(t) = &mut self.asked { *t += dt; } self.clock -= dt; self.think(rig, dt); self.step(dt); self.bodies(rig, dt); self.contact(rig); self.fly(rig, dt); self.check(); }
             Phase::Dead(t) => { self.phase = Phase::Dead(t + dt); if !self.stop { self.clock = (self.clock - dt).max(0.0); } let mid = match self.holder() { Some(h) => self.guys[h].p, None => self.guys[5].p }; self.settle(dt); let calm = self.calm; for g in &mut self.guys { let away = g.p - mid; if g.up() && away.length() < 2.8 && calm > 0.0 { let to = away.normalize_or(Vec2::X) * 1.3; g.v = g.v.lerp(to, (6.0 * dt).min(1.0)); } g.v *= 1.0 - (3.0 * dt).min(1.0); g.p += g.v * dt; g.throw = None; g.trick = None; g.hands = Hands::Free; } self.bodies(rig, dt); if let Ball::Loose { .. } = self.ball { self.fly(rig, dt); } }
             Phase::Over => { self.t += dt; self.party(); self.bodies(rig, dt); }
         }
-        self.spin += dt * 11.0;
+        self.spin += dt * 11.0; self.grips(rig, dt);
     }
     fn go(&mut self, i: usize, to: Vec2, dt: f32) { let g = &mut self.guys[i]; let acc = 6.5 + 4.0 * g.skill.quick; let v = to.clamp_length_max(g.top()); let slow = if v.length() < g.v.length() { 1.6 } else { 1.0 }; g.v += (v - g.v).clamp_length_max(acc * slow * dt); }
     fn chase(&mut self, i: usize, at: Vec2, dt: f32) { let g = &self.guys[i]; let d = at - g.p; let v = d.normalize_or_zero() * g.top().min(d.length() * 4.0); self.go(i, v, dt); }
@@ -31,18 +31,18 @@ impl Game {
             let up = (t * 6.0 + i as f32 * 1.7).sin(); let f = way_of(g.yaw); g.hands = if hero == Some(i) { Hands::Carry } else { Hands::Reach((g.p + f * 0.25).extend(2.05 * g.look.tall() + up * 0.10)) }; if !far && up > 0.93 && g.jump.is_none() { g.jump = Some(0.0); } }
         for i in 0..self.guys.len() { let v = self.guys[i].v * (1.0 / 60.0); self.guys[i].p += v; for j in 0..i { let d = self.guys[i].p - self.guys[j].p; let l = d.length(); if l < 0.75 { let x = d.normalize_or(Vec2::X) * (0.75 - l) * 0.3; if self.guys[i].up() { self.guys[i].p += x; } if self.guys[j].up() { self.guys[j].p -= x; } } } }
     }
-    fn think(&mut self, dt: f32) {
+    fn think(&mut self, rig: &Rig, dt: f32) {
         let hold = self.holder(); let ball = match self.ball { Ball::Held(i) => self.guys[i].p, Ball::Air { p, .. } | Ball::Loose { p, .. } | Ball::Kicked { p, .. } | Ball::Dead(p) => p.truncate() };
         let pass = self.play.kind == Kind::Pass; let past = hold.is_some_and(|h| h != 5 || self.guys[h].p.y > self.start + 0.4); let land = if let Ball::Air { p, v, t, to, .. } = self.ball { let left = self.plan.map_or(0.5, |q| (q.3 - t).max(0.0)); let _ = (p, v); self.plan.map(|q| (q.2, left, to)) } else { None };
         for i in 0..self.guys.len() {
             if self.guys[i].anim.loose() {
                 // His hands stay on their way to the ball while he is laid out for it.
-                if let (Some(_), Some((at, left, _)), Ball::Air { p, .. }) = (self.guys[i].dive, land, self.ball) { let v = match self.ball { Ball::Air { v, .. } => v, _ => Vec3::ZERO }; self.guys[i].hands = if self.guys[i].back { self.hands_for(i, at, left, p, true).unwrap_or(Hands::Reach(p)) } else { Hands::Reach(meet(p, v, left)) }; }
+                if let (Some(_), Some((at, left, _)), Ball::Air { p, .. }) = (self.guys[i].dive, land, self.ball) { let _ = at; let v = match self.ball { Ball::Air { v, .. } => v, _ => Vec3::ZERO }; self.guys[i].hands = self.stretch(rig, i, p, v, left); }
                 continue;
             }
             { let g = &mut self.guys[i]; g.beat -= dt; g.wait -= dt; g.crouch = 0.0; g.bend = 0.0; g.hands = Hands::Free; let sp = g.v.length() / g.skill.top; g.tired = (g.tired + dt * if sp > 0.8 { 0.05 } else { -0.05 }).clamp(0.0, 1.0); if let Some((_, t)) = &mut g.trick { *t += dt; if *t > 0.62 { g.trick = None; } } if let Some(t) = &mut g.throw { *t += dt; if *t > 0.55 { g.throw = None; } } }
             // His hands stay on their way to the ball while he is laid out for it.
-            if let (Some(_), Some((at, left, _)), Ball::Air { p, .. }) = (self.guys[i].dive, land, self.ball) { let v = match self.ball { Ball::Air { v, .. } => v, _ => Vec3::ZERO }; self.guys[i].hands = if self.guys[i].back { self.hands_for(i, at, left, p, true).unwrap_or(Hands::Reach(p)) } else { Hands::Reach(meet(p, v, left)) }; }
+            if let (Some(_), Some((at, left, _)), Ball::Air { p, .. }) = (self.guys[i].dive, land, self.ball) { let _ = at; let v = match self.ball { Ball::Air { v, .. } => v, _ => Vec3::ZERO }; self.guys[i].hands = self.stretch(rig, i, p, v, left); }
             if self.guys[i].wait > 0.0 || self.guys[i].dive.is_some() { continue; }
             let user = i == self.ctl && !self.auto && self.stick.length() > 0.12; let off = self.guys[i].off; let me = self.guys[i].p; let job = self.guys[i].job;
             // --- the man with the ball ---
@@ -215,7 +215,8 @@ impl Game {
         let from = match how { Tackle::Wrap => vec2(0.5, 13.5), Tackle::Stick => vec2(0.2, 15.0), Tackle::HipDrop => vec2(-4.2, 1.0), Tackle::Drag => vec2(0.15, -2.2), Tackle::Ankle => vec2(0.3, -2.6), Tackle::Lift | Tackle::Toss | Tackle::Suplex => vec2(0.1, 13.5) };
         self.guys[10].p = Vec2::ZERO; self.guys[16].p = from; self.guys[10].v = vec2(0.0, 6.6); for i in [10, 16] { self.guys[i].foe = None; self.guys[i].yaw = std::f32::consts::PI; self.guys[i].anim.reset(rig); } self.ball = Ball::Held(10); self.phase = Phase::Live; self.ran = true;
     }
-    pub fn tick_drill(&mut self, rig: &Rig, dt: f32) {
+    pub fn tick_drill(&mut self, rig: &Rig, dt: f32) { self.run_drill(rig, dt); self.grips(rig, dt); }
+    fn run_drill(&mut self, rig: &Rig, dt: f32) {
         let Some((how, t)) = self.drill else { return }; self.drill = Some((how, t + dt)); if self.lays > 0 { self.tick_lay(rig, t, dt); return; } if self.reel { self.tick_reel(rig, t, dt); return; } if self.snag { self.tick_snag(rig, t, dt); return; } let (r, d) = (self.guys[10].p, self.guys[16].p); let loose = self.guys[10].anim.loose() || self.down_by.is_some();
         // Running with the ball: hard cuts, a stop, and off again.
         if self.cuts { let to = match (t * 1.25) as usize % 6 { 0 => vec2(0.0, 7.8), 1 => vec2(5.2, 5.4), 2 => vec2(-5.6, 5.0), 3 => vec2(0.6, 7.6), 4 => vec2(0.3, 1.2), _ => vec2(5.0, 6.0) }; let g = &mut self.guys[10]; let d = to - g.v; g.v += d.clamp_length_max(16.0 * dt); g.p += g.v * dt; g.yaw += ((yaw_of(g.v) - g.yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI) * (9.0 * dt).min(1.0); g.hands = Hands::Carry; self.guys[16].p = vec2(-60.0, -40.0); self.bodies(rig, dt); return; }
@@ -250,13 +251,13 @@ impl Game {
     /// All out for a ball just too far ahead of him, or over the line with it.
     pub fn stage_lay(&mut self, rig: &Rig, k: u8) {
         self.stage_flip(rig); self.flip = false; self.snag = false; self.high = 1.45; self.lays = k; let g = &mut self.guys[6]; g.p = vec2(0.0, -4.0); g.v = vec2(0.0, 7.4); self.guys[17].p = vec2(-60.0, 40.0); self.ctl = 6;
-        if k == 1 { let (p, to, time) = (vec3(-9.0, -12.0, 2.0), vec3(-0.07, 8.16, 1.02), 1.55f32); self.ball = Ball::Air { p, v: loft(p, to, time), to: Some(6), by: 5, t: 0.0, tip: false, deep: true }; } else if k == 4 { let (p, to, time) = (vec3(5.5, -15.0, 2.0), vec3(0.05, 7.95, 1.62), 1.55f32); self.ball = Ball::Air { p, v: loft(p, to, time), to: Some(6), by: 5, t: 0.0, tip: false, deep: true }; } else if k == 3 { let (p, to, time) = (vec3(3.5, -16.0, 2.0), vec3(0.05, 8.15, 1.05), 1.55f32); self.ball = Ball::Air { p, v: loft(p, to, time), to: Some(6), by: 5, t: 0.0, tip: false, deep: true }; } else { self.ball = Ball::Held(6); }
+        if k == 1 { let (p, to, time) = (vec3(-9.0, -12.0, 2.0), vec3(-0.07, 8.30, 1.28), 1.55f32); self.ball = Ball::Air { p, v: loft(p, to, time), to: Some(6), by: 5, t: 0.0, tip: false, deep: true }; } else if k == 4 { let (p, to, time) = (vec3(5.5, -15.0, 2.0), vec3(0.05, 7.95, 1.62), 1.55f32); self.ball = Ball::Air { p, v: loft(p, to, time), to: Some(6), by: 5, t: 0.0, tip: false, deep: true }; } else if k == 3 { let (p, to, time) = (vec3(3.5, -16.0, 2.0), vec3(0.12, 8.28, 1.66), 1.55f32); self.ball = Ball::Air { p, v: loft(p, to, time), to: Some(6), by: 5, t: 0.0, tip: false, deep: true }; } else { self.ball = Ball::Held(6); }
     }
     fn tick_lay(&mut self, rig: &Rig, t: f32, dt: f32) {
         const AT: f32 = 1.55; let left = AT - t; let a = 6; if t == 0.0 { for _ in 0..12 { self.bodies(rig, 1.0 / 60.0); } }
         if let Ball::Air { p, v, to, by, t: w, tip, deep } = self.ball { let (p, v) = sail(p, v, dt); self.ball = Ball::Air { p, v, to, by, t: w + dt, tip, deep };
-            let at = p.truncate() + v.truncate() * left.max(0.0); let h = self.hands_for(a, at, left.max(0.0), p, true); let g = &mut self.guys[a]; g.hands = if g.dive.is_some() { Hands::Reach(meet(p, v, left)) } else { h.unwrap_or(Hands::Free) };
-            let m = (g.anim.hand(rig, 0).0 + g.anim.hand(rig, 1).0) * 0.5; if m.distance(p) < 0.20 || left < -0.02 && m.distance(p) < 0.34 { self.take(rig, a); self.ev.push(Ev::Catch(a, true)); } else if p.z < 0.1 { self.ball = Ball::Loose { p, v, t: 0.0 }; } }
+            let at = p.truncate() + v.truncate() * left.max(0.0); let h = self.hands_for(a, at, left.max(0.0), p, true); let g = &mut self.guys[a]; let out = g.dive.is_some(); let full = self.stretch(rig, a, p, v, left); let g = &mut self.guys[a]; g.hands = if out { full } else { h.unwrap_or(Hands::Free) };
+            let m = crate::grip::cup(rig, &g.anim.pose, g.look.tall()); if m.distance(p) < 0.17 || left < -0.02 && m.distance(p) < 0.34 { self.take(rig, a); self.ev.push(Ev::Catch(a, true)); } else if p.z < 0.1 { self.ball = Ball::Loose { p, v, t: 0.0 }; } }
         if self.lays == 3 { let g = &mut self.guys[a]; if left < 0.80 && left > 0.0 { g.back = true; } let face = if g.back { yaw_of(vec2(0.25, -1.0)) } else { std::f32::consts::PI }; if !g.anim.loose() { let off = (face - g.yaw + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI; g.turning += ((off * 13.0).clamp(-10.5, 10.5) - g.turning).clamp(-85.0 * dt, 85.0 * dt); g.yaw += g.turning * dt; } }
         if self.lays != 4 && left < 0.42 && self.guys[a].dive.is_none() && self.guys[a].up() && t < AT + 0.3 { self.guys[a].dive = Some(0.0); } if let Some(x) = &mut self.got { x.1 += dt; }
         let g = &mut self.guys[a]; if g.anim.loose() { if g.anim.doll.as_ref().is_some_and(|d| d.still > 0.4) { g.anim.get_up(); } } else { if self.lays == 2 || self.lays == 4 && t > AT + 0.1 { g.hands = Hands::Carry; } let v = g.v; g.p += v * dt; if g.dive.is_none() && t > AT && self.lays != 4 { g.v *= 1.0 - (4.0 * dt).min(1.0); } }
@@ -325,9 +326,11 @@ impl Game {
         match self.ball {
             Ball::Air { mut p, mut v, to, by, t, tip, deep } => {
                 (p, v) = sail(p, v, dt); if tip { self.turn = (Quat::from_scaled_axis(self.roll * dt) * self.turn).normalize(); } else { self.turn = self.spiral(v); self.roll = v.normalize_or(Vec3::Y) * 39.0; } self.ball = Ball::Air { p, v, to, by, t: t + dt, tip, deep };
+                // Off hands that didn't catch it.
+                if t > 0.12 { for g in self.guys.iter().filter(|g| g.tried && matches!(g.hands, Hands::Reach(_))) { if let Some((q, w)) = crate::grip::off_hands(rig, &g.anim.pose, g.look.tall(), (p, self.turn), v, g.v.extend(0.0)) { (p, v) = (q, w); self.ball = Ball::Air { p, v, to: None, by, t: t + dt, tip: true, deep }; break; } } }
                 if p.z < 0.12 { self.ev.push(Ev::Miss); self.ball = Ball::Loose { p, v, t: 9.0 }; self.whistle(None, true); return; }
                 if t < 0.12 { return; } let mut l: Vec<(f32, usize)> = self.guys.iter().enumerate().filter(|(i, g)| *i != 5 && !g.tried && g.foe.is_none() && g.job != Job::Line).filter_map(|(i, g)| { let c = if let Some(d) = &g.anim.doll { if g.jump.is_some() { d.p[6] + Vec3::Z * 0.42 } else { d.p[3] } } else { g.p.extend(1.35) }; let f = (p - c) * vec3(1.0, 1.0, 0.72); let c = if g.jump.is_some() && g.anim.doll.is_none() { c + Vec3::Z * (g.anim.pose.at[rig.id.neck].z - 1.5 * g.look.tall() + 0.45) } else { c }; let f = (p - c) * vec3(1.0, 1.0, 0.72); let r = if g.dive.is_some() { 1.15 } else { 0.78 }; // Into the hands, not just near him: it has to touch them, or be on its way past.
-                    let m = (g.anim.hand(rig, 0).0 + g.anim.hand(rig, 1).0) * 0.5; let touch = m.distance(p) < 0.17 || (p - m).dot(v - g.v.extend(0.0)) > 0.0; (f.length() < r && touch && (g.up() || g.dive.is_some())).then_some((f.length(), i)) }).collect(); l.sort_by(|a, b| a.0.total_cmp(&b.0));
+                    let m = crate::grip::cup(rig, &g.anim.pose, g.look.tall()); let touch = m.distance(p) < 0.17 || (p - m).dot(v - g.v.extend(0.0)) > 0.0; (f.length() < r && touch && (g.up() || g.dive.is_some())).then_some((f.length(), i)) }).collect(); l.sort_by(|a, b| a.0.total_cmp(&b.0));
                 for (_, i) in l { self.guys[i].tried = true; let off = self.guys[i].off; let near = self.near(self.guys[i].p, !off).1; let (h, c) = (self.guys[i].skill.hands, self.guys[i].skill.cover); let dive = self.guys[i].dive.is_some(); let r = self.dice(); let how = self.grab_as.filter(|_| i == self.ctl && !self.auto); let catch = how.is_some();
                     // Feet down past the line: no catch. Playing it safe drags the toes.
                     let slack = if how == Some(Grab::Safe) { 0.55 } else { 0.0 }; let q = self.guys[i].p; if !self.moss && (q.x.abs() > HW + slack || q.y.abs() > GOAL + 10.0 * YD + slack) { self.ev.push(Ev::Drops); self.knock(p, v); return; }
@@ -354,6 +357,20 @@ impl Game {
         if !stays { self.down_by = Some(l[0].1); }
     }
     fn knock(&mut self, p: Vec3, v: Vec3) { let (a, b) = (self.dice() - 0.5, self.dice()); self.turn = self.spiral(v); self.roll = vec3(a * 26.0 + 9.0, (b - 0.5) * 24.0, a * 14.0); self.ball = Ball::Air { p, v: vec3(v.x * 0.24 + a * 3.4, v.y * 0.24 + (b - 0.5) * 1.6, 1.2 + b * 2.0), to: None, by: 5, t: 0.2, tip: true, deep: false }; }
+    /// Diving for it: both arms all the way out, up over his head at the ball, and onto it at the end.
+    fn stretch(&self, rig: &Rig, i: usize, p: Vec3, v: Vec3, left: f32) -> Hands {
+        let g = &self.guys[i]; let id = &rig.id; let at = &g.anim.pose.at; let s = (at[id.up[0]] + at[id.up[1]]) * 0.5; let f = g.v.normalize_or(way_of(g.yaw)).extend(0.0); let long = 0.62 * g.look.tall(); let go = g.anim.doll.as_ref().map_or(g.v.extend(0.0), |d| d.v[3]);
+        // The first place along its way that he can get to with his arms straight.
+        let (mut q, mut w, mut best) = (p, v, (9.0f32, Vec3::Z)); for k in 0..60 { let d = q - s - go * (k as f32 / 60.0); let far = d.length(); if far < best.0 { best = (far, d); } if far <= long && d.dot(f) > 0.12 || k as f32 / 60.0 > left + 0.25 || q.z < 0.15 { break; } (q, w) = sail(q, w, 1.0 / 60.0); }
+        let d = best.1; let d = if best.0 > long { d.normalize_or(f) + Vec3::Z * 0.15 } else { d }; Hands::Reach(s + d.normalize_or(f) * best.0.clamp(0.30, long))
+    }
+    /// Every man with something to do with the ball gets his hands and fingers round it, not through it.
+    fn grips(&mut self, rig: &Rig, dt: f32) {
+        let ball = self.lies(rig); let hold = self.holder(); self.kept = hold.map(|h| (h, ball)); let coming = match self.ball { Ball::Air { to, .. } => self.steal.or(to), _ => None }; let air = matches!(self.ball, Ball::Air { .. } | Ball::Loose { .. }); let got = self.got.map(|x| (x.0, x.1));
+        for (i, g) in self.guys.iter_mut().enumerate() { use crate::grip::Grab as G;
+            let what = if hold == Some(i) { if g.throw.is_some() { G::Off } else if matches!(g.hands, Hands::Hold) || got.is_some_and(|x| x.0 == i && x.1 < 0.24) { G::Both } else { G::Carry } } else if air && (coming == Some(i) || matches!(g.hands, Hands::Reach(_))) { G::Wait } else { G::Off };
+            let tall = g.look.tall(); let mut p = std::mem::take(&mut g.anim.grip); p.hold(rig, &mut g.anim.pose, ball, what, tall, dt); g.anim.grip = p; }
+    }
     /// Where his hands go for a ball that lands at `at` in `left` seconds: up in front of him first, both together, then out to meet it.
     fn hands_for(&self, i: usize, at: Vec2, left: f32, p: Vec3, mine: bool) -> Option<Hands> {
         let g = &self.guys[i]; let lead = if !mine { 0.50 } else { 0.80 }; if left > lead { return None; } let t = g.look.tall(); let v = match self.ball { Ball::Air { v, .. } => v, _ => Vec3::ZERO };
