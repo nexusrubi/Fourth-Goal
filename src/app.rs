@@ -6,9 +6,13 @@ use std::sync::{Arc, Mutex};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Screen { Menu, Uniforms, Maker, Career, Settings, Bugs, Game }
+/// Frames a second he can ask for.
+pub const FPS: [u32; 3] = [30, 60, 120];
+/// The cover over the screen while things load: how many frames, how long, how full the bar is.
+pub struct Load { n: u32, t: f32, bar: f32, all: u32, least: f32 }
 /// Someone standing around in a menu.
 pub struct Model { pub anim: Anim, pub team: usize, pub home: bool, pub look: Look, pub at: Vec2, pub yaw: f32, pub ball: bool, pub hands: Hands }
-pub struct App { pub game: Option<Box<crate::game::Match>>, pub sound: crate::sound::Sound, pub screen: Screen, gfx: Arc<Mutex<Option<Gfx>>>, pub rig: Arc<Rig>, pub me: Look, pub team: usize, pub models: Vec<Model>, pub save: crate::career::Save, pub maker: Option<crate::screens::Maker>, /** Helmet off while choosing hair. */ pub head_off: bool, pub drafted: bool, pub view: [f32; 3], logos: Vec<Option<egui::TextureHandle>>, pub mark: Option<egui::TextureHandle>, pub t: f64, last: f64, pub shot: Option<Shoot>, pick: usize, /** Looking through a team's men: how far down the list, and who is picked. */ mate: Option<(usize, usize)>, title: Option<&'static str>, hot: usize, pub born: f64, /** Edges covered by a phone's notch and bars, in points: left, top, right, bottom. */ pub safe: [f32; 4] }
+pub struct App { pub game: Option<Box<crate::game::Match>>, pub sound: crate::sound::Sound, pub screen: Screen, gfx: Arc<Mutex<Option<Gfx>>>, pub rig: Arc<Rig>, pub me: Look, pub team: usize, pub models: Vec<Model>, pub save: crate::career::Save, pub maker: Option<crate::screens::Maker>, /** Helmet off while choosing hair. */ pub head_off: bool, pub drafted: bool, pub view: [f32; 3], logos: Vec<Option<egui::TextureHandle>>, pub mark: Option<egui::TextureHandle>, pub t: f64, last: f64, pub shot: Option<Shoot>, pick: usize, /** Looking through a team's men: how far down the list, and who is picked. */ mate: Option<(usize, usize)>, title: Option<&'static str>, hot: usize, pub born: f64, /** Edges covered by a phone's notch and bars, in points: left, top, right, bottom. */ pub safe: [f32; 4], pub load: Option<Load>, legend: Option<egui::TextureHandle>, /** Frames a second lately. */ rate: f32, due: Option<std::time::Instant> }
 /// Pictures for checking the game without a screen: FG_SHOT="menu;uni:GB,DET" saves 0.png and so on in FG_OUT.
 pub struct Shoot { took: u32, audio: Vec<u8>, todo: Vec<String>, n: usize, wait: u32, /** Pictures to skip while everyone settles into place. */ need: u32, out: String }
 
@@ -19,13 +23,14 @@ impl App {
         let rig = Arc::new(Rig::load());
         let shot = std::env::var("FG_SHOT").ok().map(|s| Shoot { took: 0, audio: vec![], todo: s.split(';').map(String::from).collect(), n: 0, wait: 0, need: 0, out: std::env::var("FG_OUT").unwrap_or(".".into()) });
         let save = crate::career::Save::load();
-        let mut a = App { game: None, sound: crate::sound::Sound::new(shot.is_none()), screen: Screen::Menu, gfx: Default::default(), rig, me: save.me.clone().unwrap_or_default(), team: save.team.filter(|t| *t < all().len()).unwrap_or(by("GB")), save, maker: None, head_off: true, drafted: false, view: [0.0; 3], models: vec![], logos: vec![None; all().len()], mark: picture(ctx, "mark", include_bytes!("../assets/logo.png")), t: 0.0, last: 0.0, shot, pick: 0, mate: None, title: None, hot: 0, born: 0.0, safe: [0.0; 4] };
+        let mut a = App { game: None, sound: crate::sound::Sound::new(shot.is_none()), screen: Screen::Menu, gfx: Default::default(), rig, me: save.me.clone().unwrap_or_default(), team: save.team.filter(|t| *t < all().len()).unwrap_or(by("GB")), save, maker: None, head_off: true, drafted: false, view: [0.0; 3], models: vec![], logos: vec![None; all().len()], mark: picture(ctx, "mark", include_bytes!("../assets/logo.png")), t: 0.0, last: 0.0, shot, pick: 0, mate: None, title: None, hot: 0, born: 0.0, safe: [0.0; 4], load: None, legend: None, rate: 0.0, due: None };
+        if a.shot.is_none() { a.cover(all().len() as u32 + 8, 2.4); }
         a.cast(); a
     }
     pub fn logo(&mut self, ctx: &Context, i: usize) -> Option<egui::TextureHandle> { if self.logos[i].is_none() { self.logos[i] = picture(ctx, &all()[i].ab, logo(i)); } self.logos[i].clone() }
     pub fn home(&mut self) { self.maker = None; self.screen = Screen::Menu; self.born = self.t; self.cast(); }
     /// A phone took the drawing surface away and gave a new one.
-    pub fn rebind(&mut self, ctx: &Context) { fonts(ctx); self.gfx = Default::default(); self.logos = vec![None; all().len()]; self.mark = picture(ctx, "mark", include_bytes!("../assets/logo.png")); }
+    pub fn rebind(&mut self, ctx: &Context) { fonts(ctx); self.gfx = Default::default(); self.legend = None; self.logos = vec![None; all().len()]; self.mark = picture(ctx, "mark", include_bytes!("../assets/logo.png")); }
     /// Another app is in front now.
     pub fn away(&mut self) { self.keep(); self.sound.mute(true); if let Some(m) = &mut self.game { m.paused = true; } }
     /// Android's back button. False on the main menu.
@@ -52,13 +57,16 @@ impl App {
     }
     pub fn frame(&mut self, ctx: &Context) {
         self.sound.mute(false);
-        self.t = ctx.input(|i| i.time); let dt = if self.shot.is_some() { 1.0 / 60.0 } else { (self.t - self.last).clamp(0.0, 0.05) as f32 }; self.last = self.t;
-        self.direct(ctx);
+        self.t = ctx.input(|i| i.time); let dt = if self.shot.is_some() { 1.0 / 60.0 } else { (self.t - self.last).clamp(0.0, 0.05) as f32 }; let real = (self.t - self.last) as f32; if real > 0.0 { self.rate = if self.rate == 0.0 { 1.0 / real } else { 1.0 / (1.0 / self.rate * 0.95 + real * 0.05) }; } self.last = self.t;
+        self.direct(ctx); self.pace();
+        // The cover goes up first. What is slow to get ready is then drawn underneath it.
+        let (dt, bare) = match &self.load { Some(l) => (if l.bar < 1.0 { 0.0 } else { dt }, l.bar < 1.0 && l.n != 4), None => (dt, false) };
+        if self.load.is_some() { self.loading(ctx, real.min(0.1)); if bare { ctx.request_repaint(); return; } }
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ctx, |ui| { let r = ui.max_rect(); let s = self.safe; let r = Rect::from_min_max(r.min + vec2(s[0], s[1]), r.max - vec2(s[2], s[3])); match self.screen { Screen::Menu => self.menu(ui, r, dt), Screen::Uniforms => self.uniforms(ui, r, dt), Screen::Maker => self.maker(ui, r, dt), Screen::Career => self.career(ui, r, dt), Screen::Settings => self.settings(ui, r, dt), Screen::Bugs => self.bugs(ui, r), Screen::Game => self.game_screen(ui, r, dt) } });
         // Loud in the menus, from the stadium speakers between plays, and off while the ball is live.
         let k = [0.0, 0.22, 0.42, 0.75][self.save.music.unwrap_or(2).min(3)]; let k = match &self.game { Some(m) if self.screen == Screen::Game => match m.g.phase { _ if m.paused || m.t < 6.0 => k * 0.7, crate::play::Phase::Set | crate::play::Phase::Over => k * 0.45, _ => 0.0 }, _ => k }; if self.shot.is_none() { self.sound.music(k, dt); }
         if let (Some((s, t)), false) = (self.sound.now, k == 0.0 || self.screen == Screen::Game) { if t < 6.0 { self.playing(ctx, s, t); } }
-        ctx.request_repaint();
+        self.count(ctx); ctx.request_repaint();
     }
     /// Slides in with the name of the song that just started.
     fn playing(&self, ctx: &Context, s: usize, t: f32) {
@@ -87,6 +95,8 @@ impl App {
             "draft" => { let l = Look { height: 73, weight: 205, ..self.me.clone() }; let c = crate::career::Career::new(l, Default::default(), 6, 4242); self.team = c.team; self.save.career = Some(c); self.drafted = true; self.open_career(); }
             "season" => { self.drafted = false; let n: u32 = v.parse().unwrap(); if let Some(c) = &mut self.save.career { for _ in 0..n { c.sim(); } } self.open_career(); }
             "set" => { self.save.bug = v.parse().unwrap(); self.screen = Screen::Settings; }
+            "low" => { self.save.quality = Some(v.parse().unwrap()); }
+            "load" => { self.screen = Screen::Menu; self.cover(300, 1.6); }
             "game" => { let (a, b) = v.split_once(',').unwrap_or(("DET", "GB")); let t = [by(a), by(b)]; self.start_game(t, 1, 1, false, 4242); if let Some(m) = &mut self.game { m.t = 100.0; } }
             "moss" => { let (a, b) = v.split_once(',').unwrap_or(("DET", "GB")); let t = [by(a), by(b)]; self.start_game(t, 1, 1, false, 77); let rig = self.rig.clone(); if let Some(m) = &mut self.game { m.t = 100.0; m.g.stage_moss(&rig); } }
             "steal" => { let (a, b) = v.split_once(',').unwrap_or(("LA", "BUF")); let t = [by(a), by(b)]; self.start_game(t, 1, 21, false, 77); let rig = self.rig.clone(); if let Some(m) = &mut self.game { m.t = 100.0; m.g.stage_steal(&rig); } }
@@ -105,10 +115,43 @@ impl App {
         if let Some(n) = what.strip_prefix("rec:") { let from: u32 = n.split_once('@').map_or(0, |x| x.1.parse().unwrap()); if let Some(s) = &mut self.shot { s.need = from * 2; } if w <= from * 2 { if w % 2 == 0 { self.sound.take(1.0 / 30.0); } return; } if w % 2 == 0 { ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default())); } return; }
         let need = if what.starts_with("menu") || what.starts_with("team") { 100 } else { 30 }; if let Some(s) = &mut self.shot { s.need = need; } if w == need { ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default())); }
     }
+    /// Frames a second he asked for.
+    pub fn fps(&self) -> u32 { FPS[self.save.fps.unwrap_or(1).min(2)] }
+    /// Holds a frame back when the screen is quicker than he asked for. An iPhone does this by itself.
+    fn pace(&mut self) {
+        if self.shot.is_some() || cfg!(target_os = "ios") { return; }
+        let step = std::time::Duration::from_secs_f64(1.0 / self.fps() as f64); let now = std::time::Instant::now(); let slack = std::time::Duration::from_millis(2);
+        let due = self.due.filter(|d| *d + step > now).unwrap_or(now); if due > now + slack { std::thread::sleep(due - now - slack); } self.due = Some(due + step);
+    }
+    pub fn cover(&mut self, all: u32, least: f32) { self.load = Some(Load { n: 0, t: 0.0, bar: 0.0, all, least }); }
+    fn loading(&mut self, ctx: &Context, dt: f32) {
+        if self.legend.is_none() { self.legend = picture(ctx, "legend", include_bytes!("../assets/legend.png")); }
+        let Some(l) = &mut self.load else { return }; l.n += 1; l.t += dt; let n = l.n as usize; let (all_n, least) = (l.all, l.least);
+        // One team's badge a frame, so the bar moves for a reason.
+        if n > 3 && n - 4 < all().len() && all_n as usize > all().len() { self.logo(ctx, n - 4); }
+        let Some(l) = &mut self.load else { return }; let to = (l.n as f32 / all_n as f32).min(l.t / least).min(1.0); l.bar = l.bar.max(to); if l.bar >= 1.0 && l.t < least + 90.0 { l.t = l.t.max(least + 100.0); }
+        let gone = if l.bar >= 1.0 { ((l.t - least - 100.0) / 0.4).clamp(0.0, 1.0) } else { 0.0 }; let (bar, t) = (l.bar, l.t); if gone >= 1.0 { self.load = None; self.born = self.t; return; }
+        let r = ctx.screen_rect(); let a = 1.0 - gone; let up = if t < 50.0 { (t * 2.5).min(1.0) } else { 1.0 }; let up = 1.0 - (1.0 - up).powi(3);
+        egui::Area::new("cover".into()).order(egui::Order::Foreground).fixed_pos(r.min).constrain(false).show(ctx, |ui| {
+            ui.allocate_rect(r, egui::Sense::click_and_drag()); let p = ui.painter(); p.rect_filled(r, 0.0, fade(Color32::BLACK, a));
+            let w = (r.width() * 0.52).min(r.height() * 1.15); let c = r.center() - vec2(0.0, r.height() * 0.04);
+            if let Some(m) = &self.legend { let s = m.size_vec2(); let w = w * (0.94 + 0.06 * up); p.image(m.id(), Rect::from_center_size(c, vec2(w, w * s.y / s.x)), Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)), fade(Color32::WHITE, a * up)); }
+            let b = Rect::from_center_size(pos2(c.x, r.bottom() - r.height() * 0.13), vec2(w * 0.62, (r.height() * 0.006).max(2.0)));
+            p.rect_filled(b, 0.0, fade(Color32::from_rgb(38, 38, 42), a * up)); p.rect_filled(Rect::from_min_size(b.min, vec2(b.width() * bar, b.height())), 0.0, fade(RED, a * up));
+        });
+    }
+    /// Frames a second, small, in the corner.
+    fn count(&self, ctx: &Context) {
+        if self.save.no_count || self.load.is_some() || (self.shot.is_some() && self.screen != Screen::Settings) { return; }
+        let r = ctx.screen_rect(); let k = r.height() / 720.0; let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, "fps".into()));
+        let q = Rect::from_min_size(pos2(r.center().x - 37.0 * k, r.top() + self.safe[1] + 5.0 * k), vec2(74.0, 24.0) * k); p.rect_filled(q, 4.0 * k, Color32::from_black_alpha(140));
+        let ok = self.rate / self.fps() as f32; text(&p, q.center(), Align2::CENTER_CENTER, format!("{:.0} FPS", self.rate), semi(18.0 * k), if ok > 0.9 { Color32::from_rgb(90, 230, 130) } else if ok > 0.6 { GOLD } else { Color32::from_rgb(255, 110, 100) });
+    }
     /// Out to the edges of the glass, behind the notch.
     pub fn glass(&self, r: Rect) -> Rect { let e = self.safe; Rect::from_min_max(r.min - vec2(e[0], e[1]), r.max + vec2(e[2], e[3])) }
     /// Draws the 3D picture under everything else.
-    pub fn scene(&self, ui: &Ui, r: Rect, s: Shot) {
+    pub fn scene(&self, ui: &Ui, r: Rect, mut s: Shot) {
+        let q = self.save.quality.unwrap_or(2).min(2); s.scale *= [0.55, 0.78, 1.0][q]; if q == 0 && !s.stage { for m in &mut s.men { m.lod = (m.lod + 1).min(2); } }
         if self.shot.as_ref().is_some_and(|h| h.wait < h.need) { return; }
         let (g, rig) = (self.gfx.clone(), self.rig.clone());
         let r = self.glass(r);

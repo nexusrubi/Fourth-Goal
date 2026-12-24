@@ -5,7 +5,7 @@ use glam::{vec2 as v2, vec3, Vec2, Vec3};
 const W: Color32 = Color32::WHITE;
 pub const CAMS: [&str; 4] = ["Behind you", "Close", "Broadcast", "High"];
 /// How fast a play runs next to real life.
-const PACE: f32 = 0.82;
+const PACE: [f32; 3] = [0.70, 0.82, 1.0];
 pub struct Match { pub g: Game, pub t: f32, style: usize, eye: Vec3, at: Vec3, called: bool, menu: usize, pub paused: bool, /** Filmed from low beside the ball. */ pub close: bool, career: bool, note: (String, f32), crowd: f32, /** Fingers on the glass: which, where they came down, where they are, and whether that one is the stick. */ fingers: Vec<(u64, Pos2, Pos2, bool)>, /** Played by touch, so taps are read finger by finger. */ glass: bool }
 /// Each television slot has its own score graphic, picked by when the game is on.
 pub fn slot(week: u32) -> (usize, &'static str) { if week > 17 { return (1, "netp"); } [(0, "net0"), (4, "net4"), (5, "net5"), (3, "net3"), (6, "net6")].map(|x| x)[(week as usize) % 5] }
@@ -17,7 +17,7 @@ impl App {
         else if self.shot.is_none() { let l = &self.me; let pos = crate::career::POS[self.save.post.unwrap_or(2).min(7)].0; g.solo = Some(crate::roster::Player { team: teams[mine], pos: pos.into(), depth: 1, num: l.num, first: l.first.clone(), last: l.last.clone(), inches: l.height, pounds: l.weight, years: 4, pick: 8, tone: l.tone.clone(), ovr: 0, rates: vec![] }); g.solo_look = l.clone(); }
         let missed = g.to_me(&self.rig);
         let style = slot(week).0;
-        self.sound.hush(); self.sound.crowd(0.30); self.sound.play("cheer", 0.5, 0.0);
+        if self.shot.is_none() { self.cover(12, 1.3); } self.sound.hush(); self.sound.crowd(0.30); self.sound.play("cheer", 0.5, 0.0);
         self.game = Some(Box::new(Match { g, t: 0.0, style, eye: Vec3::ZERO, at: Vec3::ZERO, called: false, menu: 0, paused: false, close: false, career, note: missed_line(&missed, 6.0), crowd: 0.3, fingers: vec![], glass: false }));
         self.screen = Screen::Game;
     }
@@ -123,7 +123,7 @@ impl App {
             if go { m.g.act(Act::Snap); }
             for a in &acts { m.g.act(*a); }
             // A touch slower than life, so there is time to see it and react.
-            let dt = dt * PACE; if m.g.drill.is_some() { let rig = self.rig.clone(); m.g.tick_drill(&rig, dt * 0.5); m.g.tick_drill(&rig, dt * 0.5); } else { let slow = if m.g.steal.is_some_and(|i| m.g.guys[i].back && !matches!(m.g.phase, Phase::Over) && (m.g.guys[i].dive.is_some() || m.g.guys[i].anim.doll.as_ref().is_some_and(|d| d.t < 0.45))) { 0.35 } else { 1.0 }; m.g.tick(&self.rig, dt.min(1.0 / 30.0) * slow); }
+            let dt = dt * PACE[self.save.speed.unwrap_or(1).min(2)]; if m.g.drill.is_some() { let rig = self.rig.clone(); m.g.tick_drill(&rig, dt * 0.5); m.g.tick_drill(&rig, dt * 0.5); } else { let slow = if m.g.steal.is_some_and(|i| m.g.guys[i].back && !matches!(m.g.phase, Phase::Over) && (m.g.guys[i].dive.is_some() || m.g.guys[i].anim.doll.as_ref().is_some_and(|d| d.t < 0.45))) { 0.35 } else { 1.0 }; m.g.tick(&self.rig, dt.min(1.0 / 30.0) * slow); }
             if let Phase::Dead(t) = m.g.phase { let big = m.g.say.starts_with("Touchdown") || m.g.say.contains("goal"); if t > if big { 5.5 } else { 3.6 } && m.g.calm > 2.6 || t > 9.0 || m.g.steal.is_some() && m.g.calm > 1.5 { m.note = (m.g.say.clone(), 2.5); m.g.advance(); let l = m.g.to_me(&self.rig); if !l.is_empty() { m.note = missed_line(&l, 5.0); } if m.g.phase != Phase::Over { if m.g.solo.is_none() { m.g.pick_plays(None); m.g.line_up(&self.rig); } m.called = false; m.eye = Vec3::ZERO; } } }
         }
         self.call(&mut m);

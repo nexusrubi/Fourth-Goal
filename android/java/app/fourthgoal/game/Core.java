@@ -9,6 +9,7 @@ final class Core {
     static native void touch(int phase, int id, float x, float y);
     static native void text(String s);
     static native boolean key(int k);
+    static native int fps();
     static native void pause();
     static native boolean frame();
 }

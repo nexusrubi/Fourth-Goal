@@ -35,7 +35,7 @@ jobs:
           xcrun simctl launch --stdout="$PWD/target/try/out.txt" --stderr="$PWD/target/try/err.txt" "$id" $app
           pic() { xcrun simctl io "$id" screenshot "target/try/$1.png"; sips -Z 1000 -s format jpeg -s formatOptions 60 "target/try/$1.png" --out "target/try/$1.jpg" >/dev/null; echo "PICTURE $1"; base64 -b 200 -i "target/try/$1.jpg"; echo END; }
           say() { xcrun simctl spawn "$id" notifyutil -p "app.fourthgoal.try.$1"; sleep "$2"; }
-          for i in $(seq 40); do grep -q 'frame 3:' target/try/err.txt && break; sleep 3; done; cat target/try/err.txt; sleep 5; pic 1-menu
+          for i in $(seq 40); do grep -q 'frame 3:' target/try/err.txt && break; sleep 3; done; cat target/try/err.txt; sleep 25; pic 1-menu
           say play 45; pic 2-plays
           say snap 20; pic 3-live
           # Leave for another app and come back.

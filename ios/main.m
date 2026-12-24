@@ -15,6 +15,7 @@ void fg_resize(float w, float h, float scale, float left, float top, float right
 void fg_touch(int phase, uint64_t id, float x, float y);
 void fg_text(const char *s);
 void fg_key(int k);
+int fg_fps(void);
 void fg_pause(void);
 bool fg_frame(void);
 
@@ -48,6 +49,7 @@ bool fg_frame(void);
 @interface Main : UIViewController <GLKViewDelegate>
 @property(nonatomic, strong) Screen *screen;
 @property(nonatomic, strong) CADisplayLink *link;
+@property(nonatomic) int fps;
 @end
 @implementation Main
 - (void)loadView {
@@ -107,6 +109,12 @@ bool fg_frame(void);
 - (void)tick { if (self.view.window && UIApplication.sharedApplication.applicationState != UIApplicationStateBackground) [self.screen display]; }
 - (void)glkView:(GLKView *)v drawInRect:(CGRect)r {
     BOOL want = fg_frame();
+    int n = fg_fps();
+    if (n != self.fps) {
+        self.fps = n;
+        if (@available(iOS 15.0, *)) self.link.preferredFrameRateRange = CAFrameRateRangeMake(n > 60 ? 60 : n, n, n);
+        else self.link.preferredFramesPerSecond = n;
+    }
     if (want != self.screen.typing) {
         self.screen.typing = want;
         dispatch_async(dispatch_get_main_queue(), ^{ if (want) [self.screen becomeFirstResponder]; else [self.screen resignFirstResponder]; });

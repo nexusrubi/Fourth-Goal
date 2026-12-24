@@ -41,6 +41,7 @@ public final class MainActivity extends Activity {
         private final Handler main = new Handler(Looper.getMainLooper());
         private float w = 1, h = 1, l, t, r, b;
         private boolean typing;
+        private int fps;
 
         Screen() {
             super(MainActivity.this);
@@ -59,7 +60,7 @@ public final class MainActivity extends Activity {
         }
         @Override public void onSurfaceCreated(GL10 gl, EGLConfig c) { Core.start(); }
         @Override public void onSurfaceChanged(GL10 gl, int a, int c) { post(() -> { w = a; h = c; size(); }); Core.resize(a, c, getResources().getDisplayMetrics().density, l, t, r, b); }
-        @Override public void onDrawFrame(GL10 gl) { boolean want = Core.frame(); if (want != typing) { typing = want; main.post(() -> keyboard(want)); } }
+        @Override public void onDrawFrame(GL10 gl) { boolean want = Core.frame(); int n = Core.fps(); if (n != fps) { fps = n; if (Build.VERSION.SDK_INT >= 30) getHolder().getSurface().setFrameRate(n, android.view.Surface.FRAME_RATE_COMPATIBILITY_DEFAULT); } if (want != typing) { typing = want; main.post(() -> keyboard(want)); } }
         private void keyboard(boolean on) {
             InputMethodManager m = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
             if (on) { requestFocus(); m.restartInput(this); m.showSoftInput(this, 0); } else { m.hideSoftInputFromWindow(getWindowToken(), 0); whole(); }

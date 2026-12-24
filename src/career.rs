@@ -112,7 +112,7 @@ impl Career {
 /// Everything kept between times.
 #[derive(Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
-pub struct Save { pub me: Option<Look>, pub team: Option<usize>, pub career: Option<Career>, pub bug: usize, pub cam: usize, /** What he plays outside a career. */ pub post: Option<usize>, /** 0 off to 3 loud. */ pub music: Option<usize> }
+pub struct Save { pub me: Option<Look>, pub team: Option<usize>, pub career: Option<Career>, pub bug: usize, pub cam: usize, /** What he plays outside a career. */ pub post: Option<usize>, /** 0 off to 3 loud. */ pub music: Option<usize>, /** 0 low to 2 high. */ pub quality: Option<usize>, /** Which of FPS. */ pub fps: Option<usize>, #[serde(default)] pub no_count: bool, /** 0 slow to 2 fast. */ pub speed: Option<usize> }
 fn spot() -> Option<std::path::PathBuf> {
     if let Ok(p) = std::env::var("FG_SAVE") { return Some(p.into()); }
     #[cfg(not(any(target_os = "android", target_os = "ios")))] { dirs::data_dir().map(|d| d.join("fourth-goal/save.json")) }
