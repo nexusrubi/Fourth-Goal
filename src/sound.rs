@@ -13,7 +13,7 @@ fn open(b: &'static [u8]) -> Option<Vec<[f32; 2]>> {
 struct Voice { c: Clip, at: usize, from: usize, end: usize, vol: [f32; 2] }
 /// What is sounding now.
 #[derive(Default)]
-struct Desk { voices: Vec<Voice>, talk: VecDeque<Clip>, talking: Option<(Clip, usize)>, gap: usize, bed: Option<Clip>, bed_at: usize, crowd: f32, want: f32, duck: f32, vol: [f32; 3], off: bool }
+struct Desk { voices: Vec<Voice>, talk: VecDeque<Clip>, talking: Option<(Clip, usize)>, gap: usize, bed: Option<Clip>, bed_at: usize, crowd: f32, want: f32, duck: f32, vol: [f32; 3], off: bool, tune: Option<(Clip, usize)>, tune_vol: f32, tune_want: f32 }
 impl Desk {
     fn next(&mut self) -> [f32; 2] {
         if self.off { return [0.0; 2]; }
@@ -23,18 +23,21 @@ impl Desk {
         let on = self.talking.is_some(); self.duck += (if on { 0.55 } else { 1.0 } - self.duck) * 0.0002; for c in &mut o { *c *= self.duck; }
         if self.gap > 0 { self.gap -= 1; } else if self.talking.is_none() { self.talking = self.talk.pop_front().map(|c| (c, 0)); }
         if let Some((c, i)) = &mut self.talking { let s = c[*i]; o[0] += s[0] * self.vol[1]; o[1] += s[1] * self.vol[1]; *i += 1; if *i >= c.len() { self.talking = None; self.gap = 2600; } }
+        self.tune_vol += (self.tune_want - self.tune_vol) * 0.00006; let mut over = false; if let Some((c, i)) = self.tune.as_mut().filter(|_| self.tune_vol > 0.002 || self.tune_want > 0.0) { let s = c[*i]; let k = self.tune_vol * if self.talking.is_some() { 0.55 } else { 1.0 }; o[0] += s[0] * k; o[1] += s[1] * k; *i += 1; over = *i >= c.len(); } if over { self.tune = None; }
         o.map(|x| (x * self.vol[2]).tanh())
     }
 }
 struct Out(Arc<Mutex<Desk>>, VecDeque<f32>);
 impl Iterator for Out { type Item = f32; fn next(&mut self) -> Option<f32> { if self.1.is_empty() { let mut d = self.0.lock().unwrap(); for _ in 0..256 { let s = d.next(); self.1.extend(s); } } self.1.pop_front() } }
 impl rodio::Source for Out { fn current_frame_len(&self) -> Option<usize> { None } fn channels(&self) -> u16 { 2 } fn sample_rate(&self) -> u32 { RATE } fn total_duration(&self) -> Option<std::time::Duration> { None } }
-pub struct Sound { desk: Arc<Mutex<Desk>>, have: HashMap<&'static str, Clip>, n: usize, busy: f32 }
+pub struct Sound { desk: Arc<Mutex<Desk>>, have: HashMap<&'static str, Clip>, n: usize, busy: f32, song: usize, loading: Arc<Mutex<bool>>, /** The song that just started and how long ago. */ pub now: Option<(usize, f32)> }
+/// Name, artist and the file.
+pub const SONGS: &[(&str, &str, &[u8])] = &[("Hip Hop Beat", "coolrealistic", include_bytes!("../assets/songs/hip-hop-beat.mp3")), ("Mystery Trap Beat", "RokZRooM", include_bytes!("../assets/songs/mystery-trap.mp3"))];
 impl Sound {
     pub fn new(play: bool) -> Sound {
         let desk = Arc::new(Mutex::new(Desk { duck: 1.0, vol: [0.8, 1.0, 1.0], ..Default::default() }));
         if play { let d = desk.clone(); std::thread::spawn(move || { if let Ok((_o, h)) = rodio::OutputStream::try_default() { if h.play_raw(rodio::source::Source::convert_samples(Out(d, VecDeque::new()))).is_ok() { loop { std::thread::park(); } } } }); }
-        Sound { desk, have: HashMap::new(), n: 0, busy: 0.0 }
+        Sound { desk, have: HashMap::new(), n: 0, busy: 0.0, song: 0, loading: Default::default(), now: None }
     }
     fn get(&mut self, n: &str) -> Option<Clip> { let (k, b) = index().get_key_value(n)?; if let Some(c) = self.have.get(k) { return Some(c.clone()); } let c = Arc::new(open(b)?); self.have.insert(k, c.clone()); Some(c) }
     pub fn volumes(&mut self, sfx: f32, talk: f32) { let mut d = self.desk.lock().unwrap(); d.vol[0] = sfx; d.vol[1] = talk; }
@@ -50,6 +53,13 @@ impl Sound {
         { let mut d = self.desk.lock().unwrap(); if now { d.talk.clear(); if d.talking.as_ref().is_some_and(|t| t.1 < t.0.len()) { d.talking = None; } d.gap = 0; } else if d.talk.len() > 1 { return; } }
         for l in lines { self.n += 1; let n = (0..9).take_while(|j| index().contains_key(format!("v{l}-{j}").as_str())).count(); if n == 0 { continue; } if let Some(c) = self.get(&format!("v{l}-{}", self.n % n)) { self.desk.lock().unwrap().talk.push_back(c); } }
     }
+    /// Keeps songs coming, one after another, this loud. Silence stops them where they are.
+    pub fn music(&mut self, vol: f32, dt: f32) {
+        if let Some(n) = &mut self.now { n.1 += dt; } if SONGS.is_empty() { return; } let idle = { let mut d = self.desk.lock().unwrap(); d.tune_want = vol; d.tune.is_none() }; if !idle || vol <= 0.0 || std::mem::replace(&mut *self.loading.lock().unwrap(), true) { return; }
+        if self.song == 0 { self.song = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as usize); } self.song += 1; let k = self.song % SONGS.len(); self.now = Some((k, 0.0)); let (desk, busy) = (self.desk.clone(), self.loading.clone());
+        // Unpacking a whole song takes a moment, so it happens to one side.
+        std::thread::spawn(move || { let c = open(SONGS[k].2); if let Some(c) = c.filter(|c| !c.is_empty()) { desk.lock().unwrap().tune = Some((Arc::new(c), 0)); *busy.lock().unwrap() = false; } });
+    }
     pub fn mute(&mut self, on: bool) { self.desk.lock().unwrap().off = on; }
     pub fn quiet(&self) -> bool { let d = self.desk.lock().unwrap(); d.talk.is_empty() && d.talking.is_none() }
     pub fn hush(&mut self) { let mut d = self.desk.lock().unwrap(); d.talk.clear(); d.talking = None; d.voices.clear(); d.want = 0.0; }
@@ -57,4 +67,6 @@ impl Sound {
     pub fn take(&mut self, secs: f32) -> Vec<[f32; 2]> { self.busy += secs * RATE as f32; let n = self.busy as usize; self.busy -= n as f32; let mut d = self.desk.lock().unwrap(); (0..n).map(|_| d.next()).collect() }
 }
 #[cfg(test)]
-mod t { use super::*; #[test] fn every_sound_opens() { let l = index(); assert!(l.len() > 30); let k: Vec<_> = l.iter().map(|x| (*x.0, *x.1)).collect(); std::thread::scope(|s| { for c in k.chunks(k.len() / 4 + 1) { s.spawn(move || for (n, b) in c { match open(b) { Some(a) if a.len() > 3000 && a.iter().any(|x| x[0].abs() > 0.05) => {} a => println!("BAD {n} {:?}", a.map(|a| a.len())) } }); } }); let mut s = Sound::new(false); for n in ["td", "big", "wow", "tkl", "shoe", "sack", "fum"] { assert!(l.contains_key(format!("v{n}-0").as_str()), "{n}"); } s.say(&["td".into()], true); assert!(s.take(1.0).iter().any(|x| x[0].abs() > 0.1)); } }
+mod t { use super::*; #[test] fn songs_play() { for (n, a, b) in SONGS { let c = open(b).unwrap(); assert!(!a.is_empty() && c.len() > 60 * 44100 && c.iter().any(|x| x[0].abs() > 0.1), "{n}"); }
+        let loud = |s: &mut Sound| s.take(1.0).iter().map(|x| x[0].abs()).fold(0.0, f32::max); let mut s = Sound::new(false); let mut t = 0.0; while s.desk.lock().unwrap().tune.is_none() && t < 60.0 { s.music(0.5, 0.02); std::thread::sleep(std::time::Duration::from_millis(20)); t += 0.02; } for _ in 0..3 { s.take(1.0); } assert!(loud(&mut s) > 0.05); s.music(0.0, 0.1); for _ in 0..5 { s.take(1.0); } assert!(loud(&mut s) < 0.01); }
+    #[test] fn every_sound_opens() { let l = index(); assert!(l.len() > 30); let k: Vec<_> = l.iter().map(|x| (*x.0, *x.1)).collect(); std::thread::scope(|s| { for c in k.chunks(k.len() / 4 + 1) { s.spawn(move || for (n, b) in c { match open(b) { Some(a) if a.len() > 3000 && a.iter().any(|x| x[0].abs() > 0.05) => {} a => println!("BAD {n} {:?}", a.map(|a| a.len())) } }); } }); let mut s = Sound::new(false); for n in ["td", "big", "wow", "tkl", "shoe", "sack", "fum"] { assert!(l.contains_key(format!("v{n}-0").as_str()), "{n}"); } s.say(&["td".into()], true); assert!(s.take(1.0).iter().any(|x| x[0].abs() > 0.1)); } }

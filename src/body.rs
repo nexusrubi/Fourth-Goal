@@ -101,16 +101,16 @@ fn stride(ph: f32) -> [f32; 3] {
 pub enum Hands { /** Free to swing. */ Free, /** Out in front of the chest, pushing. */ Block, /** Both on the ball, before a throw. */ Hold, /** Tucked under the right arm. */ Carry, /** Ball held to the belly for a picture. */ Show, /** Carried, with the left arm held out. */ Stiff, /** Both to a place in the world. */ Reach(Vec3), /** Just caught: the ball, and how far it has come in under his arm. */ Tuck(Vec3, f32), /** One arm to a place in the world. */ One(usize, Vec3), /** One hand down, ready to go. */ Down, /** Loose and ready. */ Ready, /** Both arms open, then round someone's waist, here. */ Wrap(Vec3), /** Folded in behind a lowered shoulder. */ Ram }
 /// What the body should be doing now.
 #[derive(Clone, Copy)]
-pub struct Drive { pub pos: Vec2, /** Height of the feet over the ground, when jumping. */ pub z: f32, pub vel: Vec2, pub yaw: f32, pub hands: Hands, pub crouch: f32, pub bend: f32, pub wide: f32, pub look: Vec3, /** Seconds into the throw, if throwing. */ pub throw: Option<f32>, /** 0 upright to 1 flat out in the air. */ pub flat: f32, pub spin: f32, /** Shoulder down to run through someone, 0 to 1. */ pub ram: f32, pub tall: f32, pub heft: f32 }
-impl Default for Drive { fn default() -> Self { Drive { pos: Vec2::ZERO, z: 0.0, vel: Vec2::ZERO, yaw: 0.0, hands: Hands::Free, crouch: 0.0, bend: 0.0, wide: 0.0, look: Vec3::ZERO, throw: None, flat: 0.0, spin: 0.0, ram: 0.0, tall: 1.0, heft: 0.0 } } }
+pub struct Drive { pub pos: Vec2, /** Height of the feet over the ground, when jumping. */ pub z: f32, pub vel: Vec2, pub yaw: f32, pub hands: Hands, pub crouch: f32, pub bend: f32, pub wide: f32, pub look: Vec3, /** The ball is coming to him: he turns his head and shoulders to follow it. */ pub track: bool, /** Laid out backwards rather than forwards. */ pub back: bool, /** Seconds into the throw, if throwing. */ pub throw: Option<f32>, /** 0 upright to 1 flat out in the air. */ pub flat: f32, pub spin: f32, /** Shoulder down to run through someone, 0 to 1. */ pub ram: f32, pub tall: f32, pub heft: f32 }
+impl Default for Drive { fn default() -> Self { Drive { pos: Vec2::ZERO, z: 0.0, vel: Vec2::ZERO, yaw: 0.0, hands: Hands::Free, crouch: 0.0, bend: 0.0, wide: 0.0, look: Vec3::ZERO, track: false, back: false, throw: None, flat: 0.0, spin: 0.0, ram: 0.0, tall: 1.0, heft: 0.0 } } }
 
 #[derive(Clone, Copy, Default)]
 struct Foot { at: Vec2, from: Vec2, stand: bool, yaw: f32 }
 /// What a body remembers between frames.
 #[derive(Clone)]
-pub struct Anim { ram: f32, phase: f32, feet: [Foot; 2], hand: [Vec3; 2], pole: [Vec3; 2], /** How far each shoulder is lifted and brought forward. */ shrug: [Vec2; 2], /** Seconds since the arms had something to do. */ idle: f32, hips: f32, lean: Vec2, was: Vec2, crouch: f32, bend: f32, throw: f32, flat: f32, curl: [f32; 2], /** A knock the body is still swaying from, and how fast. */ jolt: (Vec2, Vec2), fresh: bool, pub doll: Option<Doll>, /** Getting up: the pose left behind and how far along. */ pub rise: Option<(Box<Pose>, f32)>, /** Just got to his feet: where, and facing which way. */ pub stood: Option<(Vec2, f32)>, pub pose: Box<Pose>, /** The pose a moment ago. */ before: Box<Pose>, gap: f32, look: Vec3, /** Set for a frame when a foot comes down. */ pub step: bool }
+pub struct Anim { track: f32, ram: f32, phase: f32, feet: [Foot; 2], hand: [Vec3; 2], pole: [Vec3; 2], /** How far each shoulder is lifted and brought forward. */ shrug: [Vec2; 2], /** Seconds since the arms had something to do. */ idle: f32, hips: f32, lean: Vec2, was: Vec2, crouch: f32, bend: f32, throw: f32, flat: f32, curl: [f32; 2], /** A knock the body is still swaying from, and how fast. */ jolt: (Vec2, Vec2), fresh: bool, pub doll: Option<Doll>, /** Getting up: the pose left behind and how far along. */ pub rise: Option<(Box<Pose>, f32)>, /** Just got to his feet: where, and facing which way. */ pub stood: Option<(Vec2, f32)>, pub pose: Box<Pose>, /** The pose a moment ago. */ before: Box<Pose>, gap: f32, look: Vec3, /** Set for a frame when a foot comes down. */ pub step: bool }
 impl Anim {
-    pub fn new(rig: &Rig) -> Anim { Anim { ram: 0.0, shrug: [Vec2::ZERO; 2], idle: 1.0, phase: 0.0, feet: Default::default(), hand: [vec3(0.2, -0.1, -0.4), vec3(-0.2, -0.1, -0.4)], pole: [vec3(0.5, 0.6, -0.4), vec3(-0.5, 0.6, -0.4)], hips: 0.95, lean: Vec2::ZERO, was: Vec2::ZERO, crouch: 0.0, bend: 0.0, throw: 0.0, flat: 0.0, curl: [0.4; 2], jolt: Default::default(), fresh: true, doll: None, rise: None, stood: None, pose: Box::new(rig.place(rig.bones[0].at, &[Quat::IDENTITY; NB], 1.0)), before: Box::new(rig.place(rig.bones[0].at, &[Quat::IDENTITY; NB], 1.0)), gap: 0.0, look: -Vec3::Y, step: false } }
+    pub fn new(rig: &Rig) -> Anim { Anim { track: 0.0, ram: 0.0, shrug: [Vec2::ZERO; 2], idle: 1.0, phase: 0.0, feet: Default::default(), hand: [vec3(0.2, -0.1, -0.4), vec3(-0.2, -0.1, -0.4)], pole: [vec3(0.5, 0.6, -0.4), vec3(-0.5, 0.6, -0.4)], hips: 0.95, lean: Vec2::ZERO, was: Vec2::ZERO, crouch: 0.0, bend: 0.0, throw: 0.0, flat: 0.0, curl: [0.4; 2], jolt: Default::default(), fresh: true, doll: None, rise: None, stood: None, pose: Box::new(rig.place(rig.bones[0].at, &[Quat::IDENTITY; NB], 1.0)), before: Box::new(rig.place(rig.bones[0].at, &[Quat::IDENTITY; NB], 1.0)), gap: 0.0, look: -Vec3::Y, step: false } }
     /// Shoved, but not off his feet.
     pub fn shove(&mut self, d: Vec2) { self.jolt.1 += d; }
     pub fn hand(&self, rig: &Rig, side: usize) -> (Vec3, Quat) { (self.pose.at[rig.id.hand[side]], self.pose.rot[rig.id.hand[side]]) }
@@ -199,12 +199,13 @@ impl Anim {
         at.z = self.hips + d.z;
         let mut rot = [Quat::IDENTITY; NB];
         // --- laid out in the air ---
-        let lay = Quat::from_axis_angle(vec3(fwd.y, -fwd.x, 0.0).normalize(), -self.flat * 1.42);
+        let lay = Quat::from_axis_angle(vec3(fwd.y, -fwd.x, 0.0).normalize(), self.flat * if d.back { 1.22 } else { -1.42 });
         let hips_q = lay * hips_q;
         rot[id.pelvis] = hips_q;
         // --- back ---
         let face = Quat::from_rotation_z(d.yaw + d.spin);
-        let chest_q = lay * face * Quat::from_rotation_x(lead.x + bent) * Quat::from_rotation_y(lead.y + ram * 0.34) * Quat::from_rotation_z(-hip_turn * 1.5 + ram * 0.95);
+        self.track += (if d.track { 1.0 } else { 0.0 } - self.track) * ease(dt, 0.14); let twist = { let l = face.inverse() * self.look; l.x.atan2(-l.y).clamp(-1.2, 1.2) * 0.5 * self.track };
+        let chest_q = lay * face * Quat::from_rotation_z(twist) * Quat::from_rotation_x(lead.x + bent) * Quat::from_rotation_y(lead.y + ram * 0.34) * Quat::from_rotation_z(-hip_turn * 1.5 + ram * 0.95);
         for k in 0..3 { rot[id.spine[k]] = hips_q.slerp(chest_q, (k + 1) as f32 / 3.0); }
         // --- throwing takes over the upper body ---
         let want = if d.throw.is_some() { 1.0 } else { 0.0 };
@@ -221,9 +222,9 @@ impl Anim {
         let neck = joint(&rot, id.spine[2]) + chest * ((rig.bones[id.neck].at - rig.bones[id.spine[2]].at) * t);
         let mut see = (d.look - neck).normalize_or(fwd.extend(0.0));
         if d.look == Vec3::ZERO { see = fwd.extend(-0.05 - 0.1 * r); }
-        self.look = (self.look + (see - self.look) * ease(dt, 0.25)).normalize_or(see);
+        self.look = (self.look + (see - self.look) * ease(dt, lerp(0.25, 0.09, self.track))).normalize_or(see);
         let local = (face.inverse() * self.look).normalize_or(-Vec3::Y);
-        let (ty, tp) = (local.x.atan2(-local.y).clamp(-1.15, 1.15), local.z.clamp(-0.6, 0.75).asin());
+        let (ty, tp) = (local.x.atan2(-local.y).clamp(-1.15 - 0.40 * self.track, 1.15 + 0.40 * self.track), local.z.clamp(-0.6, 0.75 + 0.15 * self.track).asin());
         let head = face * Quat::from_rotation_z(ty) * Quat::from_rotation_x(-tp * 0.9);
         let head = if self.flat > 0.0 { lay.slerp(Quat::IDENTITY, 0.45) * head } else { head };
         rot[id.neck] = chest.slerp(head, 0.45); rot[id.head] = chest.slerp(head, 0.92);

@@ -10,16 +10,20 @@ pub fn slot(week: u32) -> (usize, &'static str) { if week > 17 { return (1, "net
 impl App {
     pub fn start_game(&mut self, teams: [usize; 2], mine: usize, week: u32, career: bool, seed: u64) {
         let mut g = Game::new(teams, mine, 180.0, seed, &self.rig);
-        if career { if let Some(c) = &self.save.career { let p = crate::roster::Player { team: c.team, pos: crate::career::POS[c.build.pos].0.into(), depth: 1, num: c.look.num, first: c.look.first.clone(), last: c.look.last.clone(), inches: c.look.height, pounds: c.look.weight, years: c.age - 21, pick: c.pick, tone: c.look.tone.clone() }; g.solo = Some(p); g.solo_look = c.look.clone(); g.pick_plays(None); g.line_up(&self.rig); } }
+        if career { if let Some(c) = &self.save.career { let p = crate::roster::Player { team: c.team, pos: crate::career::POS[c.build.pos].0.into(), depth: 1, num: c.look.num, first: c.look.first.clone(), last: c.look.last.clone(), inches: c.look.height, pounds: c.look.weight, years: c.age - 21, pick: c.pick, tone: c.look.tone.clone() }; g.solo = Some(p); g.solo_look = c.look.clone(); } }
+        // One man all game: out there you play him, and what he sits out goes by at once.
+        else if self.shot.is_none() { let l = &self.me; let pos = crate::career::POS[self.save.post.unwrap_or(2).min(7)].0; g.solo = Some(crate::roster::Player { team: teams[mine], pos: pos.into(), depth: 1, num: l.num, first: l.first.clone(), last: l.last.clone(), inches: l.height, pounds: l.weight, years: 4, pick: 8, tone: l.tone.clone() }); g.solo_look = l.clone(); }
+        let missed = g.to_me(&self.rig);
         let style = slot(week).0;
         self.sound.hush(); self.sound.crowd(0.30); self.sound.play("cheer", 0.5, 0.0);
-        self.game = Some(Box::new(Match { g, t: 0.0, style, eye: Vec3::ZERO, at: Vec3::ZERO, called: false, menu: 0, paused: false, close: false, career, note: (String::new(), 0.0), crowd: 0.3, fingers: vec![], glass: false }));
+        self.game = Some(Box::new(Match { g, t: 0.0, style, eye: Vec3::ZERO, at: Vec3::ZERO, called: false, menu: 0, paused: false, close: false, career, note: missed_line(&missed, 6.0), crowd: 0.3, fingers: vec![], glass: false }));
         self.screen = Screen::Game;
     }
     /// The sound of what just happened, and the announcer's call.
     fn call(&mut self, m: &mut Match) {
         for e in std::mem::take(&mut m.g.ev) {
-            let luck = m.g.dice(); let side = |i: usize| (m.g.guys[i].p.x / 20.0).clamp(-1.0, 1.0); let s = &mut self.sound; let say = |s: &mut crate::sound::Sound, k: &str, now: bool| s.say(&[k.to_string()], now);
+            let luck = m.g.dice(); let home = |i: usize| (if m.g.guys[i].off { m.g.had } else { 1 - m.g.had }) == 1; match e { Ev::Pick(i) => m.crowd = if home(i) { 1.0 } else { 0.35 }, Ev::Catch(i, big) if home(i) => m.crowd = m.crowd.max(if big { 0.75 } else { 0.5 }), Ev::Sack(i) | Ev::Hit(i) if home(i) => m.crowd = m.crowd.max(0.7), Ev::Fumble | Ev::Gone => m.crowd = m.crowd.max(0.75), _ => {} }
+            let side = |i: usize| (m.g.guys[i].p.x / 20.0).clamp(-1.0, 1.0); let s = &mut self.sound; let say = |s: &mut crate::sound::Sound, k: &str, now: bool| s.say(&[k.to_string()], now);
             match e {
                 Ev::Snap => s.any("clash", 2, 0.35, 0.0), Ev::Throw(_) => s.play("throw", 0.5, 0.0),
                 Ev::Catch(i, big) => { s.any("catch", 2, 0.9, side(i)); if big { s.play("roar", 0.6, 0.0); } }
@@ -28,16 +32,22 @@ impl App {
                 Ev::Hit(i) => { s.any("clash", 2, 1.0, side(i)); s.any("hit", 5, 1.0, side(i)); s.play("fall", 0.8, side(i)); s.play("ooh", 0.8, 0.0); say(s, "wow", false); }
                 Ev::Tackle(i) => { s.any("hit", 5, 0.8, side(i)); s.play("fall", 0.5, side(i)); let low = matches!(m.g.grab.last(), Some((_, _, Tackle::Ankle))); if low { say(s, "shoe", false); } else if luck < 0.5 { say(s, "tkl", false); } }
                 Ev::Sack(i) => { s.any("clash", 2, 0.8, side(i)); s.play("roar", 0.5, 0.0); say(s, "sack", true); }
-                Ev::Fumble => { s.play("roar", 0.7, 0.0); say(s, "fum", true); } Ev::Pick(_) => { s.play("roar", 0.8, 0.0); say(s, "wow", true); }
+                Ev::Fumble => { s.play("roar", 0.7, 0.0); say(s, "fum", true); } Ev::Pick(i) => { if home(i) { s.play("roar", 1.0, 0.0); s.play("goal", 0.9, 0.3); s.play("cheer", 0.8, -0.4); } else { s.play("ooh", 0.9, 0.0); } say(s, "wow", true); }
                 Ev::Step(d) => { let k = (1.0 - d / 14.0).max(0.0); if k > 0.0 { s.cut("step", 0.22 * k, 0.0, luck * 5.0, 0.16); } }
                 Ev::Gone => { s.play("roar", 0.6, 0.0); say(s, "big", true); }
-                Ev::Touchdown => { s.play("goal", 0.8, 0.0); s.play("drum", 0.35, 0.0); say(s, "td", true); m.crowd = 0.6; }
+                Ev::Touchdown => { s.play("goal", 0.8, 0.0); s.play("drum", 0.35, 0.0); say(s, "td", true); m.crowd = 1.0; }
                 Ev::Gain(y, _) => if y >= 15 { say(s, "big", false); s.play("cheer", 0.5, 0.0); },
                 Ev::Over => s.play("boo", 0.4, 0.0), Ev::Punt => s.play("kick", 0.9, 0.0), Ev::Kick => s.play("kick", 1.0, 0.0),
-                Ev::Good(g) => s.play(if g { "cheer" } else { "ooh" }, 0.8, 0.0), Ev::Whistle => s.play("whistle", 0.5, 0.0), Ev::Final => s.play("goal", 0.8, 0.0),
+                Ev::Good(g) => s.play(if g { "cheer" } else { "ooh" }, 0.8, 0.0), Ev::Whistle => s.play("whistle", 0.5, 0.0), Ev::Final => { s.play("goal", 1.0, 0.0); s.play("roar", 0.9, 0.4); s.play("drum", 0.4, 0.0); },
                 _ => {}
             }
         }
+    }
+    /// Paper in the winners' colors over everything, and who won.
+    fn confetti(&mut self, p: &egui::Painter, r: Rect, m: &Match, u: f32) {
+        let won = if m.g.pts[0] > m.g.pts[1] { 0 } else { 1 }; let tm = &all()[m.g.teams[won]]; let t = m.g.t; let cols = [rgb(tm.main()), RED, W, GOLD]; let r2 = self.glass(r);
+        for i in 0..420u32 { let h = |k: u32| { let mut x = i.wrapping_mul(0x9E37_79B9) ^ k.wrapping_mul(0x85EB_CA6B); x ^= x >> 15; x = x.wrapping_mul(0x2C1B_3C6D); x ^= x >> 12; x = x.wrapping_mul(0x297A_2D39); x ^= x >> 15; (x >> 8) as f32 / 16777216.0 }; let fall = 0.10 + h(1) * 0.12; let y = h(2) * -1.0 + (t - h(3) * 3.0).max(0.0) * fall; if y < -0.02 { continue; } let y = y % 1.05; let x = h(4) + (t * (0.6 + h(5)) + h(6) * 6.0).sin() * 0.02; let c = pos2(r2.left() + x * r2.width(), r2.top() + y * r2.height()); let z = (3.0 + h(7) * 6.0) * u; let a = t * (2.0 + h(8) * 4.0) + h(9) * 6.0; let w = vec2(a.cos(), a.sin()) * z; let b = vec2(-a.sin(), a.cos()) * z * 0.55 * (a * 1.7).sin(); p.add(egui::Shape::convex_polygon(vec![c - w - b, c + w - b, c + w + b, c - w + b], cols[i as usize % 4], Stroke::NONE)); }
+        let k = ((t - 1.0) * 1.6).clamp(0.0, 1.0); if k <= 0.0 { return; } let q = Rect::from_center_size(pos2(r.center().x, r.top() + 88.0 * u), vec2(760.0 * k, 120.0) * u); slab(p, q, fade(rgb(tm.main()), 0.94)); if k >= 1.0 { if let Some(l) = self.logo(p.ctx(), m.g.teams[won]) { p.image(l.id(), Rect::from_center_size(q.left_center() + vec2(84.0 * u, 0.0), vec2(112.0, 112.0) * u), Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)), W); } text(p, q.center() + vec2(56.0 * u, -14.0 * u), Align2::CENTER_CENTER, format!("{} WIN", tm.name.to_uppercase()), black(66.0 * u), W); text(p, q.center() + vec2(56.0 * u, 36.0 * u), Align2::CENTER_CENTER, if m.g.steal.is_some() { "SUPER BOWL CHAMPIONS".into() } else { format!("{} - {}", m.g.pts[won], m.g.pts[1 - won]) }, black(28.0 * u), GOLD); }
     }
     pub fn game_screen(&mut self, ui: &mut Ui, r: Rect, dt: f32) {
         let Some(mut m) = self.game.take() else { self.home(); return };
@@ -48,6 +58,7 @@ impl App {
         let dir = m.g.dir();
         if !recording {
             ui.input(|i| { let k = |a: Key, b: Key| (i.key_down(a) || i.key_down(b)) as i32 as f32; stick = v2(k(Key::D, Key::ArrowRight) - k(Key::A, Key::ArrowLeft), k(Key::W, Key::ArrowUp) - k(Key::S, Key::ArrowDown));
+                for (key, a) in [(Key::E, Grab::High), (Key::Q, Grab::Safe), (Key::R, Grab::Run)] { if i.key_pressed(key) { acts.push(Act::Catch(a)); } } if i.key_pressed(Key::G) { acts.push(Act::Call); }
                 if i.key_pressed(Key::Space) { if m.g.phase == Phase::Set { go = true; } else { acts.push(Act::Dive); } }
                 if i.key_pressed(Key::J) { acts.push(Act::Juke(-1.0)); } if i.key_pressed(Key::L) { acts.push(Act::Juke(1.0)); } if i.key_pressed(Key::K) { acts.push(Act::Spin); } if i.key_pressed(Key::U) { acts.push(Act::Stiff); } if i.key_pressed(Key::I) { acts.push(Act::Truck); } if i.key_pressed(Key::H) { acts.push(Act::Hit); } if i.key_pressed(Key::T) { acts.push(Act::Tackle); } if i.key_pressed(Key::Tab) { acts.push(Act::Switch); }
                 for (n, key) in [Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5].into_iter().enumerate() { if i.key_pressed(key) { acts.push(Act::Throw(6 + n, i.modifiers.shift)); } }
@@ -63,7 +74,7 @@ impl App {
         let c = m.g.ctl.min(21); let me = m.g.guys[c].p; let ball = m.g.spot(&self.rig).0;
         let fwd = if m.g.guys[c].off { 1.0 } else { -1.0 };
         let flying = matches!(m.g.ball, Ball::Air { .. } | Ball::Kicked { .. });
-        let who = if flying { v2(ball.x, ball.y) } else { me };
+        let who = if flying && m.g.solo.is_none() { v2(ball.x, ball.y) } else { me };
         let cam = if intro { 9 } else { self.save.cam.min(3) };
         let (eye, at, fov) = match cam {
             9 => { let k = m.t / 6.0; if k < 0.55 { let a = k * 2.2 - 0.6; (vec3(a.sin() * 46.0, m.g.los() - a.cos() * 46.0, 19.0 - k * 14.0), vec3(0.0, m.g.los(), 3.0), 38.0) } else { let k = (k - 0.55) / 0.45; let f = way_of(m.g.guys[c].yaw); let s = v2(-f.y, f.x); let p = me + f * (3.4 - k * 0.8) + s * (1.4 - k * 2.6); (p.extend(1.5), me.extend(1.25), 30.0) } }
@@ -73,9 +84,11 @@ impl App {
             _ => (vec3(who.x * 0.3, who.y - fwd * 17.0, 14.0), vec3(who.x * 0.4, who.y + fwd * 5.0, 0.0), 42.0),
         };
         // The set piece: behind the passer, over the ball as it flies, then low beside the catch.
-        let (eye, at, fov) = if m.g.moss { let r = m.g.guys[6].p; let z = m.g.guys[6].anim.pose.at[0].z; let q = m.g.guys[5].p; match m.g.ball { Ball::Held(5) => (vec3(q.x + 1.6, q.y - 5.6, 2.7), vec3(q.x * 0.6 + r.x * 0.4, q.y + 9.0, 1.2), 46.0), Ball::Air { p, .. } if p.y < r.y - 17.0 => (vec3(p.x + 1.4, p.y - 7.0, p.z + 1.2), vec3(r.x, r.y, 1.5), 40.0), _ => { let y = r.y.min(54.5); (vec3(r.x + 2.6, y + 6.4, 1.15), vec3(r.x, y, z.max(0.8) + 0.45), 44.0) } } } else { (eye, at, fov) };
+        let (eye, at, fov) = if m.g.moss { let r = m.g.guys[6].p; let z = m.g.guys[6].anim.pose.at[0].z; let q = m.g.guys[5].p; match m.g.ball { Ball::Held(5) => (vec3(q.x + 1.6, q.y - 5.6, 2.7), vec3(q.x * 0.6 + r.x * 0.4, q.y + 9.0, 1.2), 46.0), Ball::Air { p, .. } if p.y < r.y - if m.g.steal.is_some() { 11.5 } else { 17.0 } && !(m.g.steal.is_some() && p.y > m.g.los() + 1.0) => (vec3(p.x + 1.4, p.y - 7.0, p.z + 1.2), vec3(r.x, r.y, 1.5), 40.0), _ if m.g.steal.is_some() => { let q = m.g.guys[17].p; let z = m.g.guys[17].anim.pose.at[0].z; (vec3(q.x - 6.2 * q.x.signum(), q.y - 3.0, 1.2), vec3(q.x, q.y, z.max(0.7) + 0.40), 42.0) } _ => { let y = r.y.min(54.5); (vec3(r.x + 2.6, y + 6.4, 1.15), vec3(r.x, y, z.max(0.8) + 0.45), 44.0) } } } else { (eye, at, fov) };
         let (eye, at, fov) = if let Some((_, t)) = m.g.drill { let q = (m.g.guys[10].p + m.g.guys[16].p) * 0.5; let q = if t < 0.9 { me } else { q }; (vec3(q.x + 4.6, q.y + 2.2, 1.5), vec3(q.x, q.y, 0.75), 42.0) } else if m.close { let z = if m.g.phase == Phase::Set { 1.0 } else { 0.8 }; (vec3(who.x + 5.0, who.y + 2.6, 1.7), vec3(who.x, who.y, z), 46.0) } else { (eye, at, fov) };
         if m.eye == Vec3::ZERO || intro || m.g.moss && m.eye.distance(eye) > 14.0 { m.eye = eye; m.at = at; } else { let k = 1.0 - (-dt * if m.g.moss { 3.2 } else { 6.0 }).exp(); m.eye = m.eye.lerp(eye, k); m.at = m.at.lerp(at, k); }
+        // Won: slowly round the man with the ball.
+        let (eye, at, fov) = if m.g.phase == Phase::Over && m.g.steal.is_some() { let a = m.g.t * 0.16 - 0.5; let k = v2(a.sin(), -a.cos()) * 6.4; let q = v2(who.x, who.y); ((q + k).extend(1.75), q.extend(1.35), 40.0) } else { (eye, at, fov) }; if m.g.phase == Phase::Over && m.g.steal.is_some() { let k = 1.0 - (-dt * 2.0).exp(); m.eye = m.eye.lerp(eye, k); m.at = m.at.lerp(at, k); }
         // Stick up is away from the camera.
         let look = (m.at - m.eye).truncate().normalize_or(Vec2::Y); let right = v2(look.y, -look.x);
         // --- touch ---
@@ -90,25 +103,30 @@ impl App {
             let qb = has && c == 5 && m.g.play.kind == Kind::Pass && m.g.guys[c].p.y < m.g.los() + 0.5;
             if qb { buttons.push((b(90.0, 90.0), 52.0, "AWAY", Act::Away)); }
             else if has { buttons.extend([(b(100.0, 100.0), 60.0, "DIVE", Act::Dive), (b(230.0, 90.0), 46.0, "JUKE<", Act::Juke(-1.0)), (b(90.0, 230.0), 46.0, "JUKE>", Act::Juke(1.0)), (b(220.0, 205.0), 46.0, "SPIN", Act::Spin), (b(345.0, 80.0), 42.0, "STIFF", Act::Stiff), (b(80.0, 345.0), 42.0, "TRUCK", Act::Truck)]); }
-            else if m.g.guys[c].off { buttons.extend([(b(100.0, 100.0), 60.0, "CATCH", Act::Catch)]); }
-            else { buttons.extend([(b(100.0, 100.0), 60.0, "HIT", Act::Hit), (b(230.0, 90.0), 48.0, "TACKLE", Act::Tackle), (b(90.0, 230.0), 48.0, "DIVE", Act::Dive), (b(220.0, 205.0), 42.0, "SWITCH", Act::Switch)]); }
+            // Only while the ball is really on its way to him.
+            else if m.g.can_catch() && m.g.guys[c].off { buttons.extend([(b(95.0, 95.0), 60.0, "AGGRESSIVE", Act::Catch(Grab::High)), (b(235.0, 95.0), 60.0, "POSSESSION", Act::Catch(Grab::Safe)), (b(95.0, 235.0), 60.0, "RAC", Act::Catch(Grab::Run))]); }
+            else if m.g.can_call() { buttons.push((b(100.0, 100.0), 60.0, "CALL FOR IT", Act::Call)); }
+            else if m.g.guys[c].off {}
+            else if m.g.can_catch() { buttons.push((b(100.0, 100.0), 66.0, "PICK IT", Act::Catch(Grab::High))); }
+            else { buttons.extend([(b(100.0, 100.0), 60.0, "HIT", Act::Hit), (b(230.0, 90.0), 48.0, "TACKLE", Act::Tackle), (b(90.0, 230.0), 48.0, "DIVE", Act::Dive)]); if m.g.solo.is_none() { buttons.push((b(220.0, 205.0), 42.0, "SWITCH", Act::Switch)); } }
         }
         let world = right * stick.x + look * stick.y; m.g.stick = world.clamp_length_max(1.0);
         // --- the play ---
+        let calls = m.g.solo.as_ref().is_none_or(|s| s.pos == "QB" && m.g.on_offense());
         if !intro && !m.paused {
             if !m.called && m.g.phase == Phase::Set { m.called = true; }
-            if m.g.phase == Phase::Set && (recording && m.g.t > 0.8 || m.g.solo.is_some() && m.g.t > 2.2) { go = true; }
+            if m.g.phase == Phase::Set && (recording && m.g.t > 0.8 || m.g.solo.is_some() && !calls && m.g.t > 2.2) { go = true; }
             if go { m.g.act(Act::Snap); }
             for a in &acts { m.g.act(*a); }
-            if m.g.drill.is_some() { let rig = self.rig.clone(); m.g.tick_drill(&rig, dt * 0.5); m.g.tick_drill(&rig, dt * 0.5); } else { m.g.tick(&self.rig, dt.min(1.0 / 30.0)); }
-            if let Phase::Dead(t) = m.g.phase { let big = m.g.say.starts_with("Touchdown") || m.g.say.contains("goal"); if t > if big { 5.5 } else { 3.6 } && m.g.calm > 2.6 || t > 9.0 { m.note = (m.g.say.clone(), 2.5); m.g.advance(); if m.g.phase != Phase::Over { m.g.pick_plays(None); m.g.line_up(&self.rig); m.called = false; m.eye = Vec3::ZERO; } } }
+            if m.g.drill.is_some() { let rig = self.rig.clone(); m.g.tick_drill(&rig, dt * 0.5); m.g.tick_drill(&rig, dt * 0.5); } else { let slow = if m.g.steal.is_some_and(|i| m.g.guys[i].back && !matches!(m.g.phase, Phase::Over) && (m.g.guys[i].dive.is_some() || m.g.guys[i].anim.doll.as_ref().is_some_and(|d| d.t < 0.45))) { 0.35 } else { 1.0 }; m.g.tick(&self.rig, dt.min(1.0 / 30.0) * slow); }
+            if let Phase::Dead(t) = m.g.phase { let big = m.g.say.starts_with("Touchdown") || m.g.say.contains("goal"); if t > if big { 5.5 } else { 3.6 } && m.g.calm > 2.6 || t > 9.0 || m.g.steal.is_some() && m.g.calm > 1.5 { m.note = (m.g.say.clone(), 2.5); m.g.advance(); let l = m.g.to_me(&self.rig); if !l.is_empty() { m.note = missed_line(&l, 5.0); } if m.g.phase != Phase::Over { if m.g.solo.is_none() { m.g.pick_plays(None); m.g.line_up(&self.rig); } m.called = false; m.eye = Vec3::ZERO; } } }
         }
         self.call(&mut m);
-        m.crowd += (0.3 - m.crowd) * dt * 0.3; self.sound.crowd(m.crowd);
+        { let g = &m.g; let red = g.at > 80.0; let late = g.quarter >= 4 && g.pts[0].abs_diff(g.pts[1]) <= 8; let deep = matches!(g.ball, Ball::Air { deep: true, .. }); let calm = if g.phase == Phase::Over { 0.95 } else { 0.32 + if red { 0.10 } else { 0.0 } + if late { 0.14 } else { 0.0 } + if deep { 0.20 } else { 0.0 } }; m.crowd += (calm - m.crowd) * dt * if calm > m.crowd { 1.6 } else { 0.22 }; } self.sound.crowd(m.crowd);
         // --- draw ---
         let men: Vec<Man> = m.g.guys.iter().enumerate().map(|(i, g)| Man { pose: g.anim.pose.clone(), dress: g.dress.clone(), tall: g.look.tall(), heft: g.look.heft(), lod: if g.p.distance(v2(m.eye.x, m.eye.y)) < 16.0 { 0 } else { 1 }, mark: (i == c && !intro && m.g.drill.is_none()).then_some([1.0, 0.85, 0.1, 0.9]) }).collect();
         let balls = vec![m.g.spot(&self.rig)];
-        let mut s = Shot { eye: m.eye, at: m.at, fov, men, balls, home: m.g.teams[1], time: m.t, night: true, cheer: m.crowd * 1.6, lines: (!intro).then(|| (m.g.first(), m.g.los())), flip: dir < 0.0, stage: false, blur: 0.0, scale: SHARP, score: [m.g.pts[0] as i32, m.g.pts[1] as i32, m.g.teams[0] as i32, m.g.teams[1] as i32, 0, 0], rings: vec![] };
+        let mut s = Shot { eye: m.eye, at: m.at, fov, men, balls, home: m.g.teams[1], time: m.t, night: true, cheer: (m.crowd * 1.5).min(1.4), lines: (!intro).then(|| (m.g.first(), m.g.los())), flip: dir < 0.0, stage: false, blur: 0.0, scale: SHARP, score: [m.g.pts[0] as i32, m.g.pts[1] as i32, m.g.teams[0] as i32, m.g.teams[1] as i32, 0, 0], rings: vec![] };
         if dir < 0.0 { for man in &mut s.men { turn_round(man); } for b in &mut s.balls { b.0 = vec3(-b.0.x, -b.0.y, b.0.z); b.1 = glam::Quat::from_rotation_z(std::f32::consts::PI) * b.1; } if cam != 2 { s.eye = vec3(-s.eye.x, -s.eye.y, s.eye.z); s.at = vec3(-s.at.x, -s.at.y, s.at.z); } if let Some(l) = &mut s.lines { *l = (-l.0, -l.1); } }
         s.flip = false;
         self.scene(ui, r, s);
@@ -120,12 +138,13 @@ impl App {
             if !intro && m.g.drill.is_none() { bug::draw(&p, pos2(r.center().x, r.bottom() - 8.0 * u), 620.0 * u, m.style, &sc, [&la, &lh], self.mark.as_ref(), 1.0); }
             else if intro && m.t > 1.0 { let k = ((m.t - 1.0) * 2.0).min(1.0); let y = r.bottom() - 190.0 * u; for (i, l) in [&la, &lh].into_iter().enumerate() { let x = r.center().x + if i == 0 { -250.0 } else { 250.0 } * u * (2.0 - k); p.image(l.id(), Rect::from_center_size(pos2(x, y), vec2(150.0, 150.0) * u), Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)), fade(W, k)); text(&p, pos2(x, y + 100.0 * u), Align2::CENTER_CENTER, all()[[a, h][i]].name.to_uppercase(), black(40.0 * u), fade(W, k)); } text(&p, pos2(r.center().x, y), Align2::CENTER_CENTER, "AT", black(54.0 * u), fade(W, k)); if let Some(mk) = &self.mark { let z = mk.size_vec2(); let w = 210.0 * u; p.image(mk.id(), Rect::from_min_size(pos2(r.center().x - w / 2.0, r.top() + 30.0 * u), vec2(w, w * z.y / z.x)), Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)), fade(W, k)); } }
         }
+        if m.g.phase == Phase::Over { m.note.1 = 0.0; self.confetti(&p, r, &m, u); }
         if let Some((how, _)) = m.g.drill { let n = match how { Tackle::Wrap => "WRAP UP", Tackle::HipDrop => "HIP DROP", Tackle::Drag => "DRAG DOWN", Tackle::Ankle => "ANKLE DIVE", Tackle::Stick => "HIT STICK" }; let q = Rect::from_center_size(pos2(r.center().x, r.bottom() - 60.0 * u), vec2(300.0, 60.0) * u); slab(&p, q, fade(NAVY, 0.9)); text(&p, q.center(), Align2::CENTER_CENTER, n, black(40.0 * u), W); }
         if m.note.1 > 0.0 { m.note.1 -= dt; }
         let say = if matches!(m.g.phase, Phase::Dead(_)) { m.g.say.clone() } else if m.note.1 > 0.0 { m.note.0.clone() } else { String::new() };
         if !say.is_empty() { let q = Rect::from_center_size(pos2(r.center().x, r.top() + 44.0 * u), vec2((say.len() as f32 * 15.0 + 60.0) * u, 48.0 * u)); slab(&p, q, fade(NAVY, 0.9)); text(&p, q.center(), Align2::CENTER_CENTER, say.to_uppercase(), black(30.0 * u), W); }
         // --- buttons ---
-        for (at, rad, name, act) in buttons { let q = Rect::from_center_size(at, vec2(rad, rad) * 2.0 * u); let (hot, _) = press(ui, q, name); let i = ui.interact(q, egui::Id::new((name, "down")), Sense::click_and_drag()); p.circle(at, rad * u, mix(fade(NAVY, 0.72), RED, hot), Stroke::new(2.0 * u, fade(W, 0.6))); text(&p, at, Align2::CENTER_CENTER, name, black((rad * 0.45).max(20.0) * u), W); if if m.glass { taps.iter().any(|t| t.distance(at) < rad * u * 1.18) } else { i.drag_started() || i.clicked() } { m.g.act(act); } }
+        for (at, rad, name, act) in buttons { let q = Rect::from_center_size(at, vec2(rad, rad) * 2.0 * u); let (hot, _) = press(ui, q, name); let i = ui.interact(q, egui::Id::new((name, "down")), Sense::click_and_drag()); p.circle(at, rad * u, if matches!(act, Act::Catch(k) if m.g.grab_as == Some(k)) { GOLD } else { mix(fade(NAVY, 0.72), RED, hot) }, Stroke::new(2.0 * u, fade(W, 0.6))); text(&p, at, Align2::CENTER_CENTER, name, black((rad * 0.45).max(20.0).min(rad * 3.7 / name.len() as f32) * u), W); if if m.glass { taps.iter().any(|t| t.distance(at) < rad * u * 1.18) } else { i.drag_started() || i.clicked() } { m.g.act(act); } }
         if let Some((h, s)) = steer { p.circle(h, 70.0 * u, fade(NAVY, 0.30), Stroke::new(3.0 * u, fade(W, 0.40))); p.circle_filled(h + vec2(s.x, -s.y) * 70.0 * u, 32.0 * u, fade(W, 0.60)); }
         // Who to throw to: tap the man's tag.
         if !recording && !intro && m.g.phase == Phase::Live && m.g.holder() == Some(5) && m.g.ctl == 5 && m.g.play.kind == Kind::Pass {
@@ -133,7 +152,7 @@ impl App {
             for k in 6..11 { let g = m.g.guys[k].p; let q = vp * vec3(g.x, g.y, 2.5).extend(1.0); if q.w <= 0.0 { continue; } let at = pos2((r.center().x + q.x / q.w * r.width() * 0.5).clamp(r.left() + 30.0, r.right() - 30.0), (r.center().y - q.y / q.w * r.height() * 0.5).clamp(r.top() + 30.0, r.bottom() - 200.0 * u)); let open = m.g.openness(k); let col = if open > 3.0 { Color32::from_rgb(30, 190, 90) } else if open > 1.6 { GOLD } else { RED }; let tap = ui.interact(Rect::from_center_size(at, vec2(64.0, 64.0) * u), egui::Id::new(("to", k)), Sense::click()); p.circle(at, 24.0 * u, col, Stroke::new(2.0 * u, W)); text(&p, at, Align2::CENTER_CENTER, k - 5, black(30.0 * u), W); if if m.glass { taps.iter().any(|t| t.distance(at) < 44.0 * u) } else { tap.clicked() } { m.g.act(Act::Throw(k, false)); } }
         }
         // --- choosing a play ---
-        if !recording && !intro && m.g.phase == Phase::Set && m.g.solo.is_none() {
+        if !recording && !intro && m.g.phase == Phase::Set && calls {
             let off = m.g.on_offense(); let n = if off { PLAYS.len() + 2 } else { COVERS.len() }; let per = 4;
             let pages = n.div_ceil(per); let w = 210.0 * u; let x0 = r.center().x - w * 2.0;
             for j in 0..per { let k = m.menu * per + j; if k >= n { break; } let q = Rect::from_min_size(pos2(x0 + j as f32 * w, r.bottom() - 190.0 * u), vec2(w - 8.0 * u, 62.0 * u)); let (name, code) = if !off { (COVERS[k].0, k) } else if k < PLAYS.len() { (PLAYS[k].name, k) } else if k == PLAYS.len() { ("Punt", 100) } else { ("Field Goal", 101) }; let (hot, hit) = press(ui, q, ("play", k)); slab(&p, q, mix(fade(NAVY, 0.9), RED, hot)); text(&p, q.center(), Align2::CENTER_CENTER, name.to_uppercase(), black(26.0 * u), W); if hit { m.g.pick_plays(Some(code)); m.g.line_up(&self.rig); m.g.act(Act::Snap); } }
@@ -150,5 +169,7 @@ impl App {
         self.game = Some(m);
     }
 }
+/// What went by while he sat, for the top of the screen.
+fn missed_line(l: &[String], secs: f32) -> (String, f32) { let n = l.len(); (l[n.saturating_sub(2)..].join(", "), if n > 0 { secs } else { 0.0 }) }
 /// Turns a man half way round the middle of the field, for the quarters played the other way.
 fn turn_round(m: &mut Man) { let q = glam::Quat::from_rotation_z(std::f32::consts::PI); for i in 0..NB { m.pose.at[i] = q * m.pose.at[i]; m.pose.rot[i] = q * m.pose.rot[i]; } }

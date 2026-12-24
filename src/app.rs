@@ -55,12 +55,20 @@ impl App {
         self.t = ctx.input(|i| i.time); let dt = if self.shot.is_some() { 1.0 / 60.0 } else { (self.t - self.last).clamp(0.0, 0.05) as f32 }; self.last = self.t;
         self.direct(ctx);
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ctx, |ui| { let r = ui.max_rect(); let s = self.safe; let r = Rect::from_min_max(r.min + vec2(s[0], s[1]), r.max - vec2(s[2], s[3])); match self.screen { Screen::Menu => self.menu(ui, r, dt), Screen::Uniforms => self.uniforms(ui, r, dt), Screen::Maker => self.maker(ui, r, dt), Screen::Career => self.career(ui, r, dt), Screen::Settings => self.settings(ui, r, dt), Screen::Bugs => self.bugs(ui, r), Screen::Game => self.game_screen(ui, r, dt) } });
+        // Loud in the menus, from the stadium speakers between plays, and off while the ball is live.
+        let k = [0.0, 0.22, 0.42, 0.75][self.save.music.unwrap_or(2).min(3)]; let k = match &self.game { Some(m) if self.screen == Screen::Game => match m.g.phase { _ if m.paused || m.t < 6.0 => k * 0.7, crate::play::Phase::Set | crate::play::Phase::Over => k * 0.45, _ => 0.0 }, _ => k }; if self.shot.is_none() { self.sound.music(k, dt); }
+        if let (Some((s, t)), false) = (self.sound.now, k == 0.0 || self.screen == Screen::Game) { if t < 6.0 { self.playing(ctx, s, t); } }
         ctx.request_repaint();
+    }
+    /// Slides in with the name of the song that just started.
+    fn playing(&self, ctx: &Context, s: usize, t: f32) {
+        let r = ctx.screen_rect(); let r = Rect::from_min_max(r.min + vec2(self.safe[0], self.safe[1]), r.max - vec2(self.safe[2], self.safe[3])); let u = (r.height() / 720.0).min(r.width() / 1200.0); let k = (t * 3.0).min((6.0 - t) * 3.0).clamp(0.0, 1.0); let k = 1.0 - (1.0 - k).powi(3); let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("song")));
+        let q = Rect::from_min_size(pos2(r.right() - (340.0 * k - 40.0) * u, r.top() + 20.0 * u), vec2(320.0, 62.0) * u); slab(&p, q, fade(NAVY, 0.92 * k)); slab(&p, Rect::from_min_size(q.min, vec2(10.0 * u, q.height())), fade(RED, k)); let (n, a, _) = crate::sound::SONGS[s]; text(&p, q.left_top() + vec2(28.0, 22.0) * u, Align2::LEFT_CENTER, n.to_uppercase(), black(24.0 * u), fade(Color32::WHITE, k)); text(&p, q.left_top() + vec2(26.0, 45.0) * u, Align2::LEFT_CENTER, a, semi(16.0 * u), fade(GREY, k));
     }
     fn direct(&mut self, ctx: &Context) {
         let Some(s) = &mut self.shot else { return };
         if let Some(i) = ctx.input(|i| i.events.iter().find_map(|e| if let egui::Event::Screenshot { image, .. } = e { Some(image.clone()) } else { None })) {
-            image::RgbaImage::from_raw(i.width() as u32, i.height() as u32, i.pixels.iter().flat_map(|c| c.to_array()).collect()).unwrap().save(format!("{}/{}.png", s.out, if s.todo[s.n].starts_with("rec:") { 1000 + s.took as usize } else { s.n })).unwrap(); if s.todo[s.n].starts_with("rec:") { s.took += 1; let a = self.sound.take(1.0 / 30.0); s.audio.extend(a.iter().flat_map(|x| x.map(|v| v.to_le_bytes())).flatten()); if s.took >= s.todo[s.n][4..].parse().unwrap() { std::fs::write(format!("{}/sound.raw", s.out), &s.audio).unwrap(); s.n += 1; s.wait = 0; } } else { s.n += 1; s.wait = 0; }
+            image::RgbaImage::from_raw(i.width() as u32, i.height() as u32, i.pixels.iter().flat_map(|c| c.to_array()).collect()).unwrap().save(format!("{}/{}.png", s.out, if s.todo[s.n].starts_with("rec:") { 1000 + s.took as usize + s.need as usize / 2 } else { s.n })).unwrap(); if s.todo[s.n].starts_with("rec:") { s.took += 1; let a = self.sound.take(1.0 / 30.0); s.audio.extend(a.iter().flat_map(|x| x.map(|v| v.to_le_bytes())).flatten()); if s.took >= s.todo[s.n][4..].split('@').next().unwrap().parse().unwrap() { std::fs::write(format!("{}/sound.raw", s.out), &s.audio).unwrap(); s.n += 1; s.wait = 0; } } else { s.n += 1; s.wait = 0; }
         }
         if s.n >= s.todo.len() { ctx.send_viewport_cmd(egui::ViewportCommand::Close); return; }
         s.wait += 1; let (w, what) = (s.wait, s.todo[s.n].clone());
@@ -80,6 +88,7 @@ impl App {
             "set" => { self.save.bug = v.parse().unwrap(); self.screen = Screen::Settings; }
             "game" => { let (a, b) = v.split_once(',').unwrap_or(("DET", "GB")); let t = [by(a), by(b)]; self.start_game(t, 1, 1, false, 4242); if let Some(m) = &mut self.game { m.t = 100.0; } }
             "moss" => { let (a, b) = v.split_once(',').unwrap_or(("DET", "GB")); let t = [by(a), by(b)]; self.start_game(t, 1, 1, false, 77); let rig = self.rig.clone(); if let Some(m) = &mut self.game { m.t = 100.0; m.g.stage_moss(&rig); } }
+            "steal" => { let (a, b) = v.split_once(',').unwrap_or(("LA", "BUF")); let t = [by(a), by(b)]; self.start_game(t, 1, 21, false, 77); let rig = self.rig.clone(); if let Some(m) = &mut self.game { m.t = 100.0; m.g.stage_steal(&rig); } }
             "hit" => { let (a, b) = (by("DET"), by("GB")); let (n, pl) = v.split_once(',').unwrap_or((v, "8")); self.start_game([a, b], 1, 1, false, n.parse().unwrap()); let rig = self.rig.clone(); if let Some(m) = &mut self.game { m.t = 100.0; m.close = true; m.g.at = 40.0; m.g.pick_plays(Some(pl.parse().unwrap())); m.g.auto = true; m.g.line_up(&rig); } }
             "drill" => { let (a, b) = (by("DET"), by("GB")); let k: usize = v.parse().unwrap(); self.start_game([a, b], 1, 1, false, 31 + k as u64); let rig = self.rig.clone(); if let Some(m) = &mut self.game { m.t = 100.0; m.close = true; m.g.stage_drill(&rig, [crate::body::Tackle::Wrap, crate::body::Tackle::HipDrop, crate::body::Tackle::Drag, crate::body::Tackle::Ankle, crate::body::Tackle::Stick][k]); } }
             "rec" => {}
@@ -91,7 +100,7 @@ impl App {
             "away" => { for m in &mut self.models { m.home = false; } }
             "team" => { self.team = by(v); self.cast(); self.screen = Screen::Menu; }
             _ => { self.screen = Screen::Menu; self.cast(); } } }
-        if let Some(n) = what.strip_prefix("rec:") { let n: u32 = n.parse().unwrap(); if let Some(s) = &mut self.shot { s.need = 0; } if w % 2 == 0 { ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default())); } let _ = n; return; }
+        if let Some(n) = what.strip_prefix("rec:") { let from: u32 = n.split_once('@').map_or(0, |x| x.1.parse().unwrap()); if let Some(s) = &mut self.shot { s.need = from * 2; } if w <= from * 2 { if w % 2 == 0 { self.sound.take(1.0 / 30.0); } return; } if w % 2 == 0 { ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default())); } return; }
         let need = if what.starts_with("menu") || what.starts_with("team") { 100 } else { 30 }; if let Some(s) = &mut self.shot { s.need = need; } if w == need { ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default())); }
     }
     /// Out to the edges of the glass, behind the notch.
@@ -124,7 +133,7 @@ impl App {
         let x = r.left() + (54.0 * u).max(r.width() * 0.045);
         if let Some(m) = &self.mark { let w = 226.0 * u; let s = m.size_vec2(); let k = 1.0 - (1.0 - (into * 2.0).min(1.0)).powi(3); p.image(m.id(), Rect::from_min_size(pos2(x - 8.0 * u, r.top() + 22.0 * u - (1.0 - k) * 40.0 * u), vec2(w, w * s.y / s.x)), full, fade(Color32::WHITE, k)); }
         let lit = self.hot; let mut y = r.top() + 232.0 * u;
-        for (i, (n, d)) in [("PLAY NOW", "Pick two teams and kick it off"), ("CAREER", "Get drafted. Win a ring."), ("MY PLAYER", "Body, hair, drip, name and number"), ("TEAMS", "All 32 teams and their real rosters"), ("SETTINGS", "Sound, controls, graphics")].into_iter().enumerate() {
+        for (i, (n, d)) in [("PLAY NOW", "You at your position. Real snaps only."), ("CAREER", "Get drafted. Win a ring."), ("MY PLAYER", "Body, hair, drip, name and number"), ("TEAMS", "All 32 teams and their real rosters"), ("SETTINGS", "Sound, controls, graphics")].into_iter().enumerate() {
             let k = ((into - 0.12) * 2.6 - i as f32 * 0.22).clamp(0.0, 1.0); let k = 1.0 - (1.0 - k).powi(3);
             let g = ui.ctx().animate_bool_with_time(egui::Id::new(("lit", i)), lit == i, 0.14); let h = (54.0 + 34.0 * g) * u;
             let row = Rect::from_min_size(pos2(x - (1.0 - k) * 160.0 * u, y), vec2(400.0 * u, h)); let (hot, hit) = press(ui, row, ("menu", i)); if hot > 0.4 && self.shot.is_none() { self.hot = i; }
@@ -137,7 +146,7 @@ impl App {
         let l = self.me.clone(); let lg = self.logo(ui.ctx(), self.team); let c = Rect::from_min_size(pos2(r.right() - (54.0 * u).max(r.width() * 0.045) - 430.0 * u, r.bottom() - 116.0 * u), vec2(430.0, 84.0) * u);
         slab(&p, c, fade(Color32::from_rgb(4, 12, 38), 0.88)); let nb = Rect::from_min_size(c.min, vec2(104.0 * u, c.height())); slab(&p, nb, main); text(&p, nb.center() + vec2(8.0 * u, 0.0), Align2::CENTER_CENTER, l.num, black(66.0 * u), on(main));
         text(&p, pos2(nb.right() + 26.0 * u, c.top() + 32.0 * u), Align2::LEFT_CENTER, format!("{} {}", l.first, l.last).to_uppercase(), black(40.0 * u), Color32::WHITE);
-        text(&p, pos2(nb.right() + 22.0 * u, c.top() + 62.0 * u), Align2::LEFT_CENTER, format!("WR   {}'{}\"   {} LB   {}", l.height / 12, l.height % 12, l.weight, BODIES[l.body].0.to_uppercase()), semi(18.0 * u), Color32::from_rgb(190, 200, 220));
+        text(&p, pos2(nb.right() + 22.0 * u, c.top() + 62.0 * u), Align2::LEFT_CENTER, format!("{}   {}'{}\"   {} LB   {}", crate::career::POS[self.save.post.unwrap_or(2).min(7)].0, l.height / 12, l.height % 12, l.weight, BODIES[l.body].0.to_uppercase()), semi(18.0 * u), Color32::from_rgb(190, 200, 220));
         if let Some(g) = lg { p.image(g.id(), Rect::from_center_size(pos2(c.right() - 46.0 * u, c.center().y), vec2(70.0, 70.0) * u), full, Color32::WHITE); }
         text(&p, pos2(x, r.bottom() - 34.0 * u), Align2::LEFT_CENTER, format!("{}  |  {}", team.full(), team.place), semi(17.0 * u), GREY);
     }

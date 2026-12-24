@@ -39,7 +39,7 @@ enum Foot { Air, Down(Vec3), Step { from: Vec3, to: Vec3, at: f32 } }
 #[derive(Clone)]
 pub struct Body { l: [Solid; N], j: [Hinge; 15], first: [Quat; NB], tall: f32,
     feet: [Foot; 2], last: usize, /** How well it can still stand, 0 to 1. */ able: f32, down: f32, v: Vec3, way: Vec3, /** Where each hand has a hold: a part of the other one, and a spot on it. */ grab: [Option<(usize, Vec3)>; 2], land: bool, /** When it was hit. */ hit: Option<f32>, t: f32,
-    pub tuck: bool, pub fight: f32, pub dived: bool, /** How hard it was knocked by others this time round, and which way. */ pub felt: Vec3, pub hard: f32 }
+    pub tuck: bool, pub fight: f32, pub dived: bool, /** Laid out on purpose: he doesn't try to land on his feet. */ pub laid: bool, /** How hard it was knocked by others this time round, and which way. */ pub felt: Vec3, pub hard: f32 }
 fn short(q: Quat) -> Vec3 { let q = q.normalize(); (if q.w < 0.0 { -q } else { q }).to_scaled_axis() }
 fn twist(q: Quat, n: Vec3) -> f32 { let a = 2.0 * vec3(q.x, q.y, q.z).dot(n).atan2(q.w); if a > PI { a - 2.0 * PI } else if a < -PI { a + 2.0 * PI } else { a } }
 fn flat(v: Vec3) -> Vec3 { vec3(v.x, v.y, 0.0) }
@@ -83,7 +83,7 @@ impl Body {
             [tie(PELVIS, THIGH + q, id.thigh[q], u, Limit::Cone(vec3(0.28 * s, -0.78, -0.62).normalize(), deg(72.0)), 35.0, 170.0), tie(THIGH + q, SHIN + q, id.calf[q], v, Limit::Fold(u.cross(Vec3::Y).normalize_or(x), deg(140.0)), 12.0, 110.0), tie(SHIN + q, FOOT + q, id.foot[q], -Vec3::Y, Limit::Cone(vec3(0.0, -1.0, -0.25).normalize(), deg(38.0)), 20.0, 25.0)] };
         let back = Limit::Cone(vec3(0.0, -0.17, 1.0).normalize(), deg(26.0)); let (a0, a1, l0, l1) = (arm(0), arm(1), leg(0), leg(1));
         let j = [tie(PELVIS, BELLY, id.spine[0], z, back, 18.0, 260.0), tie(BELLY, CHEST, id.spine[2], z, back, 18.0, 260.0), tie(CHEST, HEAD, id.neck, z, Limit::Cone(vec3(0.0, -0.1, 1.0).normalize(), deg(42.0)), 60.0, 45.0), a0[0], a0[1], a0[2], a1[0], a1[1], a1[2], l0[0], l0[1], l0[2], l1[0], l1[1], l1[2]];
-        Body { l, j, first: pose.rot, tall, feet: [Foot::Air; 2], last: 1, able: 1.0, down: 0.0, v: vel, way: flat(vel).normalize_or(-Vec3::Y), grab: [None; 2], land: false, hit: None, t: 0.0, tuck: false, fight: 0.0, dived: false, felt: Vec3::ZERO, hard: 0.0 }
+        Body { l, j, first: pose.rot, tall, feet: [Foot::Air; 2], last: 1, able: 1.0, down: 0.0, v: vel, way: flat(vel).normalize_or(-Vec3::Y), grab: [None; 2], land: false, hit: None, t: 0.0, tuck: false, fight: 0.0, dived: false, laid: false, felt: Vec3::ZERO, hard: 0.0 }
     }
     /// Brings its speed toward this.
     pub fn nudge(&mut self, v: Vec3, k: f32) { for o in &mut self.l { o.v = o.v.lerp(v, k); } }
@@ -172,7 +172,7 @@ impl Body {
         // The will to stay up goes once someone hangs on for long enough.
         let begun = self.hit.unwrap_or(0.0); let will = if self.fight < 0.02 { 0.0 } else { 1.0 - ramp(t - begun, 0.25 + 0.35 * self.fight, 0.75 + 0.60 * self.fight) };
         let will = if matches!(hunts, Some((_, Tackle::HipDrop))) { will * (1.0 - ramp(t, 0.10, 0.35)) } else { will }; let low = if hunts.is_some() { (-0.25, 0.25) } else { (0.35, 0.75) };
-        self.able = ramp(up, low.0, low.1) * ramp(tall, 0.42, 0.68) * will; if self.able < 0.1 { self.down += dt; }
+        self.able = ramp(up, low.0, low.1) * ramp(tall, 0.42, 0.68) * if self.laid { 0.0 } else { will }; if self.able < 0.1 { self.down += dt; }
         let left = flat(l[PELVIS].q * Vec3::X).normalize_or(Vec3::X); let mut goal = flat(com + v * (tall.max(0.3) / 9.81).sqrt() * 0.95);
         if let (Some(_), Some(d)) = (hunts, to) { self.way = d.normalize_or(self.way); goal += self.way * 0.12; } else { self.way = flat(v).normalize_or(self.way); }
         for q in 0..2 { let o = &l[FOOT + q]; let sole = o.low(); self.feet[q] = match self.feet[q] {

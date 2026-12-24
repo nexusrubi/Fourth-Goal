@@ -2,24 +2,29 @@
 use crate::{body::*, book::*, look::*, roster::{self, Player}, stadium::{HW, YD}};
 use glam::{vec2, vec3, Quat, Vec2, Vec3};
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Act { Snap, Throw(usize, bool), Away, Juke(f32), Spin, Stiff, Truck, Dive, Hit, Tackle, Switch, Catch, Kick }
+pub enum Act { Snap, Throw(usize, bool), Away, Juke(f32), Spin, Stiff, Truck, Dive, Hit, Tackle, Switch, /** Going for a ball in the air. */ Catch(Grab), /** Hand up: throw it here. */ Call, Kick }
+/// Ways to catch: up over everyone, both feet in and safe, or without breaking stride.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Grab { High, Safe, Run }
+/// Nothing but passes, for checking.
+pub static PASS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Job { Line, Route, Lead, Quarter, Back, Rush, Man(usize), Zone(Vec2), Kicker }
 #[derive(Clone, PartialEq, Debug)]
-pub enum Ev { Snap, Drop, Hand(usize), Throw(bool), Catch(usize, bool), Miss, Drops, Broken(usize), Juke, Spin, Stiff, Truck, Hit(usize), Tackle(usize), Sack(usize), Fumble, Got(bool), Pick(usize), Step(f32), Open, Gone, Touchdown, Gain(i32, bool), Out, Over, Punt, Kick, Good(bool), Safety, Quarter(u32), Final, Whistle }
+pub enum Ev { Snap, Drop, Hand(usize), Throw(bool), Catch(usize, bool), Miss, Drops, Broken(usize), Juke, Spin, Stiff, Truck, Hit(usize), Tackle(usize), Sack(usize), Fumble, Got(bool), Pick(usize), Step(f32), Open, Gone, Touchdown, Gain(i32, bool), Out, Over, Punt, Kick, Good(bool), Safety, Quarter(u32), Final, Whistle, Call }
 #[derive(Clone, Copy, Debug)]
 pub enum Ball { Held(usize), Air { p: Vec3, v: Vec3, to: Option<usize>, by: usize, t: f32, tip: bool, deep: bool }, Loose { p: Vec3, v: Vec3, t: f32 }, Kicked { p: Vec3, v: Vec3 }, Dead(Vec3) }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Phase { /** Lined up. */ Set, Live, /** Whistle blown, seconds ago. */ Dead(f32), Over }
-pub struct Guy { pub who: Player, pub look: Look, pub dress: Dress, pub off: bool, pub job: Job, pub skill: Skill, pub p: Vec2, pub v: Vec2, pub yaw: f32, pub anim: Anim, pub hands: Hands, pub crouch: f32, pub bend: f32, pub route: Vec<Vec2>, pub leg: usize, pub foe: Option<usize>, pub lock: f32, pub beat: f32, pub trick: Option<(Act, f32)>, pub dive: Option<f32>, pub wait: f32, pub tried: bool, pub throw: Option<f32>, pub me: bool, pub tired: f32, /** Seconds into a jump. */ pub jump: Option<f32>, /** Has the ball under his arm. */ pub loaded: bool }
-pub struct Game { pub teams: [usize; 2], pub pts: [u32; 2], pub outs: [u32; 2], pub quarter: u32, pub clock: f32, pub length: f32, pub play_clock: f32, pub down: u32, /** Yards from the offense's own goal line, 0 to 100. */ pub at: f32, pub gain: f32, pub has: usize, pub guys: Vec<Guy>, pub ball: Ball, pub phase: Phase, /** The user's side: 0 away, 1 home. */ pub mine: usize, /** Playing as one man for the whole game. */ pub solo: Option<Player>, pub solo_look: Look, pub ctl: usize, pub play: &'static Play, pub cover: Cover, pub t: f32, pub ev: Vec<Ev>, pub say: String, pub stat: [u32; 5], /** Longest play, and points toward a grade. */ pub worth: f32, pub stop: bool, pub spin: f32, pub aim: f32, pub rng: u64, pub plan: Option<(usize, f32, Vec2, f32)>, pub stopped: bool, pub down_by: Option<usize>, pub start: f32, pub ran: bool, pub gone: bool, pub handed: bool, pub hurry: f32, pub caught: bool, pub thrown: bool, pub next: Option<(usize, f32, bool)>, pub stick: Vec2, pub auto: bool, pub opened: usize, /** Who has hold of whom, and how. */ pub grab: Vec<(usize, usize, Tackle)>, /** How high the ball comes down to be caught. */ pub high: f32, /** A set piece: he goes up between two men and comes down with it. */ pub moss: bool, /** One on one, for a look at one kind of tackle, and seconds into it. */ /** A ball just caught: by whom, how long ago, and where it was against his chest. */ pub got: Option<(usize, f32, Vec3, Quat)>, /** Seconds since the last man stopped moving after a play. */ pub calm: f32, pub drill: Option<(Tackle, f32)> }
+pub struct Guy { pub who: Player, pub look: Look, pub dress: Dress, pub off: bool, pub job: Job, pub skill: Skill, pub p: Vec2, pub v: Vec2, pub yaw: f32, /** Running one way and facing the other, back to the ball. */ pub back: bool, pub anim: Anim, pub hands: Hands, pub crouch: f32, pub bend: f32, pub route: Vec<Vec2>, pub leg: usize, pub foe: Option<usize>, pub lock: f32, pub beat: f32, pub trick: Option<(Act, f32)>, pub dive: Option<f32>, pub wait: f32, pub tried: bool, pub throw: Option<f32>, pub me: bool, pub tired: f32, /** Seconds into a jump. */ pub jump: Option<f32>, /** Has the ball under his arm. */ pub loaded: bool }
+pub struct Game { /** The set piece where this defender takes it away. */ pub steal: Option<usize>, /** When the pass goes up in it. */ pub cue: f32, /** Whose ball it was when this play began. */ pub had: usize, /** How the man being played means to catch the ball in the air. */ pub grab_as: Option<Grab>, /** Seconds since he called for the ball. */ pub asked: Option<f32>, pub teams: [usize; 2], pub pts: [u32; 2], pub outs: [u32; 2], pub quarter: u32, pub clock: f32, pub length: f32, pub play_clock: f32, pub down: u32, /** Yards from the offense's own goal line, 0 to 100. */ pub at: f32, pub gain: f32, pub has: usize, pub guys: Vec<Guy>, pub ball: Ball, pub phase: Phase, /** The user's side: 0 away, 1 home. */ pub mine: usize, /** Playing as one man for the whole game. */ pub solo: Option<Player>, pub solo_look: Look, pub ctl: usize, pub play: &'static Play, pub cover: Cover, pub t: f32, pub ev: Vec<Ev>, pub say: String, pub stat: [u32; 5], /** Longest play, and points toward a grade. */ pub worth: f32, pub stop: bool, pub spin: f32, pub aim: f32, pub rng: u64, pub plan: Option<(usize, f32, Vec2, f32)>, pub stopped: bool, pub down_by: Option<usize>, pub start: f32, pub ran: bool, pub gone: bool, pub handed: bool, pub hurry: f32, pub caught: bool, pub thrown: bool, pub next: Option<(usize, f32, bool)>, pub stick: Vec2, pub auto: bool, pub opened: usize, /** Who has hold of whom, and how. */ pub grab: Vec<(usize, usize, Tackle)>, /** How high the ball comes down to be caught. */ pub high: f32, /** A set piece: he goes up between two men and comes down with it. */ pub moss: bool, /** One on one, for a look at one kind of tackle, and seconds into it. */ /** A ball just caught: by whom, how long ago, and where it was against his chest. */ pub got: Option<(usize, f32, Vec3, Quat)>, /** Seconds since the last man stopped moving after a play. */ pub calm: f32, pub drill: Option<(Tackle, f32)> }
 impl Guy {
     pub fn up(&self) -> bool { !self.anim.loose() && self.anim.rise.is_none() }
     pub fn top(&self) -> f32 { self.skill.top * if self.loaded { 0.93 } else { 1.0 } * if self.beat > 0.0 { 0.55 } else { 1.0 } * (1.0 - 0.10 * self.tired) }
 }
 impl Game {
     pub fn new(teams: [usize; 2], mine: usize, length: f32, seed: u64, rig: &Rig) -> Game {
-        let mut g = Game { teams, pts: [0; 2], outs: [3; 2], quarter: 1, clock: length, length, play_clock: 25.0, down: 1, at: 35.0, gain: 10.0, has: 0, guys: vec![], ball: Ball::Dead(Vec3::ZERO), phase: Phase::Set, mine, solo: None, solo_look: Look::default(), ctl: 0, play: &PLAYS[0], cover: Cover::Three, t: 0.0, ev: vec![], say: String::new(), stat: [0; 5], worth: 0.0, stop: true, spin: 0.0, aim: 0.0, rng: seed | 1, plan: None, stopped: false, down_by: None, start: 0.0, ran: false, gone: false, handed: false, hurry: 0.0, caught: false, thrown: false, next: None, stick: Vec2::ZERO, auto: false, opened: 0, grab: vec![], high: 1.45, moss: false, got: None, calm: 0.0, drill: None };
+        let mut g = Game { steal: None, cue: 0.7, had: 0, grab_as: None, asked: None, teams, pts: [0; 2], outs: [3; 2], quarter: 1, clock: length, length, play_clock: 25.0, down: 1, at: 35.0, gain: 10.0, has: 0, guys: vec![], ball: Ball::Dead(Vec3::ZERO), phase: Phase::Set, mine, solo: None, solo_look: Look::default(), ctl: 0, play: &PLAYS[0], cover: Cover::Three, t: 0.0, ev: vec![], say: String::new(), stat: [0; 5], worth: 0.0, stop: true, spin: 0.0, aim: 0.0, rng: seed | 1, plan: None, stopped: false, down_by: None, start: 0.0, ran: false, gone: false, handed: false, hurry: 0.0, caught: false, thrown: false, next: None, stick: Vec2::ZERO, auto: false, opened: 0, grab: vec![], high: 1.45, moss: false, got: None, calm: 0.0, drill: None };
         g.has = (g.dice() < 0.5) as usize; g.opened = g.has; g.pick_plays(None); g.line_up(rig); g
     }
     pub fn dice(&mut self) -> f32 { self.rng ^= self.rng << 13; self.rng ^= self.rng >> 7; self.rng ^= self.rng << 17; (self.rng >> 40) as f32 / 16777216.0 }
@@ -33,6 +38,7 @@ impl Game {
     pub fn pick_plays(&mut self, mine: Option<usize>) {
         let r = self.dice(); let q = self.dice(); let late = self.quarter >= 4 && self.clock < 60.0; let behind = self.pts[1 - self.has] as i32 - self.pts[self.has] as i32;
         self.play = if self.down == 4 && !(late && behind > 0) && self.gain > if self.at > 55.0 { 1.0 } else { 0.0 } { if self.at >= 63.0 { &KICK } else { &PUNT } } else if late && (1..=3).contains(&behind) && self.at > 65.0 && self.clock < 8.0 { &KICK } else { let run = if self.gain <= 2.5 { 0.62 } else if self.gain > 8.0 && self.down >= 3 { 0.12 } else { 0.42 }; let run = if late && behind > 0 { 0.0 } else if late { 0.9 } else { run }; if r < run { &PLAYS[8 + (q * 3.99) as usize] } else { &PLAYS[(q * 7.99) as usize] } };
+        if PASS.load(std::sync::atomic::Ordering::Relaxed) { self.play = &PLAYS[1]; }
         let r = self.dice(); self.cover = if self.at > 94.0 || self.gain < 1.5 { Cover::Goal } else if r < 0.27 { Cover::Two } else if r < 0.58 { Cover::Three } else if r < 0.84 { Cover::Man } else { Cover::Blitz };
         if let Some(k) = mine { if self.on_offense() { self.play = match k { 100 => &PUNT, 101 => &KICK, k => &PLAYS[k.min(11)] }; } else { self.cover = COVERS[k.min(4)].2; } }
     }
@@ -59,10 +65,14 @@ impl Game {
         for (i, (pos, s, j)) in spots.into_iter().enumerate() { let p = self.man(d, pos, 0, &used[1]); used[1].push((p.last.clone(), p.num)); let _ = i; let j = if kicking { Job::Rush } else { j }; list.push((p, false, j, s, vec![])); }
         self.guys = list.into_iter().map(|(who, off, job, s, route)| { let side = if off { o } else { d }; let me = side == self.mine && self.solo.as_ref().is_some_and(|m| m.last == who.last && m.num == who.num && m.pos == who.pos); let look = if me { self.solo_look.clone() } else { who.look() }; let at = |s: Vec2| vec2((s.x * YD).clamp(-HW + 0.8, HW - 0.8), y0 + s.y * YD); let p = at(s);
             let mut skill = Skill::of(&who); if me { if let Some(m) = &self.solo { skill = Skill::of(m); } }
-            Guy { dress: dress(self.teams[side], side == 1, &look), look, off, job, skill, p, v: Vec2::ZERO, yaw: if off { std::f32::consts::PI } else { 0.0 }, anim: Anim::new(rig), hands: Hands::Ready, crouch: 0.0, bend: 0.0, route: route.into_iter().map(at).collect(), leg: 0, foe: None, lock: 0.0, beat: 0.0, trick: None, dive: None, wait: 0.0, tried: false, throw: None, me, tired: 0.0, jump: None, loaded: false, who } }).collect();
-        self.ball = Ball::Dead(vec3(0.0, y0, 0.15)); self.phase = Phase::Set; self.t = 0.0; self.plan = None; self.stopped = false; self.down_by = None; self.grab.clear(); self.got = None; self.calm = 0.0; self.start = y0; self.ran = false; self.gone = false; self.handed = false; self.caught = false; self.thrown = false; self.next = None; self.aim = 0.0; self.hurry = 1.5 + self.dice() * 1.4; self.say.clear();
+            Guy { dress: dress(self.teams[side], side == 1, &look), look, off, job, skill, p, v: Vec2::ZERO, yaw: if off { std::f32::consts::PI } else { 0.0 }, back: false, anim: Anim::new(rig), hands: Hands::Ready, crouch: 0.0, bend: 0.0, route: route.into_iter().map(at).collect(), leg: 0, foe: None, lock: 0.0, beat: 0.0, trick: None, dive: None, wait: 0.0, tried: false, throw: None, me, tired: 0.0, jump: None, loaded: false, who } }).collect();
+        self.ball = Ball::Dead(vec3(0.0, y0, 0.15)); self.phase = Phase::Set; self.t = 0.0; self.plan = None; self.stopped = false; self.down_by = None; self.grab.clear(); self.had = self.has; self.got = None; self.grab_as = None; self.asked = None; self.calm = 0.0; self.start = y0; self.ran = false; self.gone = false; self.handed = false; self.caught = false; self.thrown = false; self.next = None; self.aim = 0.0; self.hurry = 1.5 + self.dice() * 1.4; self.say.clear();
         self.ctl = self.guys.iter().position(|g| g.me).unwrap_or(if self.on_offense() { 5 } else { 15 });
         for _ in 0..40 { self.bodies(rig, 1.0 / 60.0); }
+    }
+    /// The big game, four points down, nine seconds left, eleven yards to go: he goes up for it in the end zone, and so does the man covering him.
+    pub fn stage_steal(&mut self, rig: &Rig) {
+        self.has = 0; self.opened = 1; self.quarter = 4; self.pts = [23, 27]; self.down = 3; self.stage_moss(rig); self.at = 83.0; self.gain = 8.0; self.clock = 2.35; self.outs = [0, 1]; self.steal = Some(17); self.line_up(rig); self.auto = true; self.hurry = 99.0; self.guys[17].p.y = self.guys[6].p.y + 3.2; self.guys[17].p.x = self.guys[6].p.x + 1.0;
     }
     /// First and ten at the 28: the left receiver goes deep with two men on him, and the ball goes up.
     pub fn stage_moss(&mut self, rig: &Rig) {
@@ -94,19 +104,34 @@ impl Game {
             Act::Away => if !self.thrown && self.holder() == Some(5) && self.guys[5].p.x.abs() > 1.0 { let x = self.guys[5].p.x.signum() * (HW + 4.0); self.plan = Some((99, 20.0, vec2(x, self.guys[5].p.y + 16.0), 0.0)); self.guys[5].throw = Some(-0.30); self.thrown = true; }
             Act::Switch => { if self.solo.is_none() && !self.on_offense() { let b = self.carry_at(); let old = self.ctl; if let Some(i) = self.guys.iter().enumerate().filter(|(i, g)| !g.off && g.up() && *i != old).min_by(|a, b2| a.1.p.distance(b).total_cmp(&b2.1.p.distance(b))).map(|x| x.0) { self.ctl = i; } } }
             Act::Kick => {}
+            Act::Call => if self.can_call() { self.asked = Some(0.0); self.ev.push(Ev::Call); }
+            Act::Catch(k) => if self.grab_as.is_none() && self.can_catch() { self.grab_as = Some(k); if k == Grab::High { self.high_point(c); } }
             a => { let has = self.holder() == Some(c); let g = &mut self.guys[c]; if !g.up() || g.trick.is_some() { return; } if g.foe.is_some() { if matches!(a, Act::Juke(_) | Act::Spin | Act::Hit | Act::Tackle) { g.lock -= 0.75; g.trick = Some((a, 0.0)); } return; } if matches!(a, Act::Juke(_) | Act::Spin | Act::Stiff | Act::Truck) && !has { return; } self.trick(c, a); }
         }
     }
+    /// He is out on a route and the passer still has it.
+    pub fn can_call(&self) -> bool { let c = self.ctl; self.phase == Phase::Live && self.play.kind == Kind::Pass && !self.thrown && !self.ran && self.holder() == Some(5) && (6..11).contains(&c) && self.guys[c].up() && self.asked.is_none_or(|t| t > 1.5) }
+    /// The ball is in the air and close enough, in time and distance, to go and get.
+    pub fn can_catch(&self) -> bool {
+        let (Ball::Air { t, to, .. }, Some(q)) = (self.ball, self.plan) else { return false }; let c = self.ctl; let Some(g) = self.guys.get(c) else { return false }; let left = q.3 - t;
+        self.phase == Phase::Live && g.up() && c != 5 && (!g.off || to == Some(c)) && left < 1.15 && left > 0.0 && g.p.distance(q.2) < g.top() * left + 2.6
+    }
+    /// Goes up to meet it on its way down, before anyone waiting underneath can.
+    fn high_point(&mut self, i: usize) {
+        let (Ball::Air { p, v, t, .. }, Some(q)) = (self.ball, self.plan) else { return }; let want = 2.55; if p.z < want && v.z <= 0.0 || self.high > want { return; }
+        let s = (v.z + (v.z * v.z + 2.0 * 9.81 * (p.z - want)).max(0.0).sqrt()) / 9.81; let at = p.truncate() + v.truncate() * s; let g = &self.guys[i];
+        if s > 0.36 && at.distance(g.p) < g.top() * s + 0.5 { self.plan = Some((q.0, q.1, at, t + s)); self.high = if self.steal.is_some() { 1.55 } else { want }; }
+    }
     fn trick(&mut self, i: usize, a: Act) {
         let g = &mut self.guys[i]; let f = g.v.normalize_or(way_of(g.yaw)); g.trick = Some((a, 0.0));
-        match a { Act::Juke(s) => { let r = vec2(f.y, -f.x) * s.signum(); g.v = g.v * 0.72 + r * 4.6; g.anim.shove(r * 2.4); self.ev.push(Ev::Juke); } Act::Spin => self.ev.push(Ev::Spin), Act::Stiff => self.ev.push(Ev::Stiff), Act::Truck => {} Act::Dive | Act::Catch => { g.dive = Some(0.0); g.v = f * g.v.length().max(4.5) * 1.05; } Act::Hit => { g.v = f * (g.v.length() + 3.2).min(11.5); } Act::Tackle => { g.v += f * 1.2; } _ => {} }
+        match a { Act::Juke(s) => { let r = vec2(f.y, -f.x) * s.signum(); g.v = g.v * 0.72 + r * 4.6; g.anim.shove(r * 2.4); self.ev.push(Ev::Juke); } Act::Spin => self.ev.push(Ev::Spin), Act::Stiff => self.ev.push(Ev::Stiff), Act::Truck => {} Act::Dive => { g.dive = Some(0.0); g.v = f * g.v.length().max(4.5) * 1.05; } Act::Hit => { g.v = f * (g.v.length() + 3.2).min(11.5); } Act::Tackle => { g.v += f * 1.2; } _ => {} }
     }
     pub fn carry_at(&self) -> Vec2 { match self.ball { Ball::Held(i) => self.guys[i].p, Ball::Air { p, .. } | Ball::Loose { p, .. } | Ball::Kicked { p, .. } => p.truncate(), Ball::Dead(p) => p.truncate() } }
     pub fn snap(&mut self) { self.phase = Phase::Live; self.t = 0.0; self.ball = Ball::Held(5); self.ev.push(Ev::Snap); for i in 0..self.guys.len() { let r = self.dice(); self.guys[i].wait = if self.guys[i].off { 0.0 } else { 0.10 + r * 0.16 }; } if self.play.kind == Kind::Pass { self.ev.push(Ev::Drop); } }
     fn wind(&mut self, i: usize, hard: bool) {
-        let from = self.guys[5].p; let lead = 0.30; let mut t = 0.8; let mut to = self.guys[i].p; let mut d = 0.0; for _ in 0..6 { to = self.ahead(i, t + lead); d = from.distance(to); let s = if hard { 25.0 } else if d > 32.0 { 21.0 } else { 19.0 }; t = (d / s).max(0.28); }
+        let from = self.guys[5].p; let lead = 0.30; let mut t = 0.8; let mut to = self.guys[i].p; let mut d = 0.0; for _ in 0..6 { to = self.ahead(i, t + lead); if !self.moss { to = vec2(to.x.clamp(0.7 - HW, HW - 0.7), to.y.min(59.0 * YD)); } d = from.distance(to); let s = if hard { 25.0 } else if d > 32.0 { 21.0 } else { 19.0 }; t = (d / s).max(0.28); }
         // Up high where only one man can get it, if he is covered deep.
-        let tight = !hard && d > 20.0 && self.near(self.guys[i].p, false).1 < 2.6; self.high = if tight { 2.75 } else { 1.45 }; if tight { t = t.max(d / 17.5); to = self.ahead(i, t + lead); if self.moss { to.y = to.y.min(57.0 * YD); } }
+        let tight = !hard && d > 20.0 && self.near(self.guys[i].p, false).1 < 2.6; self.high = if tight { 2.75 } else { 1.45 }; if tight { t = t.max(d / 17.5); to = self.ahead(i, t + lead); if self.moss { to.y = to.y.min(57.0 * YD); } } if self.steal.is_some() { self.high = 1.55; to.y = to.y.min(55.8 * YD); }
         // Off target by how far, how rushed, and how good he is.
         let q = &self.guys[5]; let rush = self.near(q.p, false).1; let off = (1.02 - q.skill.arm) * (0.25 + d * 0.045) * if rush < 2.0 { 1.9 } else { 1.0 } * (1.0 + q.v.length() * 0.05); let (a, b) = (self.dice() * 6.283, self.dice().sqrt()); if !self.moss { to += Vec2::from_angle(a) * off * b * 1.5; }
         self.plan = Some((i, d / t, to, t)); self.guys[5].throw = Some(-lead); self.thrown = true;

@@ -5,7 +5,7 @@ use egui::*;
 use egui_glow::glow;
 use std::{cell::RefCell, ffi::c_void, sync::Arc, time::Instant};
 
-struct Host { ctx: Context, painter: egui_glow::Painter, app: App, events: Vec<Event>, finger: Option<u64>, t0: Instant, /** Seconds each frame counts for in a test, instead of the clock. */ step: f64, now: f64, size: [f32; 2], scale: f32, inset: [f32; 4] }
+struct Host { frames: u32, ctx: Context, painter: egui_glow::Painter, app: App, events: Vec<Event>, finger: Option<u64>, t0: Instant, /** Seconds each frame counts for in a test, instead of the clock. */ step: f64, now: f64, size: [f32; 2], scale: f32, inset: [f32; 4] }
 thread_local! { static HOST: RefCell<Option<Host>> = const { RefCell::new(None) }; }
 fn with<R: Default>(f: impl FnOnce(&mut Host) -> R) -> R { HOST.with(|h| h.borrow_mut().as_mut().map(f).unwrap_or_default()) }
 
@@ -14,13 +14,14 @@ pub fn start(load: impl FnMut(&str) -> *const c_void) {
     let gl = Arc::new(unsafe { glow::Context::from_loader_function(load) });
     // The library asks for low precision, which phone chips take at its word: letters then come out sliced.
     let painter = egui_glow::Painter::new(gl.clone(), "#define mediump highp\n", None, true).or_else(|_| egui_glow::Painter::new(gl.clone(), "", None, true));
+    tell(|| { use glow::HasContext; format!("graphics: {:?}, painter {}", gl.version(), painter.is_ok()) });
     let painter = match painter { Ok(p) => p, Err(e) => panic!("Graphics setup failed: {e}") };
     let ctx = Context::default();
     HOST.with(|h| {
         let mut h = h.borrow_mut(); let old = h.take();
         let (t0, size, scale, inset, step, now) = old.as_ref().map_or((Instant::now(), [1.0; 2], 1.0, [0.0; 4], 0.0, 0.0), |o| (o.t0, o.size, o.scale, o.inset, o.step, o.now));
         let app = match old { Some(mut o) => { o.app.rebind(&ctx); o.app } None => App::new(&ctx) };
-        *h = Some(Host { ctx, painter, app, events: vec![], finger: None, t0, step, now, size, scale, inset });
+        tell(|| "ready".into()); *h = Some(Host { frames: 0, ctx, painter, app, events: vec![], finger: None, t0, step, now, size, scale, inset });
     });
 }
 /// Pixels, pixels per point, and the edges covered by bars, notches and the keyboard: left, top, right, bottom.
@@ -59,15 +60,18 @@ pub fn key(k: i32) -> bool {
 }
 pub fn step(s: f64) { with(|a| a.step = s) }
 pub fn pause() { with(|a| a.app.away()) }
+/// For the build test: FG_TELL=1 says how each step went.
+fn tell(s: impl FnOnce() -> String) { static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new(); if *ON.get_or_init(|| std::env::var("FG_TELL").is_ok()) { eprintln!("{}", s()); } }
 /// Draws a frame. True while a text field wants the keyboard.
 pub fn frame() -> bool {
     with(|a| {
-        a.now = if a.step > 0.0 { a.now + a.step } else { a.t0.elapsed().as_secs_f64() }; let s = a.scale; a.app.safe = a.inset.map(|x| x / s);
+        let began = Instant::now(); a.now = if a.step > 0.0 { a.now + a.step } else { a.t0.elapsed().as_secs_f64() }; let s = a.scale; a.app.safe = a.inset.map(|x| x / s);
         let mut raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(a.size[0], a.size[1]) / s)), time: Some(a.now), max_texture_side: Some(a.painter.max_texture_side().min(4096)), focused: true, events: std::mem::take(&mut a.events), ..Default::default() };
         let v = raw.viewports.entry(ViewportId::ROOT).or_default(); v.native_pixels_per_point = Some(s); v.focused = Some(true);
         let app = &mut a.app; let out = a.ctx.run(raw, |ctx| app.frame(ctx));
         let px = [a.size[0] as u32, a.size[1] as u32]; let shapes = a.ctx.tessellate(out.shapes, out.pixels_per_point);
         a.painter.clear(px, [0.0, 0.0, 0.0, 1.0]); a.painter.paint_and_update_textures(px, out.pixels_per_point, &shapes, &out.textures_delta);
+        a.frames += 1; let n = a.frames; if n < 6 || n % 20 == 0 { let gl = a.painter.gl(); let e = unsafe { use glow::HasContext; gl.get_error() }; tell(|| format!("frame {n}: {:.2} s, {px:?}, gl error {e:#x}", began.elapsed().as_secs_f32())); }
         a.ctx.wants_keyboard_input()
     })
 }

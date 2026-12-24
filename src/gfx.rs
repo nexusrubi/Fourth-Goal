@@ -191,10 +191,11 @@ vec4 fans(vec2 u, float row, float dim){ float sw=.52; float id=floor(u.x/sw); v
  vec3 avg=uTeam[0]*.34+uTeam[3]*.12+uTeam[1]*.10+vec3(.17); vec3 shirt=wear(h3,h2); vec3 skin=mix(vec3(.74,.53,.40),vec3(.27,.16,.11),h2*h2); float gone=step(.955,h);
  vec3 grain=mix(mix(shirt,skin,.22)*(1.-gone*.7),avg*.62,.30+.45*smoothstep(.8,3.5,fw)); grain*=.55+.55*smoothstep(.15,1.,q.y); vec4 fa=vec4(grain,step(q.y,1.02+.12*h4+uCheer*.10*h2));
  if(farb>=1.) return vec4(fa.rgb*dim,fa.a); if(gone>.5) return vec4(fa.rgb*dim,fa.a*step(.5,farb));
- float stand=step(.72-uCheer*.7,h4)*.16; float up=uCheer*max(sin(uTime*(6.+4.*h2)+h*6.28),0.)*.13+.010*sin(uTime*(.8+h3)+h2*6.); q.y-=stand+up-.05*h2; q.x+=(h2-.5)*.09+.012*sin(uTime*(.5+h)+h3*9.);
+ float stand=step(.72-uCheer*.7,h4)*.16; float up=uCheer*max(sin(uTime*(6.+4.*h2)+h*6.28),0.)*.18+.010*sin(uTime*(.8+h3)+h2*6.); q.y-=stand+up-.05*h2; q.x+=(h2-.5)*.09+.012*sin(uTime*(.5+h)+h3*9.);
  vec3 c=vec3(0.); float a=0.; float sh=.205-.055*smoothstep(.62,.80,q.y)-.10*smoothstep(.76,.86,q.y); float bx=abs(q.x);
  if(q.y<.86&&bx<sh){ a=1.; c=shirt*(.62+.42*smoothstep(.1,.8,q.y))*(1.-.30*smoothstep(.10,.20,bx)); float arm=smoothstep(.006,.0,abs(bx-.135)-.004)*step(q.y,.70); c*=1.-.35*arm; if(bx>.135&&q.y<.52) c=skin*.8; if(h3<.56&&h4>.45&&bx<.055&&q.y>.42&&q.y<.66){ float d=abs(q.x*step(.5,h)+.0)-.018; c=mix(c,uTeam[2],step(abs(d),.012)*.85); } if(q.y<.20) c*=.5; }
- if(uCheer>.25&&h>.30){ float ax=abs(bx-.19-.05*(q.y-.7)); if(ax<.034&&q.y>.62&&q.y<1.20){ c=mix(shirt*.9,skin,step(.86,q.y)); a=1.; } }
+ if(h>.72-uCheer){ float sd=step(0.,q.x)*2.-1.; float w=sin(uTime*(5.+4.*h2)+h3*6.28+sd*1.2*step(.5,h4)); float ax=abs(bx-.17-(.06+.10*w*min(uCheer,1.))*(q.y-.7)*1.6); float top=1.10+.10*w; if(ax<.034&&q.y>.62&&q.y<top){ c=mix(shirt*.9,skin,step(.86,q.y)); a=1.; }
+  if(uCheer>.62&&h4>.62&&sd>0.){ vec2 t=vec2(q.x-.19-.06*w,q.y-1.13); if(abs(t.x)<.085&&abs(t.y-.03*sin(t.x*30.+uTime*16.))<.06){ c=mix(uTeam[0],h2>.5?uTeam[3]:vec3(.92),.8); a=1.; } } }
  if(bx<.045&&q.y>.80&&q.y<.92){ c=skin*.62; a=1.; }
  float hd=length((q-vec2(0.,.985))*vec2(1.30,1.)); if(hd<.128){ a=1.; c=skin*(.80+.30*smoothstep(.88,1.06,q.y)); bool cap=h>.55; if(cap?q.y>1.02:(q.y>1.045||h2>.62&&bx>.066)) c=cap?(h4<.6?uTeam[3]*.9:vec3(.12)):mix(vec3(.05,.035,.03),vec3(.36,.24,.13),h4*h4); if(cap&&q.y>1.012&&q.y<1.03) c*=.45; c*=1.-.35*smoothstep(.07,.10,bx); }
  vec4 nr=vec4(c,a); vec4 v=mix(nr,fa,farb); v.a=a>.5?1.:fa.a*step(.6,farb); return vec4(v.rgb*dim,v.a); }
@@ -209,7 +210,7 @@ const float ADN[5]=float[5](11.,12.,9.,13.,14.);
 vec2 word(vec2 q, int l[6], int n){ float x=q.x*float(n); vec2 k=vec2(x,q.y); return x<0.||x>=float(n)?vec2(0.):glyph(l[int(x)],vec2(fract(x),q.y),dFdx(k),dFdy(k)); }
 void main(){ int k=int(vK+.5); vec3 n=normalize(vN); vec3 V=normalize(uEye-vW); if(dot(n,V)<0.) n=-n; vec3 c=vC; float r=.85,m=0.,ao=1.,sh=1.; vec3 e=vec3(0.);
  if(k==1){ float pt; c=grass(vW,vC.y,pt); sh=shade(vW,n); r=.92; float occ=1.; for(int i=0;i<uFeetN;i++){ vec4 f=uFeet[i]; vec2 d=vW.xy-f.xy; float hh=1.+f.z*5.; occ*=1.-f.w/hh*exp(-dot(d,d)*(f.w<.5?7.:75.)/(hh*hh)); } ao=occ; sh*=mix(1.,occ,.5); }
- else if(k>=20){ vec4 f=fans(vU,vK,vC.x); if(f.a<.5) discard; c=f.rgb; n=normalize(mix(n,vec3(0.,0.,1.),.55)); r=.95; float bl=step(.99965,hash(vec2(floor(vU.x/.52)+floor(uTime*9.)*7.1,vK)))*step(.78,vU.y)*step(vU.y,.86); if(bl>.5&&uNight>.5){ o=vec4(1.); return; } }
+ else if(k>=20){ vec4 f=fans(vU,vK,vC.x); if(f.a<.5) discard; c=f.rgb; n=normalize(mix(n,vec3(0.,0.,1.),.55)); r=.95; float bl=step(.99965-.0016*smoothstep(.5,1.2,uCheer),hash(vec2(floor(vU.x/.52)+floor(uTime*9.)*7.1,vK)))*step(.78,vU.y)*step(vU.y,.86); if(bl>.5&&uNight>.5){ o=vec4(1.); return; } }
  else if(k==10){ r=.16; }
  else if(k==11){ vec2 q=vec2(abs(vU.x-.5)*4.4,vU.y*3.1); float door=step(q.x,1.35)*step(q.y,2.25); float in2=smoothstep(2.3,.2,q.y); c=mix(vC,vec3(.05),door); r=.9; if(q.y>2.45&&q.y<2.85&&q.x<1.3){ c=mix(uTeam[3],vec3(.95),step(abs(fract(vU.x*9.)-.5),.2)*step(abs(q.y-2.65),.10)); } if(door>.5){ o=vec4(sqrt(aces(vec3(.30,.26,.20)*(.10+.5*smoothstep(1.3,2.2,q.y))*mix(.5,1.,uNight))),1.); return; } }
  else if(k==6){ float aisle=step(abs(fract(floor(vU.x/.52)/22.)-.5)*22.,.8); vec3 w; float fx=abs(fract(vU.x/.52)-.5); if(abs(vN.z)<.5){ float seat=smoothstep(.46,.42,fx)*smoothstep(.02,.10,vU.y); w=aisle>.5?vec3(.50):mix(vec3(.20),vC*(.55+.45*vU.y),seat); r=aisle>.5?.9:.45; } else { w=aisle>.5?vec3(.56):vC*.62; if(aisle>.5&&vU.y<.12) w=vec3(.85,.68,.10); w*=.90+.18*noise(vW.xy*1.7); } c=w; ao=.75; }
@@ -306,7 +307,8 @@ impl Gfx {
     /// Paints into the part of the screen given in pixels: left, bottom, width, height.
     pub fn paint(&mut self, gl: &glow::Context, s: &Shot, at: [i32; 4], fbo: Option<glow::Framebuffer>) { if let Err(e) = unsafe { self.draw(gl, s, at, fbo) } { eprintln!("Drawing failed: {e}"); } }
     unsafe fn draw(&mut self, gl: &glow::Context, s: &Shot, at: [i32; 4], fbo: Option<glow::Framebuffer>) -> Result<(), String> {
-        let (w, h) = (((at[2] as f32 * s.scale) as i32).max(16), ((at[3] as f32 * s.scale) as i32).max(16));
+        static SMALL: std::sync::OnceLock<f32> = std::sync::OnceLock::new(); let k = s.scale * *SMALL.get_or_init(|| std::env::var("FG_SMALL").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0));
+        let (w, h) = (((at[2] as f32 * k) as i32).max(16), ((at[3] as f32 * k) as i32).max(16));
         for i in s.men.iter().map(|m| m.dress.logo).chain([s.home]) { if self.logos[i].is_none() { self.logos[i] = image(gl, teams::logo(i)); } }
         if self.place.as_ref().is_none_or(|p| p.0 != s.home) { let sh = stadium::build(&all()[s.home]); let m = world_mesh(gl, &sh)?; if let Some((_, o)) = self.place.take() { gl.delete_vertex_array(o.vao); } self.place = Some((s.home, m)); }
         self.size(gl, w, h)?;

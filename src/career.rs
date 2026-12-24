@@ -52,16 +52,18 @@ impl Build {
 /// Numbers for one game or a season. What each column means depends on the position.
 pub fn columns(pos: usize) -> [&'static str; 5] { match pos { 0 => ["CMP", "ATT", "YDS", "TD", "INT"], 1 => ["CAR", "YDS", "TD", "REC", "REC YDS"], 2 | 3 => ["REC", "TGT", "YDS", "TD", "LONG"], 4 => ["TKL", "TFL", "SACKS", "FF", "HURRIES"], 5 => ["TKL", "TFL", "SACKS", "INT", "FF"], _ => ["TKL", "PD", "INT", "FF", "TD"] } }
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Game { pub week: u32, pub foe: usize, pub home: bool, pub us: u32, pub them: u32, pub line: [u32; 5], pub grade: u32 }
+pub struct Game { pub week: u32, pub foe: usize, pub home: bool, pub us: u32, pub them: u32, pub line: [u32; 5], pub grade: u32, /** What it earned him. */ #[serde(default)] pub xp: u32 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Year { pub year: u32, pub team: usize, pub won: u32, pub lost: u32, pub line: [u32; 5], pub end: String }
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Career { pub look: Look, pub build: Build, pub team: usize, pub year: u32, pub week: u32, pub age: u32, pub pick: u32, /** Wins and losses of every team. */ pub table: Vec<[u32; 2]>, pub games: Vec<Game>, pub years: Vec<Year>, pub points: u32, pub xp: u32, pub seed: u64, /** Teams still in the playoffs, in order of who plays whom. */ pub left: Vec<usize>, pub over: Option<String> }
+pub struct Career { pub look: Look, pub build: Build, pub team: usize, pub year: u32, pub week: u32, pub age: u32, pub pick: u32, /** Wins and losses of every team. */ pub table: Vec<[u32; 2]>, pub games: Vec<Game>, pub years: Vec<Year>, pub points: u32, pub xp: u32, pub seed: u64, /** Teams still in the playoffs, in order of who plays whom. */ pub left: Vec<usize>, pub over: Option<String>, /** When he may skip a game again, in seconds since 1970. */ #[serde(default)] pub rest: u64 }
 pub const START: u32 = 30;
+/// The wait between skipped games, in seconds. Playing one ends it.
+pub const REST: u64 = 600;
 const LEVEL: u32 = 500;
 impl Career {
     pub fn new(look: Look, build: Build, points: u32, seed: u64) -> Career {
-        let mut c = Career { look, build, team: 0, year: 2027, week: 1, age: 21, pick: 1, table: vec![[0; 2]; 32], games: vec![], years: vec![], points, xp: 0, seed: seed | 1, left: vec![], over: None };
+        let mut c = Career { look, build, team: 0, year: 2027, week: 1, age: 21, pick: 1, table: vec![[0; 2]; 32], games: vec![], years: vec![], points, xp: 0, seed: seed | 1, left: vec![], over: None, rest: 0 };
         // The better he is, the sooner he goes. Teams pick worst first, and the ones thin at his position reach for him.
         let o = c.build.overall(&c.look) as f32; let at = ((80.0 - o) * 9.0 + 6.0 + c.dice() * 24.0 - 12.0).clamp(1.0, 224.0) as u32; c.pick = at;
         let mut l: Vec<usize> = (0..32).collect(); l.sort_by(|a, b| all()[*a].rate.total_cmp(&all()[*b].rate)); c.team = l[(at as usize - 1) % 32]; c
@@ -81,15 +83,21 @@ impl Career {
         (l, (48.0 + g * 36.0).clamp(40.0, 99.0) as u32)
     }
     /// A week he played himself.
-    pub fn played(&mut self, us: u32, them: u32, line: [u32; 5], grade: u32) { self.sim_with(Some((us, them, line, grade))); }
+    pub fn played(&mut self, us: u32, them: u32, line: [u32; 5], grade: u32) { self.rest = 0; self.sim_with(Some((us, them, line, grade))); }
     /// Plays the week without him being on the field: his numbers come from his ratings.
     pub fn sim(&mut self) { self.sim_with(None); }
+    /// Skips a week and starts the wait before the next skip. A week without a game costs nothing.
+    pub fn skip(&mut self, now: u64) { let game = self.next().is_some(); self.sim(); if game { self.rest = now + REST; } }
+    /// Seconds until he may skip again. A clock set back can't make it longer than it started.
+    pub fn wait(&self, now: u64) -> u64 { if self.next().is_none() { return 0; } self.rest.saturating_sub(now).min(REST) }
     fn sim_with(&mut self, played: Option<(u32, u32, [u32; 5], u32)>) {
         if self.over.is_some() { return; }
         let o = self.build.overall(&self.look) as f32; let pairs: Vec<(usize, usize)> = if self.week <= 17 { self.slate(self.week) } else { self.left.chunks(2).map(|c| (c[1], c[0])).collect() }; let mut through = vec![];
         for (a, h) in pairs { let mine = a == self.team || h == self.team; if a == h { through.push(a); continue; } let r = if mine { Some(played.map_or_else(|| self.mine(), |p| (p.2, p.3))) } else { None }; let bonus = r.as_ref().map_or(0.0, |r| (r.1 as f32 - 66.0) * 0.16 + (o - 72.0) * 0.06); let (mut x, mut y) = self.score(a, h, bonus); if let (true, Some(p)) = (mine, played) { (x, y) = if h == self.team { (p.1, p.0) } else { (p.0, p.1) }; if self.week > 17 && x == y { y += 3; } }
             if self.week <= 17 { self.table[if x > y { a } else { h }][0] += 1; self.table[if x > y { h } else { a }][1] += 1; } else { through.push(if x > y { a } else { h }); }
-            if let Some((line, grade)) = r { let home = h == self.team; let (us, them) = if home { (y, x) } else { (x, y) }; let won = us > them; self.games.push(Game { week: self.week, foe: if home { a } else { h }, home, us, them, line, grade }); let was = self.level().0; self.xp += 60 + grade * 3 + if won { 90 } else { 0 } + if self.week > 17 { 120 } else { 0 }; self.points += (self.level().0 - was) * 4; } }
+            if let Some((line, grade)) = r { let home = h == self.team; let (us, them) = if home { (y, x) } else { (x, y) }; let won = us > them; self.games.push(Game { week: self.week, foe: if home { a } else { h }, home, us, them, line, grade, xp: 0 }); let was = self.level().0;
+                // Skipping the game teaches him a quarter of what playing it does.
+                let full = 60 + grade * 3 + if won { 90 } else { 0 } + if self.week > 17 { 120 } else { 0 }; let xp = if played.is_some() { full } else { full / 4 }; self.games.last_mut().unwrap().xp = xp; self.xp += xp; self.points += (self.level().0 - was) * 4; } }
         if self.week == 17 { self.left = self.seeds(); if !self.left.contains(&self.team) { self.over = Some("Missed the playoffs".into()); } }
         else if self.week > 17 { let inside = self.left.contains(&self.team); self.left = through; if inside && !self.left.contains(&self.team) { self.over = Some(match self.week { 18 => "Lost in the wild card round", 19 => "Lost in the divisional round", 20 => "Lost the conference championship", _ => "Lost the big game" }.into()); } else if self.left.len() == 1 && self.left[0] == self.team { self.over = Some("CHAMPIONS".into()); self.points += 6; } }
         self.week += 1;
@@ -104,7 +112,7 @@ impl Career {
 /// Everything kept between times.
 #[derive(Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
-pub struct Save { pub me: Option<Look>, pub team: Option<usize>, pub career: Option<Career>, pub bug: usize, pub cam: usize }
+pub struct Save { pub me: Option<Look>, pub team: Option<usize>, pub career: Option<Career>, pub bug: usize, pub cam: usize, /** What he plays outside a career. */ pub post: Option<usize>, /** 0 off to 3 loud. */ pub music: Option<usize> }
 fn spot() -> Option<std::path::PathBuf> {
     if let Ok(p) = std::env::var("FG_SAVE") { return Some(p.into()); }
     #[cfg(not(any(target_os = "android", target_os = "ios")))] { dirs::data_dir().map(|d| d.join("fourth-goal/save.json")) }
@@ -118,6 +126,10 @@ impl Save {
 #[cfg(test)]
 mod t {
     use super::*;
+    #[test] fn skipping_costs() {
+        let mut c = Career::new(Look::default(), Build::default(), 0, 7); assert_eq!(c.wait(1000), 0); c.skip(1000); assert_eq!(c.wait(1000), REST); assert_eq!(c.wait(1000 + REST), 0); assert_eq!(c.wait(5), REST); let a = c.xp; let grade = c.games[0].grade;
+        c.played(24, 20, [5; 5], grade); assert_eq!(c.wait(1001), 0); assert!(c.xp - a > a * 2, "{a} then {}", c.xp - a);
+    }
     #[test] fn week_is_fair() { let c = Career::new(Look::default(), Build::default(), 0, 7); let mut met = std::collections::HashSet::new(); for w in 1..=17 { let s = c.slate(w); let mut seen: Vec<usize> = s.iter().flat_map(|g| [g.0, g.1]).collect(); seen.sort(); assert_eq!(seen, (0..32).collect::<Vec<_>>(), "week {w}"); for (a, b) in s { assert!(met.insert((a.min(b), a.max(b))), "met twice"); } } }
     #[test] fn seasons_end() { let mut ends = std::collections::BTreeMap::new(); for seed in 1..200u64 { let mut c = Career::new(Look::default(), Build::default(), 0, seed * 7919); for _ in 0..3 { let mut n = 0; while c.over.is_none() { if c.week <= 17 { assert!(c.next().is_some()); } c.sim(); n += 1; assert!(n < 23); } let w: u32 = c.table.iter().map(|t| t[0]).sum(); assert_eq!(w, 17 * 16); *ends.entry(c.over.clone().unwrap()).or_insert(0) += 1; c.roll(); } } println!("{ends:?}"); assert!(ends.contains_key("CHAMPIONS") && ends.len() >= 5); }
     #[test] fn size_matters() { let b = Build::default(); let (a, z) = (Look { weight: 180, ..Look::default() }, Look { weight: 240, ..Look::default() }); assert!(b.rate(&a, stat("SPD")) > b.rate(&z, stat("SPD")) + 4); assert!(b.rate(&a, stat("STR")) + 5 < b.rate(&z, stat("STR"))); for p in 0..8 { let (h, w) = size(p); let l = Look { height: h, weight: w, ..Look::default() }; let o = Build { pos: p, ..b.clone() }.overall(&l); println!("{} {o}", POS[p].0); assert!((60..=78).contains(&o)); } }

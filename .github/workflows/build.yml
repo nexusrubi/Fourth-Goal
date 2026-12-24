@@ -30,17 +30,19 @@ jobs:
           id=$(xcrun simctl list devices available -j | python3 -c "import json,sys; print(next(d['udid'] for l in json.load(sys.stdin)['devices'].values() for d in l if d['name'].startswith('iPhone')))")
           xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b
           xcrun simctl install "$id" target/sim/FourthGoal.app
+          # No graphics chip here, so the 3D picture is drawn small.
+          export SIMCTL_CHILD_FG_TELL=1 SIMCTL_CHILD_FG_SMALL=0.2
           xcrun simctl launch --stdout="$PWD/target/try/out.txt" --stderr="$PWD/target/try/err.txt" "$id" $app
-          pic() { xcrun simctl io "$id" screenshot "target/try/$1.png"; }
+          pic() { xcrun simctl io "$id" screenshot "target/try/$1.png"; sips -Z 1000 -s format jpeg -s formatOptions 60 "target/try/$1.png" --out "target/try/$1.jpg" >/dev/null; echo "PICTURE $1"; base64 -b 200 -i "target/try/$1.jpg"; echo END; }
           say() { xcrun simctl spawn "$id" notifyutil -p "app.fourthgoal.try.$1"; sleep "$2"; }
-          sleep 40; pic 1-menu
-          say play 40; pic 2-plays
+          for i in $(seq 40); do grep -q 'frame 3:' target/try/err.txt && break; sleep 3; done; cat target/try/err.txt; sleep 5; pic 1-menu
+          say play 45; pic 2-plays
           say snap 20; pic 3-live
           # Leave for another app and come back.
           xcrun simctl launch "$id" com.apple.Preferences; sleep 8
           xcrun simctl launch "$id" $app; sleep 15; pic 4-back
           head -c 6000 target/try/err.txt
-          for n in 1-menu 2-plays 3-live 4-back; do [ "$(stat -f %z "target/try/$n.png")" -gt 200000 ] || { echo "$n is black"; exit 1; }; done
+          for n in 1-menu 2-plays 3-live 4-back; do [ "$(stat -f %z "target/try/$n.jpg")" -gt 25000 ] || { echo "$n is black"; exit 1; }; done
           xcrun simctl spawn "$id" launchctl list | grep $app
       - uses: actions/upload-artifact@v4
         if: always()

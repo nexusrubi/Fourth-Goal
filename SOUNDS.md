@@ -7,3 +7,5 @@ Need credit:
 - Kick: 433722 by dersuperanton, CC BY 4.0.
 
 Public domain (CC0): 324756, 328623, 397434, 324893, 538422, 35224, 322927, 816987, 813397, 853591, 94647, 514989, 463763, 635052.
+
+Music, public domain (CC0) on freesound.org: "Hip Hop Beat" by coolrealistic (384581), "Mystery Trap Beat Loop" by RokZRooM (456135).
