@@ -1,6 +1,6 @@
 name: Build
-# Private builds only: the files stay with the run and nothing is ever released.
-on: { push: { branches: [main] }, workflow_dispatch: {} }
+# The files stay with the run. The test page in docs is updated by hand.
+on: { push: { branches: [main], paths-ignore: ['docs/**'] }, workflow_dispatch: {} }
 permissions: { contents: read }
 concurrency: { group: build, cancel-in-progress: true }
 jobs:

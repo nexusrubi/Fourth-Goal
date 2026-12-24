@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fourth &amp; Goal test build</title>
+<meta name="description" content="Test build of Fourth &amp; Goal for iPhone and Android."><meta name="robots" content="noindex">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,600;1,800&family=Barlow:wght@400;600&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#0b0d12;--ink:#f5f6f8;--dim:#b4bac6;--red:#e8112d;--gold:#ffc20e}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,.go{font-family:"Barlow Condensed",Impact,sans-serif;font-style:italic;font-weight:800;line-height:1.05;margin:0}
+h1{font-size:clamp(34px,6vw,52px)}h2{font-size:34px;margin-bottom:14px}
+.top{position:relative;min-height:min(92vh,760px);display:flex;align-items:flex-end;overflow:hidden}
+.top video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.top::after{content:"";position:absolute;inset:0;background:linear-gradient(#0b0d1240 20%,#0b0d12f2 82%,#0b0d12)}
+.in{position:relative;z-index:1;width:100%;max-width:1160px;margin:0 auto;padding:28px 20px}
+.logo{display:block;width:min(270px,62vw);margin-bottom:18px}
+.top p{margin:8px 0 20px;color:var(--dim);max-width:56ch}
+.get{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;max-width:720px}
+.go{display:grid;place-items:center;text-decoration:none;min-height:64px;border:0;padding:12px 22px;font-size:28px;color:#fff;background:var(--red);clip-path:polygon(14px 0,100% 0,calc(100% - 14px) 100%,0 100%);cursor:pointer}
+.go.b{background:var(--gold);color:#14161c}
+.go:focus-visible{outline:3px solid #fff;outline-offset:-6px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:36px}
+ol,ul{margin:0;padding-left:22px}li{margin:7px 0}
+.red{background:var(--red)}.red li::marker{color:var(--gold)}
+.pic{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:4px}.pic img,.pic video{display:block;width:100%;aspect-ratio:16/9;object-fit:cover}
+footer{color:var(--dim);font-size:15px}footer img{width:220px;max-width:60vw;display:block;margin-bottom:16px}
+</style></head><body>
+<header class="top"><video src="v9.mp4" poster="p9.jpg" autoplay muted loop playsinline aria-label="A receiver wins a jump ball on the sideline, then gets hit"></video>
+<div class="in"><img class="logo" src="logo.png" alt="Fourth &amp; Goal"><h1>Test build 1.0.4</h1><p>For testing only. Get it for your phone, play it, and say what breaks.</p>
+<div class="get"><a class="go" href="Fourth-Goal.ipa" download>iPhone</a><a class="go b" href="Fourth-Goal.apk" download>Android</a></div></div></header>
+<section class="in two"><div><h2>iPhone</h2><ol><li>Tap iPhone, then Download. It goes to Files.</li><li>Open Fourth-Goal.ipa in your sideloading app and install.</li></ol></div>
+<div><h2>Android</h2><ol><li>Tap Android to download, then open Fourth-Goal.apk.</li><li>If asked, allow installs from that app, then install.</li></ol></div></section>
+<section class="red"><div class="in two"><div><h2>New in this one</h2><ul><li>Loading screen</li><li>Settings for quality, 30, 60 or 120 FPS, and game speed</li><li>FPS counter you can turn off</li><li>Slower plays</li></ul></div><div><h2>Also new</h2><ul><li>Suplex, hip toss, and lift and drive tackles</li><li>Hits only count when bodies touch</li><li>Contested catches up the sideline</li><li>Ratings for every player from real stats</li><li>Crowd shouts taken out</li></ul></div></div></section>
+<section class="pic"><video src="v11.mp4" poster="p11.jpg" autoplay muted loop playsinline aria-label="A suplex tackle"></video><img src="menu.jpg" alt="The main menu"></section>
+<footer class="in"><img src="legend.png" alt="Legend Productions"><p>Unofficial fan project, not for sale. Not made by, approved by or connected to the NFL or its teams.</p>
+<p>Helmet model by ZionCaesar and body model by Mesh-Base (CC BY 4.0). Announcer by chfox1 (CC BY-NC 4.0), crowd by Quistard (CC BY 3.0), kick by dersuperanton (CC BY 4.0), all from freesound.org. Music by coolrealistic and RokZRooM (CC0).</p></footer>
+<script>{
+if(matchMedia('(prefers-reduced-motion:reduce)').matches)document.querySelectorAll('video').forEach(v=>{v.pause();v.controls=true});
+}</script></body></html>
