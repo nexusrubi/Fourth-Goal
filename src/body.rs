@@ -110,9 +110,24 @@ struct Foot { at: Vec2, from: Vec2, stand: bool, yaw: f32 }
 /// How long a jump lasts.
 pub const HANG: f32 = 0.642;
 #[derive(Clone)]
-pub struct Anim { /** Which knee drives up in a running jump. */ lead: Option<usize>, /** Where in his stride he picks up running again. */ from: Option<f32>, track: f32, ram: f32, phase: f32, feet: [Foot; 2], hand: [Vec3; 2], pole: [Vec3; 2], /** How far each shoulder is lifted and brought forward. */ shrug: [Vec2; 2], /** Seconds since the arms had something to do. */ idle: f32, hips: f32, lean: Vec2, /** How far the whole of him tips into a cut. */ tip: Vec2, was: Vec2, crouch: f32, bend: f32, throw: f32, flat: f32, curl: [f32; 2], /** A knock the body is still swaying from, and how fast. */ jolt: (Vec2, Vec2), /** His chest on top of his hips, which it follows a moment later and swings past: how far it leans, and how fast. */ sway: (Vec2, Vec2), fresh: bool, pub doll: Option<Doll>, /** Getting up: the pose left behind and how far along. */ pub rise: Option<(Box<Pose>, f32)>, /** Just got to his feet: where, and facing which way. */ pub stood: Option<(Vec2, f32)>, pub pose: Box<Pose>, /** The pose a moment ago. */ before: Box<Pose>, gap: f32, look: Vec3, /** Set for a frame when a foot comes down. */ pub step: bool }
+struct Soft { rot: [Quat; NB], w: [Vec3; NB], z: f32, vz: f32, tall: f32 }
+/// One step of a spring that never swings past: `x` is how far off he is, `v` how fast that changes, `k` how tight.
+fn settle<T: Copy + std::ops::Add<Output = T> + std::ops::Sub<Output = T> + std::ops::Mul<f32, Output = T>>(x: T, v: T, k: f32, dt: f32) -> (T, T) { let e = (-k * dt).exp(); let q = (v + x * k) * dt; ((x + q) * e, (v - q * k) * e) }
+impl Soft {
+    fn joints(rig: &Rig, p: &Pose) -> [Quat; NB] { std::array::from_fn(|b| { let u = rig.bones[b].up; if u == usize::MAX { p.rot[b] } else { p.rot[u].inverse() * p.rot[b] } }) }
+    fn new(rig: &Rig, p: &Pose, tall: f32) -> Soft { Soft { rot: Self::joints(rig, p), w: [Vec3::ZERO; NB], z: p.at[0].z, vz: 0.0, tall } }
+    /// Every joint follows where it should be, however suddenly that changes.
+    fn follow(&mut self, rig: &Rig, p: &Pose, k: f32, lift: bool, dt: f32) -> Pose {
+        let to = Self::joints(rig, p); for b in 0..NB { let d = self.rot[b] * to[b].inverse(); let d = if d.w < 0.0 { -d } else { d }; let (x, v) = settle(d.to_scaled_axis(), self.w[b], k, dt); self.w[b] = v; self.rot[b] = (Quat::from_scaled_axis(x) * to[b]).normalize(); }
+        if lift { let (x, v) = settle(self.z - p.at[0].z, self.vz, k, dt); self.z = p.at[0].z + x; self.vz = v; } else { self.z = p.at[0].z; self.vz = 0.0; }
+        let mut rot = [Quat::IDENTITY; NB]; let mut done = [false; NB]; for b in 0..NB { let mut chain = vec![]; let mut k = b; while !done[k] { chain.push(k); if rig.bones[k].up == usize::MAX { break; } k = rig.bones[k].up; } for k in chain.into_iter().rev() { let u = rig.bones[k].up; rot[k] = if u == usize::MAX { self.rot[k] } else { rot[u] * self.rot[k] }; done[k] = true; } }
+        rig.place(p.at[0].with_z(self.z), &rot, self.tall)
+    }
+}
+#[derive(Clone)]
+pub struct Anim { /** Which knee drives up in a running jump. */ lead: Option<usize>, /** Where in his stride he picks up running again. */ from: Option<f32>, track: f32, ram: f32, phase: f32, feet: [Foot; 2], hand: [Vec3; 2], pole: [Vec3; 2], /** How far each shoulder is lifted and brought forward. */ shrug: [Vec2; 2], /** Seconds since the arms had something to do. */ idle: f32, hips: f32, lean: Vec2, /** How far the whole of him tips into a cut. */ tip: Vec2, was: Vec2, crouch: f32, bend: f32, throw: f32, flat: f32, curl: [f32; 2], /** How far each elbow is held out to clear his side. */ push: [f32; 2], /** A knock the body is still swaying from, and how fast. */ jolt: (Vec2, Vec2), /** His chest on top of his hips, which it follows a moment later and swings past: how far it leans, and how fast. */ sway: (Vec2, Vec2), fresh: bool, pub doll: Option<Doll>, /** Getting up: the pose left behind and how far along. */ pub rise: Option<(Box<Pose>, f32)>, /** Just got to his feet: where, and facing which way. */ pub stood: Option<(Vec2, f32)>, pub pose: Box<Pose>, /** The pose a moment ago. */ before: Box<Pose>, gap: f32, /** Which way his head is turned, side to side and up. */ nod: Vec2, /** The pose as it is shown: joints with weight, that take a moment to get going and to stop. */ soft: Option<Box<Soft>>, look: Vec3, /** Set for a frame when a foot comes down. */ pub step: bool }
 impl Anim {
-    pub fn new(rig: &Rig) -> Anim { Anim { lead: None, from: None, track: 0.0, ram: 0.0, shrug: [Vec2::ZERO; 2], idle: 1.0, phase: 0.0, feet: Default::default(), hand: [vec3(0.2, -0.1, -0.4), vec3(-0.2, -0.1, -0.4)], pole: [vec3(0.5, 0.6, -0.4), vec3(-0.5, 0.6, -0.4)], hips: 0.95, lean: Vec2::ZERO, tip: Vec2::ZERO, was: Vec2::ZERO, crouch: 0.0, bend: 0.0, throw: 0.0, flat: 0.0, curl: [0.4; 2], jolt: Default::default(), sway: Default::default(), fresh: true, doll: None, rise: None, stood: None, pose: Box::new(rig.place(rig.bones[0].at, &[Quat::IDENTITY; NB], 1.0)), before: Box::new(rig.place(rig.bones[0].at, &[Quat::IDENTITY; NB], 1.0)), gap: 0.0, look: -Vec3::Y, step: false } }
+    pub fn new(rig: &Rig) -> Anim { Anim { lead: None, from: None, track: 0.0, ram: 0.0, shrug: [Vec2::ZERO; 2], idle: 1.0, phase: 0.0, feet: Default::default(), hand: [vec3(0.2, -0.1, -0.4), vec3(-0.2, -0.1, -0.4)], pole: [vec3(0.5, 0.6, -0.4), vec3(-0.5, 0.6, -0.4)], hips: 0.95, lean: Vec2::ZERO, tip: Vec2::ZERO, was: Vec2::ZERO, crouch: 0.0, bend: 0.0, throw: 0.0, flat: 0.0, curl: [0.4; 2], jolt: Default::default(), sway: Default::default(), fresh: true, doll: None, rise: None, stood: None, pose: Box::new(rig.place(rig.bones[0].at, &[Quat::IDENTITY; NB], 1.0)), before: Box::new(rig.place(rig.bones[0].at, &[Quat::IDENTITY; NB], 1.0)), gap: 0.0, nod: Vec2::ZERO, soft: None, push: [0.0; 2], look: -Vec3::Y, step: false } }
     /// Shoved, but not off his feet.
     /// The leg that trails in the jump he is in, if he is running.
     pub fn trails(&self) -> Option<usize> { self.lead.map(|l| 1 - l) }
@@ -126,6 +141,10 @@ impl Anim {
     pub fn hand(&self, rig: &Rig, side: usize) -> (Vec3, Quat) { (self.pose.at[rig.id.hand[side]], self.pose.rot[rig.id.hand[side]]) }
 
     pub fn tick(&mut self, rig: &Rig, d: &Drive, dt: f32) {
+        self.drive(rig, d, dt); if dt <= 0.0 { return; } let first = self.soft.is_none(); let s = self.soft.get_or_insert_with(|| Box::new(Soft::new(rig, &self.pose, d.tall))); if first { return; } s.tall = d.tall;
+        let (k, lift) = match &self.doll { Some(d) if d.up.is_none() => (95.0, false), Some(_) => (45.0, false), None => (52.0, true) }; *self.pose = s.follow(rig, &self.pose, k, lift, dt);
+    }
+    fn drive(&mut self, rig: &Rig, d: &Drive, dt: f32) {
         self.step = false; if self.doll.is_none() { *self.before = (*self.pose).clone(); self.gap = dt; }
         if let Some(doll) = &mut self.doll { doll.tick(rig, dt); *self.pose = doll.pose(rig, &self.pose); if let Some(s) = doll.risen() { self.stood = Some(s); self.doll = None; self.rise = Some((self.pose.clone(), 0.0)); self.fresh = true; self.hips = 0.84; self.crouch = 0.12; self.flat = 0.0; self.throw = 0.0; self.lean = Vec2::ZERO; } return; }
         if let Some((_, t)) = &mut self.rise { *t += dt; if *t >= 0.45 { self.rise = None; } }
@@ -222,7 +241,7 @@ impl Anim {
         rot[id.pelvis] = hips_q;
         // --- back ---
         let face = Quat::from_rotation_z(d.yaw + d.spin);
-        self.track += (if d.track { 1.0 } else { 0.0 } - self.track) * ease(dt, 0.14); let twist = { let l = face.inverse() * self.look; l.x.atan2(-l.y).clamp(-1.2, 1.2) * 0.5 * self.track };
+        self.track += (if d.track { 1.0 } else { 0.0 } - self.track) * ease(dt, 0.14); let twist = self.nod.x.clamp(-1.2, 1.2) * 0.5 * self.track;
         let chest_q = lay * face * Quat::from_rotation_z(twist) * Quat::from_rotation_x(late.x + bent) * Quat::from_rotation_y(late.y + ram * 0.34) * Quat::from_rotation_z(-hip_turn * 1.5 + ram * 0.95);
         for k in 0..3 { rot[id.spine[k]] = hips_q.slerp(chest_q, (k + 1) as f32 / 3.0); }
         // --- throwing takes over the upper body ---
@@ -241,8 +260,9 @@ impl Anim {
         let mut see = (d.look - neck).normalize_or(fwd.extend(0.0));
         if d.look == Vec3::ZERO { see = fwd.extend(-0.05 - 0.1 * r); }
         self.look = (self.look + (see - self.look) * ease(dt, lerp(0.25, 0.09, self.track))).normalize_or(see);
-        let local = (face.inverse() * self.look).normalize_or(-Vec3::Y);
-        let (ty, tp) = (local.x.atan2(-local.y).clamp(-1.15 - 0.40 * self.track, 1.15 + 0.40 * self.track), local.z.clamp(-0.6, 0.75 + 0.15 * self.track).asin());
+        // Something passing behind him: he keeps looking over the same shoulder until it is well round the other side.
+        let local = (face.inverse() * see).normalize_or(-Vec3::Y); let side = local.x.atan2(-local.y); let side = if side.abs() > 2.2 && side * self.nod.x < 0.0 { side.abs() * self.nod.x.signum() } else { side };
+        let most = 1.15 + 0.40 * self.track; let to = Vec2::new(side.clamp(-most, most), local.z.clamp(-0.6, 0.75 + 0.15 * self.track).asin()); self.nod += ((to - self.nod) * ease(dt, lerp(0.25, 0.11, self.track))).clamp_length_max(lerp(6.0, 9.0, self.track) * dt); let (ty, tp) = (self.nod.x, self.nod.y);
         let head = face * Quat::from_rotation_z(ty) * Quat::from_rotation_x(-tp * 0.9);
         let head = if self.flat > 0.0 { lay.slerp(Quat::IDENTITY, 0.45) * head } else { head };
         rot[id.neck] = chest.slerp(head, 0.45) * Quat::from_rotation_x(-0.28); rot[id.head] = chest.slerp(head, 0.92);
@@ -274,7 +294,7 @@ impl Anim {
                 Hands::Show => { curl = 0.30; (vec3(0.045, -0.315 - 0.05 * d.heft.max(0.0), -0.365), vec3(-0.75, 0.55, -0.45)) }
                 Hands::Tuck(p, w) if i == 0 && w > 0.92 => { let _ = p; quick = 0.16; free }
                 Hands::Tuck(p, w) => { quick = 0.06; curl = lerp(0.35, if i == 1 { 0.75 } else { 0.45 }, w); let both = back * (p + chest * vec3(s * 0.085, 0.02, -0.01) - sh); if i == 1 { (both.lerp(vec3(0.02, -0.235, -0.235), w), vec3(-0.8, 0.1, -0.6).lerp(vec3(-0.55, 0.75, -0.35), w)) } else { (both.lerp(vec3(-0.20, -0.30, -0.22), w), vec3(0.8, 0.2, -0.6)) } }
-                Hands::Reach(p) => { quick = 0.13; curl = 0.25; let mid = joint(&rot, id.up[1 - i]).lerp(sh, 0.5); let p = mid + (p - mid).clamp_length_max((l1 + l2) * 0.95); let up = ramp((back * (p - mid)).z, 0.05, 0.40); (back * (p + chest * vec3(s * 0.082, 0.0, 0.0) - sh), vec3(s * lerp(0.38, 0.75, up), lerp(0.25, -0.1, up), -0.9)) }
+                Hands::Reach(p) => { quick = 0.09; curl = 0.25; let mid = joint(&rot, id.up[1 - i]).lerp(sh, 0.5); let p = mid + (p - mid).clamp_length_max((l1 + l2) * 0.95); let up = ramp((back * (p - mid)).z, 0.05, 0.40); (back * (p + chest * vec3(s * 0.082, 0.0, 0.0) - sh), vec3(s * lerp(0.38, 0.75, up), lerp(0.25, -0.1, up), -0.9)) }
                 Hands::Wrap(p) => { quick = 0.10; curl = 0.15; let c = d.pos.extend(p.z); let gap = c.distance(p); let into = (p - c).normalize_or(fwd.extend(0.0)); let out = into.cross(Vec3::Z) * -s; let near = 1.0 - ramp(gap, 0.70, 1.25); (back * (p + into * lerp(-0.10, 0.17, near) * t + out * lerp(0.36, 0.05, near) * t - sh), vec3(s * 1.0, 0.1, -0.25)) }
                 Hands::Ram => { quick = 0.09; curl = 0.9; if i == 1 { (vec3(0.17, -0.20, -0.22), vec3(-0.9, -0.5, -0.2)) } else { (vec3(-0.03, -0.17, -0.33), vec3(0.8, 0.6, -0.2)) } }
                 Hands::One(k, p) if k == i => { quick = 0.12; curl = 0.15; (back * (p - sh), vec3(s * 0.7, 0.1, -0.6)) }
@@ -289,7 +309,7 @@ impl Anim {
             if to.z > -0.62 && to.z < 0.05 { let k = ((mid.x / rx).powi(2) + ((mid.y + 0.02) / ry).powi(2)).sqrt(); if k < 1.0 { let push = 1.0 / k.max(0.3); to.y = (mid.y + 0.02) * push - 0.02; to.x = mid.x * push - s * 0.176; } }
             // Nor his elbow or forearm: they swing out until they are clear of his side.
             let mut pole = self.pole[i]; let (mut el, mut end) = reach(sh, l1, l2, sh + chest * to, chest * pole);
-            if self.throw < 0.3 { for _ in 0..5 { let (a, b) = (back * (el - sh), back * (end - sh)); let deep = [0.0, 0.25, 0.5, 0.75].iter().map(|k| { let q = a.lerp(b, *k); if q.z > 0.10 { return 1.0; } (((q.x + s * 0.176) / (rx + 0.015)).powi(2) + ((q.y + 0.02) / (ry + 0.015)).powi(2)).sqrt() }).fold(1.0, f32::min); if deep >= 0.99 { break; } pole += vec3(s * 0.32, -0.12, -0.05); (el, end) = reach(sh, l1, l2, sh + chest * to, chest * pole); } }
+            if self.throw < 0.3 { let mut out = 0.0; let base = pole; for _ in 0..16 { let (a, b) = (back * (el - sh), back * (end - sh)); let deep = [0.0, 0.25, 0.5, 0.75].iter().map(|k| { let q = a.lerp(b, *k); if q.z > 0.10 { return 1.0; } (((q.x + s * 0.176) / (rx + 0.015)).powi(2) + ((q.y + 0.02) / (ry + 0.015)).powi(2)).sqrt() }).fold(1.0, f32::min); if deep >= 0.99 { break; } out += 0.10; pole = base + vec3(s * 0.32, -0.12, -0.05) * out; (el, end) = reach(sh, l1, l2, sh + chest * to, chest * pole); } self.push[i] += (out - self.push[i]) * ease(dt, if out > self.push[i] { 0.06 } else { 0.22 }); pole = base + vec3(s * 0.32, -0.12, -0.05) * self.push[i]; (el, end) = reach(sh, l1, l2, sh + chest * to, chest * pole); }
             let (d0, e0) = (rig.bones[id.low[i]].at - rig.bones[id.up[i]].at, rig.bones[id.hand[i]].at - rig.bones[id.low[i]].at);
             let h0 = d0.cross(e0); let hinge = (el - sh).cross(end - el); let hinge = if hinge.length() < 1e-4 { chest * self.pole[i].cross(d0) } else { hinge };
             rot[id.up[i]] = frame(el - sh, hinge) * frame(d0, h0).inverse();
