@@ -5,8 +5,10 @@ use glam::{vec2 as v2, vec3, Vec2, Vec3};
 const W: Color32 = Color32::WHITE;
 pub const CAMS: [&str; 4] = ["Behind you", "Close", "Broadcast", "High"];
 /// How fast a play runs next to real life.
-const PACE: [f32; 3] = [0.70, 0.82, 1.0];
-pub struct Match { /** The last play, kept to be seen again. */ pub tape: crate::replay::Tape, pub watch: Option<crate::replay::Watch>, pub g: Game, pub t: f32, style: usize, eye: Vec3, at: Vec3, /** He has picked a play for this down. */ pub called: bool, /** Which page of plays. */ pub menu: usize, /** The board is shown for a picture of it. */ pub board: bool, /** Always asks for the ball, for a picture of the catch. */ pub want: bool, /** How far round to the front of him the camera has come to show him the ball, and how fast it is going. */ turn: (f32, f32), /** Which way up on the stick is. */ aim: Vec2, /** Seconds since the ball stopped coming to him. */ after: f32, pub paused: bool, /** Filmed from low beside the ball. */ pub close: bool, career: bool, note: (String, f32), crowd: f32, /** Fingers on the glass: which, where they came down, where they are, and whether that one is the stick. */ fingers: Vec<(u64, Pos2, Pos2, bool)>, /** Played by touch, so taps are read finger by finger. */ glass: bool }
+pub const PACE: [f32; 3] = [0.70, 0.82, 1.0];
+/// Where a thumb on the stick sends him: up is away from the camera, but a camera that swings doesn't turn him while the thumb stays put.
+pub fn thumb(held: &mut Vec2, aim: &mut Vec2, seen: Vec2, stick: Vec2) -> Vec2 { if stick.length() < 0.15 { *held = Vec2::ZERO; *aim = seen; } else if *held == Vec2::ZERO || held.dot(stick.normalize()) < 0.90 { *held = stick.normalize(); *aim = seen; } v2(aim.y, -aim.x) * stick.x + *aim * stick.y }
+pub struct Match { /** The stick as it was when up was last set to away from the camera. */ held: Vec2, /** The last play, kept to be seen again. */ pub tape: crate::replay::Tape, pub watch: Option<crate::replay::Watch>, pub g: Game, pub t: f32, style: usize, eye: Vec3, at: Vec3, /** He has picked a play for this down. */ pub called: bool, /** Which page of plays. */ pub menu: usize, /** The board is shown for a picture of it. */ pub board: bool, /** Always asks for the ball, for a picture of the catch. */ pub want: bool, /** How far round to the front of him the camera has come to show him the ball, and how fast it is going. */ turn: (f32, f32), /** Which way up on the stick is. */ aim: Vec2, /** Seconds since the ball stopped coming to him. */ after: f32, pub paused: bool, /** Filmed from low beside the ball. */ pub close: bool, career: bool, note: (String, f32), crowd: f32, /** Fingers on the glass: which, where they came down, where they are, and whether that one is the stick. */ fingers: Vec<(u64, Pos2, Pos2, bool)>, /** Played by touch, so taps are read finger by finger. */ glass: bool }
 /// Each television slot has its own score graphic, picked by when the game is on.
 pub fn slot(week: u32) -> (usize, &'static str) { if week > 17 { return (1, "netp"); } [(0, "net0"), (4, "net4"), (5, "net5"), (3, "net3"), (6, "net6")].map(|x| x)[(week as usize) % 5] }
 impl App {
@@ -18,7 +20,7 @@ impl App {
         let missed = g.to_me(&self.rig);
         let style = slot(week).0;
         if self.shot.is_none() { self.cover(12, 1.3); } self.sound.hush(); self.sound.crowd(0.30); self.sound.play("cheer", 0.5, 0.0);
-        self.game = Some(Box::new(Match { g, t: 0.0, style, eye: Vec3::ZERO, at: Vec3::ZERO, called: false, menu: 0, board: false, want: false, turn: (0.0, 0.0), aim: Vec2::Y, after: 9.0, paused: false, close: false, career, note: missed_line(&missed, 6.0), crowd: 0.3, fingers: vec![], glass: false, tape: Default::default(), watch: None }));
+        self.game = Some(Box::new(Match { g, t: 0.0, style, eye: Vec3::ZERO, at: Vec3::ZERO, called: false, menu: 0, board: false, want: false, held: Vec2::ZERO, turn: (0.0, 0.0), aim: Vec2::Y, after: 9.0, paused: false, close: false, career, note: missed_line(&missed, 6.0), crowd: 0.3, fingers: vec![], glass: false, tape: Default::default(), watch: None }));
         self.screen = Screen::Game;
     }
     /// The sound of what just happened, and the announcer's call.
@@ -93,7 +95,7 @@ impl App {
         { let goal = if near { let out = (me - v2(ball.x, ball.y)).normalize_or(-base); let a = base.angle_to(out); let l = [a + 0.42, a - 0.42].map(|x| (x + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU) - std::f32::consts::PI); let l = if m.turn.0.abs() > 0.2 { l.map(|x| x + ((m.turn.0 - x) / std::f32::consts::TAU).round() * std::f32::consts::TAU) } else { l }; /* The shorter way round, unless someone stands in front of the lens there. */ let cost = |x: f32| { let e = me + base.rotate(Vec2::from_angle(x)) * 5.4; let d = (me - e).normalize_or(base); (x - m.turn.0).abs() * 0.35 + m.g.guys.iter().enumerate().filter(|(i, _)| *i != c).map(|(_, g)| { let q = g.p + g.v * 0.25 - e; let n = q.dot(d); let s = q.perp_dot(d).abs(); if n > -0.5 && n < 5.0 { (1.4 - s).max(0.0) } else { 0.0 } }).sum::<f32>() + if e.x.abs() > 27.0 { 1.0 } else { 0.0 } }; if cost(l[0]) < cost(l[1]) { l[0] } else { l[1] } } else { 0.0 };
             let goal = if near && m.after > 0.0 { m.turn.0 } else { goal }; if m.g.phase == Phase::Set { m.turn = (0.0, 0.0); } let w = 5.4; let a = (goal - m.turn.0) * w * w - m.turn.1 * 2.0 * w; m.turn.1 += a * dt; m.turn.0 += m.turn.1 * dt; }
         let (eye, at, fov) = if m.turn.0.abs() > 0.02 && !intro {
-            let k = (m.turn.0.abs() / 1.3).min(1.0); let k = k * k * (3.0 - 2.0 * k); let s = (eye.truncate() - me).rotate(Vec2::from_angle(m.turn.0)); let s = s.normalize_or(base) * (s.length() + (5.4 - s.length()) * k); let e = (me + s).extend(eye.z + (1.75 - eye.z) * k); let e = vec3(e.x.clamp(-28.0, 28.0), e.y, e.z);
+            let k = (m.turn.0.abs() / 1.3).min(1.0); let k = k * k * (3.0 - 2.0 * k); let s = (eye.truncate() - me).rotate(Vec2::from_angle(m.turn.0)); let s = s.normalize_or(base) * (s.length() + (5.4 - s.length()) * k); let e = (me + s).extend(eye.z + (1.75 - eye.z) * k); let e = vec3(e.x.clamp(-27.5, 27.5), e.y.clamp(-57.0, 57.0), e.z);
             let head = me.extend(1.45); let (a, b) = ((head - e).normalize(), (ball - e).normalize_or(Vec3::Y)); let gap = a.angle_between(b).min(1.5); let want = (gap.to_degrees() * 1.25 + 26.0).clamp(46.0, 74.0); let share = 0.5f32.min((want * 0.5 - 9.0).to_radians() / gap.max(0.01)); let mid = a.lerp(b, 0.40f32.max(1.0 - share)).normalize(); let t = e + mid * 6.0;
             (eye.lerp(e, k), at.lerp(t, k), fov + (want - fov) * k) } else { (eye, at, fov) };
         // The set piece: behind the passer, over the ball as it flies, then low beside the catch.
@@ -104,7 +106,7 @@ impl App {
         let (eye, at, fov) = if m.g.phase == Phase::Over && m.g.steal.is_some() { let a = m.g.t * 0.16 - 0.5; let k = v2(a.sin(), -a.cos()) * 6.4; let q = v2(who.x, who.y); ((q + k).extend(1.75), q.extend(1.35), 40.0) } else { (eye, at, fov) }; if m.g.phase == Phase::Over && m.g.steal.is_some() { let k = 1.0 - (-dt * 2.0).exp(); m.eye = m.eye.lerp(eye, k); m.at = m.at.lerp(at, k); }
         let (eye, at) = (m.eye, m.at); let shaken = (eye, at);
         // Stick up is away from the camera.
-        let look = (m.at - m.eye).truncate().normalize_or(Vec2::Y); if stick.length() < 0.1 && m.fingers.iter().all(|f| !f.3 || (f.2 - f.1).length() < 7.0 * u) && !bound || m.turn.0.abs() < 0.05 { m.aim = look; } let look = m.aim; let right = v2(look.y, -look.x);
+        let look = (m.at - m.eye).truncate().normalize_or(Vec2::Y); if m.turn.0.abs() < 0.05 { m.aim = look; } let look = m.aim; let right = v2(look.y, -look.x);
         // --- touch ---
         let mut buttons: Vec<(Pos2, f32, &str, Act)> = vec![]; let mut steer: Option<(Pos2, Vec2)> = None;
         if !recording && !intro && m.g.phase == Phase::Live {
@@ -124,7 +126,8 @@ impl App {
             else if m.g.can_catch() { buttons.push((b(100.0, 100.0), 66.0, "PICK IT", Act::Catch(Grab::High))); }
             else { buttons.extend([(b(100.0, 100.0), 60.0, "HIT", Act::Hit), (b(230.0, 90.0), 48.0, "TACKLE", Act::Tackle), (b(90.0, 230.0), 48.0, "DIVE", Act::Dive)]); if m.g.solo.is_none() { buttons.push((b(220.0, 205.0), 42.0, "SWITCH", Act::Switch)); } }
         }
-        let world = right * stick.x + look * stick.y; m.g.stick = world.clamp_length_max(1.0);
+        // The camera swings under his thumb: he keeps going the way he was until the thumb moves, then up is up again on what he sees.
+        let seen = (m.at - m.eye).truncate().normalize_or(Vec2::Y); let _ = (look, right); let world = thumb(&mut m.held, &mut m.aim, seen, stick); m.g.stick = world.clamp_length_max(1.0);
         // --- the play ---
         let calls = m.g.on_field(); let hurls = m.g.solo.as_ref().is_none_or(|s| s.pos == "QB") && m.g.on_offense();
         if !intro && !m.paused {
@@ -135,9 +138,10 @@ impl App {
             for a in &acts { m.g.act(*a); }
             // A touch slower than life, so there is time to see it and react.
             let dt = dt * PACE[self.save.speed.unwrap_or(1).min(2)]; if m.g.drill.is_some() { let rig = self.rig.clone(); m.g.tick_drill(&rig, dt * 0.5); m.g.tick_drill(&rig, dt * 0.5); } else { let slow = if m.g.steal.is_some_and(|i| m.g.guys[i].back && !matches!(m.g.phase, Phase::Over) && (m.g.guys[i].dive.is_some() || m.g.guys[i].anim.doll.as_ref().is_some_and(|d| d.t < 0.45))) { 0.35 } else { 1.0 }; m.g.tick(&self.rig, dt.min(1.0 / 30.0) * slow); }
-            if let Phase::Dead(t) = m.g.phase { let big = m.g.say.starts_with("Touchdown") || m.g.say.contains("goal"); if t > if big { 5.5 } else { 3.6 } && m.g.calm > 2.6 || t > 9.0 || m.g.steal.is_some() && m.g.calm > 1.5 { m.note = (m.g.say.clone(), 2.5); m.g.advance(); let l = m.g.to_me(&self.rig); if !l.is_empty() { m.note = missed_line(&l, 5.0); } if m.g.phase != Phase::Over { if m.g.solo.is_none() { m.g.pick_plays(None); m.g.line_up(&self.rig); } m.called = false; m.eye = Vec3::ZERO; } } }
+            if let (Phase::Dead(t), None) = (m.g.phase, m.g.review) { let big = m.g.say.starts_with("Touchdown") || m.g.say.contains("goal"); if t > if big { 5.5 } else { 3.6 } && m.g.calm > 2.6 || t > 9.0 || m.g.steal.is_some() && m.g.calm > 1.5 { m.note = (m.g.say.clone(), 2.5); m.g.advance(); let l = m.g.to_me(&self.rig); if !l.is_empty() { m.note = missed_line(&l, 5.0); } if m.g.phase != Phase::Over { if m.g.solo.is_none() { m.g.pick_plays(None); m.g.line_up(&self.rig); } m.called = false; m.eye = Vec3::ZERO; } } }
         }
-        if !m.paused && !intro { m.tape.roll(&m.g, &self.rig, dt * PACE[self.save.speed.unwrap_or(1).min(2)]); if matches!(m.g.phase, Phase::Dead(t) if t > 1.7) && m.g.drill.is_none() && !self.save.no_replays && !m.g.moss && m.tape.big() { m.watch = Some(m.tape.watch()); } }
+        if !m.paused && !intro { m.tape.roll(&m.g, &self.rig, dt * PACE[self.save.speed.unwrap_or(1).min(2)]); if let (Phase::Dead(t), Some(r)) = (m.g.phase, m.g.review) { if t > 1.5 { if self.save.no_replays || !m.tape.ready() { m.g.judge(); } else { m.watch = Some(m.tape.booth(r)); } } }
+            else if matches!(m.g.phase, Phase::Dead(t) if t > 1.7) && m.g.drill.is_none() && !self.save.no_replays && !m.g.moss && m.tape.big() { m.watch = Some(m.tape.watch()); } }
         self.call(&mut m);
         { let g = &m.g; let red = g.at > 80.0; let late = g.quarter >= 4 && g.pts[0].abs_diff(g.pts[1]) <= 8; let deep = matches!(g.ball, Ball::Air { deep: true, .. }); let calm = if g.phase == Phase::Over { 0.95 } else { 0.32 + if red { 0.10 } else { 0.0 } + if late { 0.14 } else { 0.0 } + if deep { 0.20 } else { 0.0 } }; m.crowd += (calm - m.crowd) * dt * if calm > m.crowd { 1.6 } else { 0.22 }; } self.sound.crowd(m.crowd);
         // --- draw ---

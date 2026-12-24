@@ -354,7 +354,7 @@ fn act(men: &[Body], all: &mut [Solid], n: usize, hunts: Option<(usize, Tackle)>
                 let o = &all[o * N + CHEST]; let top = o.at(vec3(0.0, 0.10, 0.12)); want = Some((top + (all[k].x - top).normalize_or(Vec3::Z) * 0.10, 1100.0, 260.0)); }
         }
         // Both hands up for the ball.
-        if let (Some(p), false) = (m.reach, m.tuck) { let side = flat(all[b0 + CHEST].q * Vec3::X) * if q == 0 { 0.085 } else { -0.085 }; let s = all[b0 + ARM + q].x; want = Some((s + (p + side - s).clamp_length_max(0.80 * m.tall), 2300.0, 340.0)); }
+        if let (Some(p), false) = (m.reach, m.tuck) { let side = flat(all[b0 + CHEST].q * Vec3::X) * if q == 0 { 0.085 } else { -0.085 }; let s = all[b0 + ARM + q].x; let c = all[b0 + CHEST].q; let l = c.inverse() * (p - s); let up = (l.z / 0.4).clamp(0.0, 1.0); let p = if m.dived || m.laid { p } else { s + c * l.with_y(l.y.min(-0.15 + 0.20 * up)) }; want = Some((s + (p + side - s).clamp_length_max(0.80 * m.tall), 2300.0, 340.0)); }
         // The one with the ball pulls it in, both hands on it at first.
         if m.tuck && m.down < 1.6 && (q == 1 || m.t < if m.trip.is_some() { 1.25 } else { 0.85 } && m.fight > 0.1 && hunts.is_none()) { let c = &all[b0 + CHEST]; want = Some((c.at(vec3(if q == 1 { -0.09 } else { 0.03 }, -0.23, -0.17) * m.tall), 1500.0, 280.0)); }
         if let Some((to, hard, most)) = want { let ra = all[k].q * tip; let base = all[b0 + CHEST].v; let e = to - all[k].x - ra; let g = (e * hard - (all[k].speed(ra) - base) * 45.0).clamp_length_max(most); all[k].force(ra, g); all[b0 + CHEST].force(Vec3::ZERO, -g); }

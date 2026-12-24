@@ -15,6 +15,7 @@ pub mod phys;
 pub mod picks;
 pub mod play;
 pub mod replay;
+pub mod review;
 pub mod rules;
 pub mod roster;
 pub mod screens;

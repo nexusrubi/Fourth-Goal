@@ -25,6 +25,7 @@ impl Game {
     fn end_down(&mut self) { if self.clock <= 0.0 { self.clock = 0.0; } }
     /// On to the next one, once everyone has seen how this one ended.
     pub fn advance(&mut self) {
+        self.judge(); self.toes = None;
         if let Some((s, at, _)) = self.next.take() { self.has = s; self.at = at; self.down = 1; self.gain = 10f32.min(100.0 - at); }
         if !self.stop { let run = if self.quarter % 2 == 0 && self.clock < 60.0 { 6.0 } else { 17.0 }; self.clock = (self.clock - run).max(0.0); }
         self.play_clock = 25.0; let tied = self.pts[0] == self.pts[1];
