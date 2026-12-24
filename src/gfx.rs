@@ -103,9 +103,8 @@ void main(){
    float sx=vRN.x*s; float side=smoothstep(.80,.84,sx)*step(arm,.004)*step(p.z,1.47); c*=1.-.20*side; c=mix(c,uCol[3].rgb,line(sx,.77,.80)*step(arm,.004)*step(p.z,1.44)*step(1.10,p.z)*.75);
    float yk=p.z-1.515-.05*ax-(vRN.y>0.?.0:.012); float st=line(yk,-.0012,.0012)+.7*line(yk-.007,-.0006,.0006)*step(.5,fract(p.x*160.)); c*=1.-.32*st*near*step(ax,.17)*(1.-num);
    float hem=line(p.z,1.124,1.1255)+line(p.z,1.129,1.1300)*step(.5,fract((p.x+p.y)*150.)); c*=1.-.30*hem*near;
-   // Shield under the collar, tag at the hem
-   if(vRN.y<0.){ vec2 q=vec2(p.x,p.z-1.584)/vec2(.0125,.0160); float w=1.-.55*pow(max(-q.y,0.),2.); if(abs(q.x)<w&&q.y>-1.05&&q.y<.95){ float in1=step(abs(q.x),w-.18)*step(-.80,q.y)*step(q.y,.74); vec3 sh=q.y>.18?vec3(.02,.16,.42):mix(vec3(.80,.05,.12),vec3(.95),step(.5,fract(q.x*1.6+.25))); c=mix(vec3(.96),sh,in1); num=1.; }
-}
+   // Our own patch under the collar: a gold diamond with a ball in it
+   if(vRN.y<0.){ vec2 q=vec2(p.x,p.z-1.584)/vec2(.0135,.0165); float d=abs(q.x)+abs(q.y); if(d<1.){ float b=step(length(q*vec2(1.7,2.6)),1.)*(1.-step(abs(q.y),.05)*step(abs(q.x),.34)); c=d>.80?vec3(.05):mix(vec3(.93,.70,.18),vec3(.05),b); num=1.; } }
    // Knit: tiny holes, seams and folds
    vec2 k=vec2(ax>.2?arm:p.x,p.z)*330.; vec2 f=fract(k*vec2(1.,.62)+vec2(floor(mod(k.y*.62,2.))*.5,0.))-.5; float hole=smoothstep(.34,.16,length(f)); c*=1.-(.30+.25*side)*hole*near*uFine*(1.-num);
    

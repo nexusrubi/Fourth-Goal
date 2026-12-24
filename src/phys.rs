@@ -208,7 +208,7 @@ pub fn run(men: &mut [Body], free: usize, links: &[Link], dt: f32) {
             let (p, q) = near(o.at(o.a), o.at(o.b), u.at(u.a), u.at(u.b)); let d = p - q; let far = d.length(); let deep = o.r + u.r - far - spare; if deep <= 0.0 || far < 1e-6 { continue; }
             let n = d / far; let (p, q) = (p - n * o.r, q + n * u.r); let (ra, rb) = (p - o.x, q - u.x); let moved = (p - o.was(o.q.inverse() * ra)) - (q - u.was(u.q.inverse() * rb));
             // Stops what is coming, and eases out what is already in.
-            let into = (-moved.dot(n)).max(0.0); let push = deep.min(into + 0.7 * H); let j = push / (o.give(ra, n) + u.give(rb, n)); o.shove(ra, n * j); u.shove(rb, -n * j);
+            let into = (-moved.dot(n)).max(0.0); let push = deep.min(into + if own { 2.0 } else { 0.7 } * H); let j = push / (o.give(ra, n) + u.give(rb, n)); o.shove(ra, n * j); u.shove(rb, -n * j);
             let side = moved - n * moved.dot(n); let sl = side.length(); if sl > 1e-7 { let n = side / sl; let j = (sl / (o.give(ra, n) + u.give(rb, n))).min(j * 0.45); o.shove(ra, -n * j); u.shove(rb, n * j); }
             if !own { let (x, y) = (a / N, b / N); men[x].felt += n * j / H; men[y].felt -= n * j / H; for m in [x, y] { men[m].hard = men[m].hard.max(into / H); } if (a % N <= HEAD || (ARM..FORE).contains(&(a % N))) && b % N <= HEAD || b % N <= FORE && a % N <= HEAD { for (m, w) in [(x, y), (y, x)] { if foe[m] == Some(w) || into / H > 1.5 { let t = men[m].t; men[m].hit.get_or_insert(t); } } } }
         }
@@ -222,6 +222,9 @@ pub fn run(men: &mut [Body], free: usize, links: &[Link], dt: f32) {
             // Grass and pads soak things up.
             let k = if o.low() < 0.01 { 1.5 } else { 0.05 }; o.v *= 1.0 - k * 0.5 * H; o.w *= 1.0 - k * H; o.v = o.v.clamp_length_max(14.0); o.w = o.w.clamp_length_max(30.0); if calm { o.v = o.v.clamp_length_max(4.0); o.w = o.w.clamp_length_max(9.0); }
         }
+        // A hand, forearm or foot caught under him comes along with the arm. It is moved, not thrown.
+        for n in 0..free { if men[n].goal.is_some() { continue; } let l = &mut l[n * N..n * N + N]; for k in (FORE..HAND + 2).chain(FOOT..FOOT + 2) { let Some(j) = men[n].j.iter().find(|j| j.c == k) else { continue }; let (p, c) = two(l, j.p, k); let d = p.q.inverse() * (c.q * j.dir); let e = p.q * short(Quat::from_rotation_arc(d.normalize(), j.limit.keep(d, j.dir).normalize())); let a = e.length(); if a < if (HAND..FOOT).contains(&k) { 0.05 } else { 0.15 } { continue; }
+            let most = if k >= FOOT { 25.0 } else { 40.0 } * H; c.q = (Quat::from_scaled_axis(e * most.min(a) / a) * c.q).normalize(); c.x = p.x + p.q * j.rp - c.q * j.rc; c.w = c.w.lerp(p.w, 0.1); } }
         // Living muscles catch a swing before it comes back.
         for n in 0..free { let tone = men[n].tone(); let l = &mut l[n * N..n * N + N]; for j in &men[n].j { let (p, c) = two(l, j.p, j.c); let d = c.w - p.w; let heavy = 1.0 / c.ii.x + c.m * c.a.distance_squared(c.b) * 0.5; let k = (H * (0.9 + 1.3 * (j.hard * tone.max(0.012) / heavy).sqrt())).min(0.6); let (mp, mc) = (1.0 / p.ii.x, 1.0 / c.ii.x); c.w -= d * k * mp / (mp + mc); p.w += d * k * mc / (mp + mc); } }
     }
