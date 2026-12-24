@@ -43,14 +43,14 @@ jobs:
           for i in $(seq 40); do grep -q 'frame 3:' target/try/err.txt && break; sleep 3; done; sleep 40
           # Where it is stuck, if it is.
           cat target/try/err.txt; sample FourthGoal 3 -file target/try/stuck.txt >/dev/null 2>&1 || true; head -c 5000 target/try/stuck.txt || true; pic 1-menu
-          say play 45; pic 2-plays
-          say snap 20; pic 3-live
+          say play 25; pic 2-teams; say go 45; pic 3-plays
+          say snap 20; pic 4-live
           # Leave for another app and come back.
           xcrun simctl launch "$id" com.apple.Preferences; sleep 8
-          xcrun simctl launch "$id" $app; sleep 15; pic 4-back
+          xcrun simctl launch "$id" $app; sleep 15; pic 5-back
           head -c 6000 target/try/err.txt
           grep -E 'frame [0-9]+:' target/try/err.txt | tail -8 | sed 's/^/::notice::/' || true
-          for n in 1-menu 2-plays 3-live 4-back; do [ "$(stat -f %z "target/try/$n.jpg")" -gt 25000 ] || { echo "$n is black"; exit 1; }; done
+          for n in 1-menu 2-teams 3-plays 4-live 5-back; do [ "$(stat -f %z "target/try/$n.jpg")" -gt 25000 ] || { echo "$n is black"; exit 1; }; done
           xcrun simctl spawn "$id" launchctl list | grep $app
       - uses: actions/upload-artifact@v4
         if: always()

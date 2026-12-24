@@ -15,4 +15,9 @@ final class Core {
     /** The path of a clip that just finished, or null. */
     static native String clip();
     static native void given(boolean ok);
+    /** A gamepad: its name, or "" when it is gone, then four stick values and sixteen buttons. */
+    static native void pad(String name, float[] v);
+    /** True once when the game wants a picture from the phone. */
+    static native boolean album();
+    static native void image(byte[] b);
 }

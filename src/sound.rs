@@ -29,14 +29,19 @@ impl Desk {
 }
 struct Out(Arc<Mutex<Desk>>, VecDeque<f32>);
 impl Iterator for Out { type Item = f32; fn next(&mut self) -> Option<f32> { if self.1.is_empty() { let mut d = self.0.lock().unwrap(); for _ in 0..256 { let s = d.next(); self.1.extend(s); } } self.1.pop_front() } }
+#[cfg(not(target_arch = "wasm32"))]
 impl rodio::Source for Out { fn current_frame_len(&self) -> Option<usize> { None } fn channels(&self) -> u16 { 2 } fn sample_rate(&self) -> u32 { RATE } fn total_duration(&self) -> Option<std::time::Duration> { None } }
+/// The mix, for the page to pull from.
+#[cfg(target_arch = "wasm32")] static WEB: Mutex<Option<Arc<Mutex<Desk>>>> = Mutex::new(None);
+#[cfg(target_arch = "wasm32")] pub fn pull(n: usize) -> Vec<f32> { let d = WEB.lock().unwrap(); let Some(d) = &*d else { return vec![0.0; n * 2] }; let mut d = d.lock().unwrap(); (0..n).flat_map(|_| d.next()).collect() }
 pub struct Sound { desk: Arc<Mutex<Desk>>, have: HashMap<&'static str, Clip>, n: usize, busy: f32, song: usize, loading: Arc<Mutex<bool>>, /** The song that just started and how long ago. */ pub now: Option<(usize, f32)> }
 /// Name, artist and the file.
 pub const SONGS: &[(&str, &str, &[u8])] = &[("Hip Hop Beat", "coolrealistic", include_bytes!("../assets/songs/hip-hop-beat.mp3")), ("Mystery Trap Beat", "RokZRooM", include_bytes!("../assets/songs/mystery-trap.mp3"))];
 impl Sound {
     pub fn new(play: bool) -> Sound {
         let desk = Arc::new(Mutex::new(Desk { duck: 1.0, vol: [0.8, 1.0, 1.0], ..Default::default() }));
-        if play { let d = desk.clone(); std::thread::spawn(move || { if let Ok((_o, h)) = rodio::OutputStream::try_default() { if h.play_raw(rodio::source::Source::convert_samples(Out(d, VecDeque::new()))).is_ok() { loop { std::thread::park(); } } } }); }
+        #[cfg(target_arch = "wasm32")] if play { *WEB.lock().unwrap() = Some(desk.clone()); }
+        #[cfg(not(target_arch = "wasm32"))] if play { let d = desk.clone(); std::thread::spawn(move || { if let Ok((_o, h)) = rodio::OutputStream::try_default() { if h.play_raw(rodio::source::Source::convert_samples(Out(d, VecDeque::new()))).is_ok() { loop { std::thread::park(); } } } }); }
         Sound { desk, have: HashMap::new(), n: 0, busy: 0.0, song: 0, loading: Default::default(), now: None }
     }
     fn get(&mut self, n: &str) -> Option<Clip> { let (k, b) = index().get_key_value(n)?; if let Some(c) = self.have.get(k) { return Some(c.clone()); } let c = Arc::new(open(b)?); self.have.insert(k, c.clone()); Some(c) }
@@ -55,10 +60,11 @@ impl Sound {
     }
     /// Keeps songs coming, one after another, this loud. Silence stops them where they are.
     pub fn music(&mut self, vol: f32, dt: f32) {
-        if let Some(n) = &mut self.now { n.1 += dt; } if SONGS.is_empty() { return; } let idle = { let mut d = self.desk.lock().unwrap(); d.tune_want = vol; d.tune.is_none() }; if !idle || vol <= 0.0 || std::mem::replace(&mut *self.loading.lock().unwrap(), true) { return; }
-        if self.song == 0 { self.song = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as usize); } self.song += 1; let k = self.song % SONGS.len(); self.now = Some((k, 0.0)); let (desk, busy) = (self.desk.clone(), self.loading.clone());
+        #[cfg(target_arch = "wasm32")] { if let Some(n) = &mut self.now { n.1 += dt; } if let Some(k) = crate::web::song(vol) { self.now = Some((k, 0.0)); } return; }
+        #[cfg(not(target_arch = "wasm32"))] { if let Some(n) = &mut self.now { n.1 += dt; } if SONGS.is_empty() { return; } let idle = { let mut d = self.desk.lock().unwrap(); d.tune_want = vol; d.tune.is_none() }; if !idle || vol <= 0.0 || std::mem::replace(&mut *self.loading.lock().unwrap(), true) { return; }
+        if self.song == 0 { self.song = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as usize); } self.song += 1; let k = self.song % SONGS.len(); self.now = Some((k, 0.0)); let (desk, busy) = (self.desk.clone(), self.loading.clone());
         // Unpacking a whole song takes a moment, so it happens to one side.
-        std::thread::spawn(move || { let c = open(SONGS[k].2); if let Some(c) = c.filter(|c| !c.is_empty()) { desk.lock().unwrap().tune = Some((Arc::new(c), 0)); *busy.lock().unwrap() = false; } });
+        std::thread::spawn(move || { let c = open(SONGS[k].2); if let Some(c) = c.filter(|c| !c.is_empty()) { desk.lock().unwrap().tune = Some((Arc::new(c), 0)); *busy.lock().unwrap() = false; } }); }
     }
     pub fn mute(&mut self, on: bool) { self.desk.lock().unwrap().off = on; }
     pub fn quiet(&self) -> bool { let d = self.desk.lock().unwrap(); d.talk.is_empty() && d.talking.is_none() }

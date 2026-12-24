@@ -1,0 +1,169 @@
+//! Teams people make themselves, and franchises: a whole team run for years, with trades, signings, a salary cap and a draft.
+use crate::{career::{self, STATS}, look::Look, roster::{self, Player, RATES}, teams::{self, all, base, Kit, Rgb, Team}};
+use serde::{Deserialize, Serialize};
+use base64::Engine;
+fn mix(mut h: u32) -> u32 { h ^= h >> 15; h = h.wrapping_mul(0x2C1B_3C6D); h ^= h >> 12; h = h.wrapping_mul(0x297A_2D39); h ^ (h >> 15) }
+fn dice(seed: u32, k: u32) -> f32 { (mix(seed ^ k.wrapping_mul(0x9E37_79B9)) >> 8) as f32 / 16777216.0 }
+/// Colors to choose from in the team builder.
+pub const PAINT: [&str; 36] = ["FFFFFF", "D9DCE0", "A5ACB4", "6B7178", "2B2E34", "101114", "FFE14A", "FFB612", "C9A24A", "8A6A34", "5A3A1E", "3A1F12", "FF8A3C", "FB4F14", "D8431F", "E0142C", "B0102A", "6E0F22", "FF7FB0", "E0358C", "A02CC8", "5B2C9C", "33175E", "1B1240", "9CD8FF", "4BA3F0", "0A6CD6", "0B3FA8", "0A2560", "071430", "7CF0C8", "12A08A", "08605A", "5AD040", "14803C", "0E4028"];
+pub fn paint(i: usize) -> Rgb { teams::hex(PAINT[i.min(35)]) }
+/// The parts of a uniform he can color, home then away.
+pub const PARTS: [&str; 8] = ["Jersey", "Numbers", "Number edge", "Sleeve stripe", "Second stripe", "Pants", "Pants stripe", "Socks"];
+/// A team someone made. It takes the place of one of the 32 while it is in the league.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Own { pub city: String, pub name: String, pub ab: String, pub place: String, /** Whose spot it takes. */ pub slot: usize, pub on: bool, pub shell: usize, pub mask: usize, pub band: Option<usize>, pub kits: [[usize; 8]; 2], pub flip: bool,
+    /** Pictures he brought in, as PNG in base64: everywhere, on the helmet, and at midfield. */ pub pics: [String; 3], /** Used where there is no picture: one of the 32. */ pub mark: usize, /** Built like this team's stadium. */ pub like: usize, pub seats: usize, pub turf: bool, pub men: Vec<Player> }
+impl Default for Own { fn default() -> Own { Own::new(0, 1) } }
+impl Own {
+    pub fn new(slot: usize, seed: u32) -> Own {
+        let mut o = Own { city: "Legend City".into(), name: "Kings".into(), ab: "LGC".into(), place: "Legend Field".into(), slot, on: true, shell: 5, mask: 7, band: None, kits: [[5, 7, 0, 7, 0, 7, 5, 5], [0, 5, 7, 7, 5, 5, 7, 5]], flip: false, pics: Default::default(), mark: slot, like: slot, seats: 5, turf: true, men: vec![] };
+        if let Some(l) = roster::base().get(slot) { o.men = l.iter().enumerate().map(|(i, p)| { let (first, last) = named(seed.wrapping_add(i as u32 * 131)); let mut p = Player { first, last, tone: String::new(), ..p.clone() }; p.years = p.years.min(12); p }).collect(); } o
+    }
+    pub fn full(&self) -> String { format!("{} {}", self.city, self.name) }
+    pub fn team(&self) -> Team {
+        let b = &base()[self.slot]; let l = &base()[self.like.min(31)]; let k = |k: usize| { let c = self.kits[k].map(paint); Kit { jersey: c[0], num: c[1], edge: c[2], sleeve: [c[3], c[4]], pants: c[5], stripe: c[6], socks: c[7] } };
+        let pic = |i: usize| (!self.pics[i].is_empty()).then(|| base64::engine::general_purpose::STANDARD.decode(&self.pics[i]).ok()).flatten().map(|v| &*v.leak()); let main = pic(0);
+        Team { ab: self.ab.clone(), city: self.city.clone(), name: self.name.clone(), conf: b.conf, div: b.div, shell: paint(self.shell), band: self.band.map(paint), mask: paint(self.mask), home: k(0), away: k(1), flip: self.flip, place: self.place.clone(), roof: l.roof, board: l.board, turf: self.turf, decks: l.decks, seats: paint(self.seats), rate: rate_of(&self.men), pics: [main, pic(1).or(main), pic(2).or(main)], mark: self.mark.min(31), like: self.like.min(31), own: true }
+    }
+}
+/// A name from everyone's first and last names, shuffled.
+pub fn named(seed: u32) -> (String, String) { let l = roster::base(); let n: usize = l.iter().map(|t| t.len()).sum(); let pick = |k: u32| { let mut i = (dice(seed, k) * n as f32) as usize; for t in l { if i < t.len() { return &t[i]; } i -= t.len(); } &l[0][0] }; (pick(1).first.clone(), pick(2).last.clone()) }
+/// How good a list of men is on the field, best eleven each way, in the points the results are worked out from.
+pub fn strength(l: &[Player]) -> f32 {
+    let mut s = 0.0; let mut w = 0.0; for (pos, n, k) in [("QB", 1, 5.0), ("RB", 1, 1.0), ("WR", 3, 1.1), ("TE", 1, 1.0), ("LT", 1, 1.0), ("LG", 1, 0.7), ("C", 1, 0.7), ("RG", 1, 0.7), ("RT", 1, 1.0), ("DE", 2, 1.4), ("DT", 2, 0.9), ("LB", 3, 0.8), ("CB", 3, 1.1), ("S", 2, 0.9)] { let mut o: Vec<u32> = l.iter().filter(|p| p.pos == pos).map(|p| p.ovr.max(45)).collect(); o.sort_by(|a, b| b.cmp(a)); for i in 0..n { s += o.get(i).copied().unwrap_or(50) as f32 * k; w += k; } } s / w }
+/// The same on the scale the 32 are rated on. Fitted to them.
+pub fn rate_of(l: &[Player]) -> f32 { static F: std::sync::OnceLock<(f32, f32, f32)> = std::sync::OnceLock::new(); let (mx, my, k) = *F.get_or_init(|| { let x: Vec<f32> = roster::base().iter().map(|t| strength(t)).collect(); let y: Vec<f32> = base().iter().map(|t| t.rate).collect(); let m = |v: &[f32]| v.iter().sum::<f32>() / v.len() as f32; let (mx, my) = (m(&x), m(&y)); let d = |v: &[f32], m: f32| (v.iter().map(|a| (a - m).powi(2)).sum::<f32>() / v.len() as f32).sqrt(); (mx, my, d(&y, my) / d(&x, mx).max(0.01)) }); my + (strength(l) - mx) * k }
+/// Puts the teams he made in their spots, and a franchise's men on every team. Called whenever either changes.
+pub fn apply(owns: &[Own], f: Option<&Franchise>) {
+    let mut t: Vec<Team> = base().to_vec(); let mut m: Vec<Vec<Player>> = roster::base().to_vec(); for o in owns.iter().filter(|o| o.on && !o.men.is_empty()) { let s = o.slot.min(31); t[s] = o.team(); m[s] = o.men.iter().map(|p| Player { team: s, ..p.clone() }).collect(); }
+    if let Some(f) = f { for i in 0..32 { let l = f.squad(i, owns); if l.len() > 21 { t[i].rate = rate_of(&l); m[i] = l; } } } for l in &mut m { l.sort_by_key(|p| std::cmp::Reverse(p.ovr)); }
+    teams::put(t); roster::put(m);
+}
+/// His overall after a rating changed: what matters where he plays moves it.
+fn worth(p: &Player) -> f32 { let b = p.best(); let mut s = 0.0; let mut w = 0.0; for (i, n) in b.iter().enumerate() { let k = 10.0 - i as f32 * 0.8; s += p.rate(n).unwrap_or(50) as f32 * k; w += k; } s / w }
+pub fn set_rate(p: &mut Player, i: usize, v: u8) { p.rates.resize(STATS.len() + RATES.len(), 50); let a = worth(p); p.rates[i] = v; p.ovr = (p.ovr as f32 + (worth(p) - a) * 1.15).round().clamp(40.0, 99.0) as u32; }
+/// Moves everything he is good at up or down together.
+pub fn set_ovr(p: &mut Player, v: u32) { p.rates.resize(STATS.len() + RATES.len(), 50); let d = v as i32 - p.ovr as i32; for n in p.best() { if let Some(i) = STATS.iter().chain(&RATES).position(|x| x.0 == n) { p.rates[i] = (p.rates[i] as i32 + d).clamp(20, 99) as u8; } } p.ovr = v; }
+/// Where rookies play, about as often as each is drafted.
+const SPOTS: [&str; 26] = ["QB", "RB", "RB", "WR", "WR", "WR", "TE", "LT", "LG", "C", "RG", "RT", "DE", "DE", "DT", "DT", "LB", "LB", "LB", "CB", "CB", "S", "S", "K", "P", "LS"];
+/// How many of each a team carries.
+pub const NEED: [(&str, usize); 17] = [("QB", 2), ("RB", 3), ("WR", 6), ("TE", 3), ("LT", 2), ("LG", 2), ("C", 2), ("RG", 2), ("RT", 2), ("DE", 5), ("DT", 4), ("LB", 6), ("CB", 6), ("S", 4), ("K", 1), ("P", 1), ("LS", 1)];
+/// A young man no one has seen play yet. The same seed is always the same man.
+pub fn rookie(seed: u32) -> Player {
+    let pos = SPOTS[(dice(seed, 7) * 25.99) as usize]; let (first, last) = named(seed); let r = dice(seed, 9); let ovr = (57.0 + r.powf(2.6) * 25.0) as u32;
+    let l: Vec<&Player> = roster::base().iter().flatten().filter(|p| p.pos == pos && !p.rates.is_empty()).collect(); let m = l[(dice(seed, 11) * (l.len() as f32 - 0.01)) as usize]; let mut p = Player { first, last, tone: String::new(), years: 0, depth: 1, num: 1 + (dice(seed, 13) * 98.0) as u32, own: None, ..m.clone() }; set_ovr(&mut p, ovr); p
+}
+/// Someone under contract: who he is, and what has become of him since.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Man { /** Which of the men there at the start, or 0 for a rookie made from the seed. */ pub id: u32, pub seed: u32, pub grow: i8, pub age: u8, /** A year, in hundreds of thousands. */ pub pay: u16, /** Years left. */ pub left: u8 }
+/// What a man of this quality asks for a year.
+pub fn price(p: &Player) -> u16 { let k = ((p.ovr as f32 - 58.0) / 40.0).clamp(0.0, 1.0); let w = match p.pos.as_str() { "QB" => 1.9, "WR" | "DE" | "LT" | "CB" => 1.15, "K" | "P" | "LS" => 0.25, "RB" | "TE" | "S" | "LG" | "RG" | "C" => 0.72, _ => 0.95 }; (9.0 + k.powf(2.7) * 300.0 * w) as u16 }
+/// The most a team may pay in a year, in hundreds of thousands.
+pub const CAP: u32 = 2800;
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Result { pub week: u32, pub foe: usize, pub home: bool, pub us: u32, pub them: u32 }
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Stage { Season, /** Contracts that ran out. */ Sign, Draft }
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Franchise { pub team: usize, pub year: u32, pub week: u32, pub table: Vec<[u32; 2]>, pub left: Vec<usize>, pub over: Option<String>, pub games: Vec<Result>, pub years: Vec<(u32, u32, u32, String)>, pub men: Vec<Vec<Man>>, /** No team. */ pub free: Vec<Man>, /** Still to be drafted, best first. */ pub class: Vec<Man>, pub stage: Stage, /** Which pick of the draft is next. */ pub pick: usize, pub order: Vec<usize>, pub took: Vec<(usize, Man)>, /** To spend on making someone better. */ pub train: u32, pub seed: u64 }
+impl Franchise {
+    pub fn new(team: usize, seed: u64, owns: &[Own]) -> Franchise {
+        let mut f = Franchise { team, year: 2027, week: 1, table: vec![[0; 2]; 32], left: vec![], over: None, games: vec![], years: vec![], men: vec![vec![]; 32], free: vec![], class: vec![], stage: Stage::Season, pick: 0, order: vec![], took: vec![], train: 3, seed: seed | 1 };
+        for t in 0..32 { let own = owns.iter().find(|o| o.on && o.slot == t); let l: &[Player] = match own { Some(o) => &o.men, None => &roster::base()[t] }; for (i, p) in l.iter().enumerate() { let id = if own.is_some() { 1_000_000 + t as u32 * 1000 } else { 1 + t as u32 * 1000 } + i as u32; let s = f.roll() * 1e6; let left = 1 + (f.roll() * 3.99) as u8; f.men[t].push(Man { id, seed: s as u32, grow: 0, age: (22 + p.years).min(44) as u8, pay: price(p), left }); }
+            // Everyone starts under the cap.
+            let sum: u32 = f.men[t].iter().map(|m| m.pay as u32).sum(); if sum > CAP - 120 { let k = (CAP - 120) as f32 / sum as f32; for m in &mut f.men[t] { m.pay = (m.pay as f32 * k).max(8.0) as u16; } } }
+        for _ in 0..60 { let p = f.young(); f.free.push(Man { age: 23 + (p.seed % 9) as u8, ..p }); } f
+    }
+    pub fn roll(&mut self) -> f32 { self.seed ^= self.seed << 13; self.seed ^= self.seed >> 7; self.seed ^= self.seed << 17; (self.seed >> 40) as f32 / 16777216.0 }
+    fn young(&mut self) -> Man { let seed = (self.roll() * 1.6e7) as u32; Man { id: 0, seed, grow: 0, age: 21 + (seed % 3) as u8, pay: 9, left: 4 } }
+    /// The whole of him: name, size and ratings as they are now.
+    pub fn who(&self, m: &Man, owns: &[Own]) -> Player {
+        let mut p = if m.id == 0 { rookie(m.seed) } else { let own = m.id >= 1_000_000; let k = m.id % 1_000_000 - !own as u32; let (t, i) = ((k / 1000) as usize, (k % 1000) as usize); let q = if own { owns.iter().find(|o| o.slot == t).and_then(|o| o.men.get(i)) } else { roster::base().get(t).and_then(|l| l.get(i)) }; q.cloned().unwrap_or_else(|| rookie(m.seed)) };
+        if m.grow != 0 { let v = (p.ovr as i32 + m.grow as i32).clamp(40, 99) as u32; set_ovr(&mut p, v); } p.years = (m.age as u32).saturating_sub(22); p
+    }
+    pub fn squad(&self, t: usize, owns: &[Own]) -> Vec<Player> { self.men[t].iter().map(|m| Player { team: t, ..self.who(m, owns) }).collect() }
+    pub fn paid(&self, t: usize) -> u32 { self.men[t].iter().map(|m| m.pay as u32).sum() }
+    pub fn round(&self) -> String { match self.week { 1..=17 => format!("Week {}", self.week), 18 => "Wild card".into(), 19 => "Divisional round".into(), 20 => "Conference championship".into(), _ => "The big game".into() } }
+    /// The next opponent, and if it is at home.
+    pub fn next(&self) -> Option<(usize, bool)> { if self.over.is_some() { return None; } career::next_for(self.team, self.week, self.year, &self.left) }
+    /// Plays a week, with his own score if he played it himself.
+    pub fn play(&mut self, mine: Option<(u32, u32)>) {
+        if self.over.is_some() { return; } let pairs = if self.week <= 17 { career::slate(self.week, self.year) } else { self.left.chunks(2).map(|c| (c[1], c[0])).collect() }; let mut through = vec![];
+        for (a, h) in pairs { if a == h { through.push(a); continue; } let me = a == self.team || h == self.team; let d = (all()[h].rate - all()[a].rate) * 0.55 + 1.8; let r = [self.roll(), self.roll(), self.roll(), self.roll(), self.roll(), self.roll(), self.roll()]; let (mut x, mut y) = career::points(d, r);
+            if let (true, Some((us, them))) = (me, mine) { (x, y) = if h == self.team { (them, us) } else { (us, them) }; if x == y { if h == self.team { y += 3 } else { x += 3 } } } let win = if x > y { a } else { h };
+            if self.week <= 17 { self.table[win][0] += 1; self.table[a + h - win][1] += 1; } else { through.push(win); } if me { let home = h == self.team; self.games.push(Result { week: self.week, foe: a + h - self.team, home, us: if home { y } else { x }, them: if home { x } else { y } }); self.train += if mine.is_some() { 3 } else { 1 } + (win == self.team) as u32; } }
+        if self.week == 17 { self.left = career::seeds(&self.table); if !self.left.contains(&self.team) { self.over = Some("Missed the playoffs".into()); } } else if self.week > 17 { let inside = self.left.contains(&self.team); self.left = through; if inside && !self.left.contains(&self.team) { self.over = Some(format!("Out in the {}", self.round().to_lowercase())); } else if self.left.len() == 1 && self.left[0] == self.team { self.over = Some("CHAMPIONS".into()); } } self.week += 1;
+    }
+    /// A point of training makes one man a little better. Older men take more.
+    pub fn cost(&self, m: &Man, ovr: u32) -> u32 { 1 + (ovr >= 80) as u32 + (ovr >= 88) as u32 * 2 + (m.age > 29) as u32 }
+    pub fn teach(&mut self, i: usize, owns: &[Own]) -> bool { let m = self.men[self.team][i]; let o = self.who(&m, owns).ovr; let c = self.cost(&m, o); if self.train < c || o >= 99 { return false; } self.train -= c; self.men[self.team][i].grow += 1; true }
+    pub fn cut(&mut self, i: usize) -> bool { if self.men[self.team].len() <= 40 { return false; } let m = self.men[self.team].remove(i); self.free.insert(0, m); true }
+    pub fn sign(&mut self, i: usize, owns: &[Own]) -> std::result::Result<(), &'static str> { let pay = price(&self.who(&self.free[i], owns)); if self.men[self.team].len() >= 60 { return Err("Your roster is full. Cut someone first."); } if self.paid(self.team) + pay as u32 > CAP { return Err("Not enough room under the salary cap."); } let m = self.free.remove(i); self.men[self.team].push(Man { pay, left: 2, ..m }); Ok(()) }
+    /// What a man is worth in a trade: how good, how young, and how hard his spot is to fill.
+    pub fn value(&self, m: &Man, owns: &[Own]) -> f32 { let p = self.who(m, owns); let q = ((p.ovr as f32 - 52.0).max(1.0) / 10.0).powf(3.0); let w = match p.pos.as_str() { "QB" => 2.0, "K" | "P" | "LS" => 0.15, "WR" | "DE" | "CB" | "LT" => 1.2, _ => 1.0 }; q * w * (1.0 - (m.age as f32 - 26.0).max(0.0) * 0.075).max(0.2) + 0.5 }
+    /// His men for theirs. They say no if it isn't good for them.
+    pub fn trade(&mut self, foe: usize, mine: &[usize], theirs: &[usize], owns: &[Own]) -> std::result::Result<(), &'static str> {
+        if mine.is_empty() || theirs.is_empty() { return Err("Pick someone from each team."); } let v = |t: usize, l: &[usize]| l.iter().map(|i| self.value(&self.men[t][*i], owns)).sum::<f32>(); if v(self.team, mine) < v(foe, theirs) * 1.04 { return Err("They said no. Offer them more."); }
+        let pay = |t: usize, l: &[usize]| l.iter().map(|i| self.men[t][*i].pay as u32).sum::<u32>(); if self.paid(self.team) + pay(foe, theirs) > CAP + pay(self.team, mine) { return Err("That puts you over the salary cap."); }
+        let mut take = |t: usize, l: &[usize]| { let mut l = l.to_vec(); l.sort(); l.into_iter().rev().map(|i| self.men[t].remove(i)).collect::<Vec<_>>() }; let me = self.team; let (a, b) = (take(me, mine), take(foe, theirs)); self.men[foe].extend(a); self.men[me].extend(b); Ok(())
+    }
+    /// The season is done: everyone is a year older, better or worse for it, and contracts run down.
+    pub fn finish(&mut self) {
+        let r = self.table[self.team]; self.years.push((self.year, r[0], r[1], self.over.take().unwrap_or_default())); let mut order: Vec<usize> = (0..32).collect(); order.sort_by_key(|t| self.table[*t][0]); self.order = order;
+        for t in 0..32 { for i in 0..self.men[t].len() { let r = self.roll(); let m = &mut self.men[t][i]; m.age += 1; m.left = m.left.saturating_sub(1); m.grow = (m.grow as i32 + if m.age < 25 { (r * 5.0) as i32 - 1 } else if m.age < 29 { (r * 3.0) as i32 - 1 } else if m.age < 33 { (r * 3.0) as i32 - 2 } else { -(r * 4.0) as i32 }).clamp(-30, 30) as i8; } }
+        // The other teams keep the ones worth keeping. The oldest stop.
+        for t in 0..32 { let me = t == self.team; let l = std::mem::take(&mut self.men[t]); for m in l { let r = self.roll(); if m.age > 34 && r < (m.age as f32 - 33.0) * 0.16 { continue; } if m.left == 0 && !me { if r < 0.72 { let pay = price(&rookie_or(self, &m)); self.men[t].push(Man { left: 3, pay, ..m }); } else { self.free.push(m); } } else { self.men[t].push(m); } } }
+        self.free.retain(|m| m.age < 34); self.stage = Stage::Sign; self.class = (0..260).map(|_| self.young()).collect(); let mut c: Vec<(u32, Man)> = self.class.iter().map(|m| (rookie(m.seed).ovr, *m)).collect(); c.sort_by_key(|x| std::cmp::Reverse(x.0)); self.class = c.into_iter().map(|x| x.1).collect();
+    }
+    /// Keeps a man whose contract ran out.
+    pub fn keep(&mut self, i: usize, owns: &[Own]) -> bool { let m = self.men[self.team][i]; let pay = price(&self.who(&m, owns)); if self.paid(self.team) - m.pay as u32 + pay as u32 > CAP { return false; } let m = &mut self.men[self.team][i]; m.pay = pay; m.left = 3; true }
+    /// Everyone not kept is free, and the draft starts.
+    pub fn open_draft(&mut self) { let t = self.team; let (a, b): (Vec<Man>, Vec<Man>) = self.men[t].iter().partition(|m| m.left > 0); self.men[t] = a; self.free.extend(b); self.stage = Stage::Draft; self.pick = 0; self.took.clear(); self.others(); }
+    pub fn turn(&self) -> usize { self.order[self.pick % 32] }
+    /// The other teams pick until it is his turn.
+    pub fn others(&mut self) { while self.stage == Stage::Draft && self.turn() != self.team { let t = self.turn(); let have: Vec<String> = self.men[t].iter().map(|m| rookie_or(self, m).pos).collect(); let best = (0..self.class.len().min(24)).max_by(|a, b| { let s = |i: usize| { let p = rookie(self.class[i].seed); let n = NEED.iter().find(|x| x.0 == p.pos).map_or(2, |x| x.1); p.ovr as f32 - i as f32 * 0.05 + (n as f32 - have.iter().filter(|h| **h == p.pos).count() as f32).clamp(-2.0, 3.0) * 1.5 }; s(*a).total_cmp(&s(*b)) }).unwrap_or(0); self.take(best); } }
+    pub fn take(&mut self, i: usize) { let t = self.turn(); let m = self.class.remove(i); let pay = (90.0 / (1.0 + self.pick as f32 * 0.09)).max(9.0) as u16; let m = Man { pay, left: 4, ..m }; self.took.push((t, m)); self.men[t].push(m); self.pick += 1; if self.pick >= 32 * 7 || self.class.is_empty() { self.begin(); } }
+    /// The next season. Teams that are short fill up from who is left, and the rest are let go.
+    fn begin(&mut self) {
+        let c = std::mem::take(&mut self.class); self.free.splice(0..0, c); self.free.truncate(140);
+        for t in 0..32 { let l: Vec<(Man, Player)> = self.men[t].iter().map(|m| (*m, rookie_or(self, m))).collect(); for (pos, n) in NEED { let have = l.iter().filter(|x| x.1.pos == pos).count(); let few = if t == self.team { 1.max(n / 2) } else { n }; for _ in have..few { if let Some(i) = self.free.iter().position(|m| rookie_or(self, m).pos == pos) { let m = self.free.remove(i); self.men[t].push(Man { left: 1, pay: 9, ..m }); } else { let mut s = self.young(); for _ in 0..400 { if rookie(s.seed).pos == pos { break; } s = self.young(); } self.men[t].push(Man { left: 1, ..s }); } }
+                if t != self.team && have > n + 1 { let mut o: Vec<&(Man, Player)> = l.iter().filter(|x| x.1.pos == pos).collect(); o.sort_by_key(|x| x.1.ovr); let drop: Vec<Man> = o[..have - n - 1].iter().map(|x| x.0).collect(); self.men[t].retain(|m| !drop.contains(m)); self.free.extend(drop); } } }
+        // Down to 60 before the season: the weakest are let go, never the last at his spot.
+        let t = self.team; while self.men[t].len() > 60 { let l: Vec<Player> = self.men[t].iter().map(|m| rookie_or(self, m)).collect(); let Some(i) = (0..l.len()).filter(|i| l.iter().filter(|p| p.pos == l[*i].pos).count() > 1).min_by_key(|i| l[*i].ovr) else { break }; let m = self.men[t].remove(i); self.free.push(m); }
+        self.year += 1; self.week = 1; self.table = vec![[0; 2]; 32]; self.left.clear(); self.games.clear(); self.over = None; self.stage = Stage::Season; self.train += 4;
+    }
+}
+fn rookie_or(f: &Franchise, m: &Man) -> Player { if m.id >= 1_000_000 { let (t, i) = (((m.id - 1_000_000) / 1000) as usize, m.id as usize % 1000); if let Some(p) = roster::everyone().get(t).and_then(|l| l.get(i)) { return p.clone(); } } f.who(m, &[]) }
+/// Gets a picture ready to be a logo: the plain color round it taken away, trimmed, and no bigger than it needs to be.
+pub fn clean(b: &[u8]) -> Option<String> {
+    let mut i = image::load_from_memory(b).ok()?; if i.width() > 640 || i.height() > 640 { i = i.resize(640, 640, image::imageops::FilterType::Triangle); } let mut i = i.to_rgba8(); let (w, h) = i.dimensions(); if w < 8 || h < 8 { return None; }
+    let c = *i.get_pixel(0, 0); let near = |p: &image::Rgba<u8>| (0..3).all(|k| p[k].abs_diff(c[k]) < 34) && p[3] > 200; let corners = [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)];
+    if corners.iter().all(|&(x, y)| near(i.get_pixel(x, y))) { let mut todo: Vec<(u32, u32)> = (0..w).flat_map(|x| [(x, 0), (x, h - 1)]).chain((0..h).flat_map(|y| [(0, y), (w - 1, y)])).collect(); while let Some((x, y)) = todo.pop() { if !near(i.get_pixel(x, y)) { continue; } i.get_pixel_mut(x, y)[3] = 0; if x > 0 { todo.push((x - 1, y)); } if y > 0 { todo.push((x, y - 1)); } if x + 1 < w { todo.push((x + 1, y)); } if y + 1 < h { todo.push((x, y + 1)); } } }
+    let (mut a, mut z) = ((w, h), (0, 0)); for (x, y, p) in i.enumerate_pixels() { if p[3] > 24 { a = (a.0.min(x), a.1.min(y)); z = (z.0.max(x), z.1.max(y)); } } if z.0 <= a.0 || z.1 <= a.1 { return None; }
+    let cut = image::imageops::crop_imm(&i, a.0, a.1, z.0 - a.0 + 1, z.1 - a.1 + 1).to_image(); let s = cut.width().max(cut.height()); let mut sq = image::RgbaImage::new(s, s); image::imageops::overlay(&mut sq, &cut, ((s - cut.width()) / 2) as i64, ((s - cut.height()) / 2) as i64); let out = image::imageops::resize(&sq, 256, 256, image::imageops::FilterType::CatmullRom);
+    let mut v = std::io::Cursor::new(vec![]); out.write_to(&mut v, image::ImageFormat::Png).ok()?; Some(base64::engine::general_purpose::STANDARD.encode(v.into_inner()))
+}
+/// Asking the phone, page or computer for a picture, and where it lands.
+pub mod album { use std::sync::{atomic::{AtomicBool, Ordering::Relaxed}, Mutex};
+    static WANT: AtomicBool = AtomicBool::new(false); static GOT: Mutex<Option<Vec<u8>>> = Mutex::new(None);
+    pub fn ask() { *GOT.lock().unwrap() = None;
+        #[cfg(target_arch = "wasm32")] { crate::web::album(); }
+        #[cfg(any(windows, target_os = "macos"))] { std::thread::spawn(|| if let Some(p) = rfd::FileDialog::new().add_filter("Pictures", &["png", "jpg", "jpeg"]).pick_file() { if let Ok(b) = std::fs::read(p) { give(b); } }); }
+        WANT.store(true, Relaxed); }
+    /// The phone's shell looks here each frame and opens its photo picker.
+    pub fn wanted() -> bool { WANT.swap(false, Relaxed) }
+    pub fn give(b: Vec<u8>) { *GOT.lock().unwrap() = Some(b); }
+    pub fn take() -> Option<Vec<u8>> { GOT.lock().unwrap().take() }
+}
+#[cfg(test)] mod t { use super::*;
+    #[test] fn ten_years() {
+        for seed in [5u64, 91] { let mut f = Franchise::new(8, seed, &[]); let sums: Vec<u32> = (0..32).map(|t| f.paid(t)).collect(); println!("pay {:?}", (sums.iter().min(), sums.iter().max())); assert!(sums.iter().all(|s| *s <= CAP)); let mut best = vec![];
+            for y in 0..10 { while f.over.is_none() && f.next().is_some() || f.week <= 17 { f.play(None); } while f.over.is_none() { f.play(None); } assert_eq!(f.table.iter().map(|t| t[0]).sum::<u32>(), 272, "year {y}"); f.finish(); let l: Vec<usize> = (0..f.men[8].len()).filter(|i| f.men[8][*i].left == 0).collect(); for i in l { f.keep(i, &[]); } f.open_draft(); let mut n = 0; while f.stage == Stage::Draft { assert_eq!(f.turn(), 8); f.take(0); n += 1; if f.stage == Stage::Draft { f.others(); } } assert_eq!(n, 7);
+                for t in 0..32 { let s = f.squad(t, &[]); assert!(s.len() >= 40 && s.len() < 90, "{} men", s.len()); for (pos, _) in NEED.iter().filter(|n| n.0 != "LS") { assert!(s.iter().any(|p| p.pos == *pos), "team {t} has no {pos}"); } } let all: Vec<f32> = (0..32).map(|t| strength(&f.squad(t, &[]))).collect(); best.push(all.iter().sum::<f32>() / 32.0); }
+            println!("league quality {best:.1?}"); assert!(best.iter().all(|b| (66.0..88.0).contains(b))); let s = serde_json::to_string(&f).unwrap(); println!("save {} KB", s.len() / 1024); assert!(s.len() < 400_000); let _: Franchise = serde_json::from_str(&s).unwrap(); }
+    }
+    #[test] fn trades_are_fair() { let mut f = Franchise::new(8, 5, &[]); let v = |f: &Franchise, t: usize| { let mut l: Vec<usize> = (0..f.men[t].len()).collect(); l.sort_by(|a, b| f.value(&f.men[t][*b], &[]).total_cmp(&f.value(&f.men[t][*a], &[]))); l }; let (a, b) = (v(&f, 8), v(&f, 3)); assert!(f.trade(3, &[*a.last().unwrap()], &[b[0]], &[]).is_err()); let n = f.men[8].len(); assert!(f.trade(3, &[a[0]], &[*b.last().unwrap()], &[]).is_ok()); assert_eq!(f.men[8].len(), n); }
+    #[test] fn a_picture_becomes_a_logo() { let mut i = image::RgbImage::from_pixel(300, 200, image::Rgb([255, 255, 255])); for y in 60..140 { for x in 100..220 { i.put_pixel(x, y, image::Rgb([200, 20, 30])); } } let mut v = std::io::Cursor::new(vec![]); i.write_to(&mut v, image::ImageFormat::Png).unwrap(); let s = clean(&v.into_inner()).unwrap(); let b = base64::engine::general_purpose::STANDARD.decode(s).unwrap(); let o = image::load_from_memory(&b).unwrap().to_rgba8(); assert_eq!(o.dimensions(), (256, 256)); assert!(o.get_pixel(128, 128)[3] == 255 && o.get_pixel(128, 4)[3] == 0 && o.get_pixel(3, 128)[0] > 180); assert!(clean(b"no picture").is_none()); }
+    #[test] fn my_team_joins() { let mut o = Own::new(4, 77); o.name = "Testers".into(); let t = o.team(); assert_eq!(t.full(), "Legend City Testers"); assert!((rate_of(&o.men) - base()[4].rate).abs() < 14.0); let mut p = o.men[0].clone(); let was = p.ovr; set_ovr(&mut p, 99); assert!(p.ovr == 99 && was < 99); let s = serde_json::to_string(&o).unwrap(); let b: Own = serde_json::from_str(&s).unwrap(); assert_eq!(b.men.len(), o.men.len()); let _ = Look::default(); }
+}

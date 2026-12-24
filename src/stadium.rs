@@ -28,12 +28,12 @@ impl Shape {
     }
 }
 /// A rounded rectangle round the field. `out` is how far it lies from the sidelines.
-fn ring(out: f32, n: usize) -> Vec<(Vec2, Vec2)> {
-    let (w, l) = (HW + 7.5 + out, HL + 6.5 + out); let r = 15.0 + out * 0.86;
+fn ring(out: f32, n: usize, round: (f32, f32)) -> Vec<(Vec2, Vec2)> {
+    let (w, l) = (HW + 7.5 + out, HL + 6.5 + out); let r = (round.0 + out * 0.86).min(w - 0.5); let e = round.1;
     (0..n).map(|i| {
         let t = i as f32 / n as f32 * TAU; let (s, c) = t.sin_cos();
         // Square-ish corners: more even steps round the bends.
-        let d = vec2(c.signum() * c.abs().powf(0.62), s.signum() * s.abs().powf(0.62));
+        let d = vec2(c.signum() * c.abs().powf(e), s.signum() * s.abs().powf(e));
         let q = vec2(d.x * w, d.y * l); let k = vec2((q.x.abs() - (w - r)).max(0.0), (q.y.abs() - (l - r)).max(0.0));
         let p = if k.x > 0.0 && k.y > 0.0 { let e = k.normalize() * r; vec2((w - r + e.x) * q.x.signum(), (l - r + e.y) * q.y.signum()) } else { let m = (q.x.abs() / w).max(q.y.abs() / l); q / m };
         (p, Vec2::ZERO)
@@ -56,12 +56,12 @@ pub fn open() -> Shape {
 }
 pub fn build(t: &Team) -> Shape {
     let mut s = Shape::default();
-    let (main, second) = (t.main(), t.second());
+    let (main, second) = (t.main(), t.second()); let pl = crate::places::plan(&crate::teams::base()[t.like.min(31)].ab);
     // Field and what lies around it.
     let g = 75.0; let l = HL + 32.0;
     s.quad([vec3(-g, -l, 0.0), vec3(g, -l, 0.0), vec3(g, l, 0.0), vec3(-g, l, 0.0)], if t.turf { [0.0, 1.0, 0.0] } else { [0.0, 0.0, 0.0] }, [[0.0; 2]; 4], 1.0);
     const N: usize = 96;
-    let at = |out: f32| ring(out, N);
+    let at = |out: f32| ring(out, N, pl.round);
     // Wall round the field, with boards on it.
     let low = 1.25; let base = at(0.0);
     let long = |r: &[(Vec2, Vec2)]| { let mut d = vec![0.0]; for i in 0..N { d.push(d[i] + r[i].0.distance(r[(i + 1) % N].0)); } d };
@@ -69,14 +69,14 @@ pub fn build(t: &Team) -> Shape {
     for i in 0..N { let (a, b) = (base[i].0, base[(i + 1) % N].0); s.quad([b.extend(0.0), a.extend(0.0), a.extend(low), b.extend(low)], main, [[d0[i + 1], 0.0], [d0[i], 0.0], [d0[i], 1.0], [d0[i + 1], 1.0]], 8.0); }
     // Decks of seats. Each row is a step, with a strip of fans standing on it.
     let (mut out, mut z) = (0.0, low);
-    let plan: Vec<(usize, f32, f32, f32)> = match t.decks { 2 => vec![(34, 0.86, 0.40, 0.0), (22, 0.86, 0.60, 5.0)], 4 => vec![(20, 0.86, 0.42, 0.0), (12, 0.84, 0.56, 4.4), (12, 0.84, 0.64, 4.6), (16, 0.84, 0.74, 5.0)], _ => vec![(26, 0.86, 0.42, 0.0), (13, 0.84, 0.58, 5.0), (20, 0.84, 0.72, 5.4)] };
-    let open_end = matches!(t.ab.as_str(), "SEA" | "PIT" | "CAR" | "CLE");
+    let plan = pl.decks; let mids: Vec<Vec2> = { let r = at(8.0); (0..N).map(|i| r[i].0.lerp(r[(i + 1) % N].0, 0.5)).collect() };
+    // How far out and how high the stands really go at each step round.
+    let mut tops = vec![(0.0f32, low); N]; let gone = |deck: usize, i: usize| deck > 0 && pl.open(deck, mids[i]);
     for (deck, &(rows, tread, rise, gap)) in plan.iter().enumerate() {
-        let skips = |y: f32| open_end && deck == plan.len() - 1 && deck > 0 && y > HL + 3.0;
         if deck > 0 {
             // Suites and a ribbon board under the next deck.
             let front = out - 4.4; let (r, q) = (at(front), at(out)); let d = long(&r);
-            for i in 0..N { let j = (i + 1) % N; let skip = open_end && deck == plan.len() - 1 && r[i].0.y > HL + 3.0; if skip { continue; }
+            for i in 0..N { let j = (i + 1) % N; if gone(deck, i) { continue; }
                 let (a, b) = (r[i].0, r[j].0); let (a2, b2) = (q[i].0, q[j].0);
                 s.quad([b2.extend(z), a2.extend(z), a2.extend(z + gap - 1.2), b2.extend(z + gap - 1.2)], [1.0, 0.86, 0.62], [[d[i + 1], 0.0], [d[i], 0.0], [d[i], 1.0], [d[i + 1], 1.0]], 9.0);
                 s.quad([b.extend(z + gap - 1.2), a.extend(z + gap - 1.2), a.extend(z + gap), b.extend(z + gap)], main, [[d[i + 1], 0.0], [d[i], 0.0], [d[i], 1.0], [d[i + 1], 1.0]], 4.0);
@@ -89,15 +89,17 @@ pub fn build(t: &Team) -> Shape {
             z += gap; out = front;
         }
         // A glass front with a steel rail along the first row.
-        { let r = at(out + 0.10); let h = if deck == 0 { 0.55 } else { 0.95 }; for i in 0..N { if skips(r[i].0.y) { continue; } let (a, b) = (r[i].0, r[(i + 1) % N].0); s.bar(a.extend(z + h), b.extend(z + h), 0.035, [0.72, 0.74, 0.77], 0.0); for k in 0..3 { let p = a.lerp(b, k as f32 / 3.0); s.bar(p.extend(z), p.extend(z + h), 0.022, [0.6, 0.62, 0.65], 0.0); } } }
+        { let r = at(out + 0.10); let h = if deck == 0 { 0.55 } else { 0.95 }; for i in 0..N { if gone(deck, i) { continue; } let (a, b) = (r[i].0, r[(i + 1) % N].0); s.bar(a.extend(z + h), b.extend(z + h), 0.035, [0.72, 0.74, 0.77], 0.0); for k in 0..3 { let p = a.lerp(b, k as f32 / 3.0); s.bar(p.extend(z), p.extend(z + h), 0.022, [0.6, 0.62, 0.65], 0.0); } } }
         let mut r = at(out); let mut d = long(&r); let back = out + rows as f32 * tread; let gate = rows / 3;
         for row in 0..rows {
             // Under the deck above it is darker the further back you sit.
             let k = if deck + 1 < plan.len() { let x = ((out - (back - 8.5)) / 8.0).clamp(0.0, 1.0); 1.0 - 0.62 * x * x * (3.0 - 2.0 * x) } else { 1.0 }; let dim = |c: Rgb| c.map(|x| x * k.sqrt());
             let r2 = at(out + tread); let d2 = long(&r2); let up = z + rise;
             for i in 0..N { let j = (i + 1) % N;
-                if open_end && deck == plan.len() - 1 && deck > 0 && r[i].0.y > HL + 3.0 { continue; }
-                let (a, b, a2, b2) = (r[i].0, r[j].0, r2[i].0, r2[j].0);
+                let last = deck + 1 == plan.len(); let short = |i: usize| gone(deck, i) || last && pl.wave > 0.0 && row as f32 > rows as f32 * pl.rim(mids[i]); if short(i) { continue; }
+                let (a, b, a2, b2) = (r[i].0, r[j].0, r2[i].0, r2[j].0); tops[i] = (out + tread, up);
+                // A wall where a deck ends.
+                if deck > 0 { let foot = z - row as f32 * rise * 0.55 - 1.4; if short((i + N - 1) % N) { s.plain([a.extend(foot), a2.extend(foot), a2.extend(up + 0.9), a.extend(z + 0.9)], [0.34, 0.35, 0.38], 0.0); } if short(j) { s.plain([b2.extend(foot), b.extend(foot), b.extend(z + 0.9), b2.extend(up + 0.9)], [0.34, 0.35, 0.38], 0.0); } }
                 // Ways in: a doorway through the seats, with a wall round it.
                 if i % 6 == 3 && (gate..gate + 5).contains(&row) {
                     if row == gate { let f = at(out + 5.0 * tread); let (c, e) = (f[i].0, f[j].0); let zz = z + 5.0 * rise; let w = [0.50, 0.51, 0.53]; let top = zz + 0.95;
@@ -108,7 +110,7 @@ pub fn build(t: &Team) -> Shape {
                     continue;
                 }
                 s.quad([b.extend(z), b2.extend(z), a2.extend(z), a.extend(z)], dim(CONC), [[d[i + 1], 0.0], [d2[i + 1], 1.0], [d2[i], 1.0], [d[i], 0.0]], 6.0);
-                s.quad([b2.extend(z), a2.extend(z), a2.extend(up), b2.extend(up)], dim(t.seats), [[d2[i + 1], 0.0], [d2[i], 0.0], [d2[i], 1.0], [d2[i + 1], 1.0]], 6.0);
+                s.quad([b2.extend(z), a2.extend(z), a2.extend(up), b2.extend(up)], dim(pl.seat(t, i, row, rows, deck, N)), [[d2[i + 1], 0.0], [d2[i], 0.0], [d2[i], 1.0], [d2[i + 1], 1.0]], 6.0);
                 let (am, bm) = (a.lerp(a2, 0.6), b.lerp(b2, 0.6));
                 s.quad([bm.extend(z), am.extend(z), am.extend(z + 1.32), bm.extend(z + 1.32)], [k, 0.0, 0.0], [[d2[i + 1], 0.0], [d2[i], 0.0], [d2[i], 1.0], [d2[i + 1], 1.0]], 20.0 + (row + deck * 40) as f32);
             }
@@ -116,8 +118,8 @@ pub fn build(t: &Team) -> Shape {
         }
     }
     // Outer wall.
-    let (r, top) = (at(out), z + 2.4); let d = long(&r);
-    for i in 0..N { let j = (i + 1) % N; if open_end && r[i].0.y > HL + 3.0 { continue; } let (a, b) = (r[i].0, r[j].0); s.quad([b.extend(z), a.extend(z), a.extend(top), b.extend(top)], [0.24, 0.25, 0.27], [[d[i + 1], 0.0], [d[i], 0.0], [d[i], 1.0], [d[i + 1], 1.0]], 0.0); }
+    for i in 0..N { let j = (i + 1) % N; let (o, h) = tops[i]; let r = at(o); let (a, b) = (r[i].0, r[j].0); let d = i as f32 * 3.6; let top = h + 2.4; s.quad([b.extend(h), a.extend(h), a.extend(top), b.extend(top)], if o < out - 1.0 { main } else { [0.24, 0.25, 0.27] }, [[d + 3.6, 0.0], [d, 0.0], [d, 1.0], [d + 3.6, 1.0]], if o < out - 1.0 { 8.0 } else { 0.0 }); }
+    let end = [1.0f32, -1.0].map(|y| (0..N).filter(|i| mids[*i].y * y > HL + 3.0 && mids[*i].x.abs() < 12.0).map(|i| tops[i]).fold((0.0f32, 0.0f32), |a, b| if b.1 > a.1 { b } else { a }));
     // Big screens.
     let screen = |s: &mut Shape, m: Vec3, w: f32, h: f32, to: Vec2| { let f = to.normalize(); let x = vec3(-f.y, f.x, 0.0); let u = Vec3::Z; let n = f.extend(0.0);
         s.quad([m - x * w - u * h, m + x * w - u * h, m + x * w + u * h, m - x * w + u * h].map(|p| p + n * 0.35), [0.0; 3], [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]], 5.0);
@@ -125,7 +127,7 @@ pub fn build(t: &Team) -> Shape {
     let inside = t.roof == Roof::Dome || t.roof == Roof::Glass || t.roof == Roof::Canopy;
     let roof_z = z + if inside { 13.0 } else { 9.0 };
     match t.board {
-        Board::Ends => for y in [-1.0, 1.0] { let big = if y > 0.0 { 1.0 } else { 0.82 }; let zz = if inside { z + 3.0 } else { z + 9.5 }; screen(&mut s, vec3(0.0, y * (HL + 6.5 + out - if inside { 9.0 } else { 0.0 }), zz), 24.0 * big, 7.0 * big, vec2(0.0, -y)); if !inside { for x in [-17.0, 17.0] { s.bar(vec3(x * big, y * (HL + 7.5 + out), z - 3.0), vec3(x * big, y * (HL + 7.5 + out), z + 9.0), 0.55, CONC, 0.0); } } },
+        Board::Ends => for y in [-1.0, 1.0] { let (out, z) = end[if y > 0.0 { 0 } else { 1 }]; let big = if y > 0.0 { 1.0 } else { 0.82 }; let zz = if inside { z + 3.0 } else { z + 9.5 }; screen(&mut s, vec3(0.0, y * (HL + 6.5 + out - if inside { 9.0 } else { 0.0 }), zz), 24.0 * big, 7.0 * big, vec2(0.0, -y)); if !inside { for x in [-17.0, 17.0] { s.bar(vec3(x * big, y * (HL + 7.5 + out), z - 3.0), vec3(x * big, y * (HL + 7.5 + out), z + 9.0), 0.55, CONC, 0.0); } } },
         Board::Corner => for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] { let p = vec2(x * (HW + out * 0.80), y * (HL + out * 0.66)); screen(&mut s, p.extend(z + 7.0), 15.0, 5.4, -p); },
         Board::Hung => { for x in [-1.0, 1.0] { screen(&mut s, vec3(x * 7.5, 0.0, 31.0), 27.0, 6.6, vec2(x, 0.0)); } for y in [-1.0, 1.0] { screen(&mut s, vec3(0.0, y * 27.5, 31.0), 7.0, 6.2, vec2(0.0, y)); } for x in [-6.0, 6.0] { for y in [-20.0, 20.0] { s.bar(vec3(x, y, 37.0), vec3(x, y, roof_z + 6.0), 0.18, CONC, 0.0); } } }
         Board::Halo => { let (a, b) = (26.0, 45.0); const M: usize = 64; let q = |i: usize, k: f32| { let t = i as f32 / M as f32 * TAU; vec2(t.cos() * a * k, t.sin() * b * k) }; let h = z + 1.0;
@@ -139,9 +141,9 @@ pub fn build(t: &Team) -> Shape {
     match t.roof {
         Roof::Open | Roof::Ring => {
             let dep = if t.roof == Roof::Ring { 24.0 } else { 0.0 };
-            if dep > 0.0 { let inn = at(out - dep); for i in 0..N { let j = (i + 1) % N; if open_end && edge[i].0.y > HL + 3.0 { continue; } let (a, b, a2, b2) = (edge[i].0, edge[j].0, inn[i].0, inn[j].0); let (h, h2) = (z + 8.0, z + 13.0); s.plain([a.extend(h), b.extend(h), b2.extend(h2), a2.extend(h2)], [0.86, 0.88, 0.9], 0.0); s.plain([a2.extend(h2 - 0.6), b2.extend(h2 - 0.6), b.extend(h - 0.6), a.extend(h - 0.6)], [0.55, 0.57, 0.6], 0.0); s.plain([a2.extend(h2 - 0.6), b2.extend(h2 - 0.6), b2.extend(h2), a2.extend(h2)], [1.0, 1.0, 1.0], 0.0); if i % 6 == 0 { s.bar(a.extend(z), a.extend(h), 0.4, CONC, 0.0); s.bar(a.extend(h + 7.0), a2.extend(h2), 0.16, [0.9; 3], 0.0); s.bar(a.extend(h), a.extend(h + 7.0), 0.3, [0.9; 3], 0.0); } if i % 3 == 0 { let m = a2.lerp(b2, 0.5); s.block(m.extend(h2 - 0.9), vec3(0.9, 0.9, 0.2), [1.0, 0.98, 0.92], 3.0); } } }
+            if dep > 0.0 { let inn = at(out - dep); for i in 0..N { let j = (i + 1) % N; let (a, b, a2, b2) = (edge[i].0, edge[j].0, inn[i].0, inn[j].0); let (h, h2) = (z + 8.0, z + 13.0); s.plain([a.extend(h), b.extend(h), b2.extend(h2), a2.extend(h2)], [0.58, 0.60, 0.63], 0.0); s.plain([a2.extend(h2 - 0.6), b2.extend(h2 - 0.6), b.extend(h - 0.6), a.extend(h - 0.6)], [0.55, 0.57, 0.6], 0.0); s.plain([a2.extend(h2 - 0.6), b2.extend(h2 - 0.6), b2.extend(h2), a2.extend(h2)], [1.0, 1.0, 1.0], 0.0); if i % 6 == 0 { s.bar(a.extend(z), a.extend(h), 0.4, CONC, 0.0); s.bar(a.extend(h + 7.0), a2.extend(h2), 0.16, [0.9; 3], 0.0); s.bar(a.extend(h), a.extend(h + 7.0), 0.3, [0.9; 3], 0.0); } if i % 3 == 0 { let m = a2.lerp(b2, 0.5); s.block(m.extend(h2 - 0.9), vec3(0.9, 0.9, 0.2), [1.0, 0.98, 0.92], 3.0); } } }
             else { // Light towers.
-                for i in 0..8 { let a = (i as f32 + 0.5) / 8.0 * TAU; let p = vec2(a.cos().signum() * a.cos().abs().powf(0.7) * (HW + 9.0 + out), a.sin().signum() * a.sin().abs().powf(0.7) * (HL + 8.0 + out)); if open_end && p.y > HL + 25.0 { continue; } let h = z + 17.0; let f = (-p).normalize(); let x = vec3(-f.y, f.x, 0.0);
+                for i in 0..8 { let a = (i as f32 + 0.5) / 8.0 * TAU; let p = vec2(a.cos().signum() * a.cos().abs().powf(0.7) * (HW + 9.0 + out), a.sin().signum() * a.sin().abs().powf(0.7) * (HL + 8.0 + out)); let h = z + 17.0; let f = (-p).normalize(); let x = vec3(-f.y, f.x, 0.0);
                     s.bar(p.extend(z - 6.0), p.extend(h), 0.55, [0.6, 0.62, 0.65], 0.0); s.bar(p.extend(z - 6.0) + x * 5.0, p.extend(h), 0.25, [0.6, 0.62, 0.65], 0.0); s.bar(p.extend(z - 6.0) - x * 5.0, p.extend(h), 0.25, [0.6, 0.62, 0.65], 0.0);
                     for u in -5..=5 { for v in 0..4 { let c = p.extend(h - 2.0 + v as f32 * 1.45) + x * u as f32 * 1.5 + f.extend(-0.35) * 0.6; let (a, b) = (x * 0.62, vec3(0.0, 0.0, 0.58) + f.extend(0.0) * 0.2); s.plain([c - a - b, c + a - b, c + a + b, c - a + b], [1.0, 0.98, 0.92], 3.0); } } s.plain([p.extend(h - 3.0) + x * 9.0, p.extend(h - 3.0) - x * 9.0, p.extend(h + 3.5) - x * 9.0, p.extend(h + 3.5) + x * 9.0], DARK, 0.0); }
             }
@@ -168,15 +170,9 @@ pub fn build(t: &Team) -> Shape {
     }
     for x in [-1.0, 1.0] { for i in -3..=3 { let p = vec3(x * (HW + 5.6), i as f32 * 5.2, 0.0); s.block(p + Vec3::Z * 0.44, vec3(0.28, 2.3, 0.04), if x < 0.0 { main } else { [0.8, 0.8, 0.82] }, 0.0); s.block(p + vec3(x * 0.3, 0.0, 0.75), vec3(0.03, 2.3, 0.16), if x < 0.0 { main } else { [0.8, 0.8, 0.82] }, 0.0); for y in [-2.0, 2.0] { s.block(p + vec3(0.0, y, 0.2), vec3(0.2, 0.05, 0.2), DARK, 0.0); } } }
     sideline(&mut s, t);
-    // What makes some of them look like themselves.
-    match t.ab.as_str() {
-        "LV" => { let p = vec3(0.0, HL + 24.0, 0.0); for k in 0..14 { let (a, b) = (k as f32 / 14.0, (k + 1) as f32 / 14.0); let r = |u: f32| 3.4 - 2.2 * (u * PI).sin() * (1.0 - u * 0.3); for i in 0..16 { let (q, w) = (i as f32 / 16.0 * TAU, (i + 1) as f32 / 16.0 * TAU); let e = |t: f32, u: f32| p + vec3(t.cos() * r(u), t.sin() * r(u), u * 26.0); s.plain([e(q, a), e(w, a), e(w, b), e(q, b)], [0.12, 0.12, 0.14], 0.0); } } s.block(p + Vec3::Z * 27.5, vec3(1.0, 1.0, 1.5), [1.0, 0.55, 0.15], 3.0); }
-        "CHI" => for x in [-1.0, 1.0] { for i in -12..=12 { let p = vec3(x * (HW + out + 12.0), i as f32 * 5.0, 0.0); s.bar(p, p + Vec3::Z * (z + 6.0), 1.0, [0.82, 0.79, 0.70], 0.0); } s.block(vec3(x * (HW + out + 12.0), 0.0, z + 7.6), vec3(2.0, 63.0, 1.5), [0.82, 0.79, 0.70], 0.0); },
-        "TB" => { let p = vec3(0.0, HL + 21.0, 9.0); s.block(p, vec3(11.0, 3.2, 1.7), [0.36, 0.20, 0.10], 0.0); s.block(p + vec3(8.5, 0.0, 2.8), vec3(2.5, 2.9, 1.4), [0.40, 0.23, 0.12], 0.0); for x in [-6.0, 0.0, 6.0] { s.bar(p + vec3(x, 0.0, 1.0), p + vec3(x, 0.0, 17.0), 0.25, [0.45, 0.28, 0.15], 0.0); for h in [6.0, 11.0] { s.plain([p + vec3(x - 2.4, -0.5, h - 1.9), p + vec3(x + 2.4, -0.5, h - 1.9), p + vec3(x + 2.0, -0.5, h + 1.9), p + vec3(x - 2.0, -0.5, h + 1.9)], [0.93, 0.92, 0.88], 0.0); } } }
-        "DAL" => for y in [-24.0, 24.0] { for i in 0..24 { let q = |i: usize| { let a = i as f32 / 24.0 * PI; vec3(-a.cos() * (HW + out + 4.0), y, roof_z - 4.0 + a.sin() * 22.0) }; s.bar(q(i), q(i + 1), 1.1, [0.88, 0.89, 0.91], 0.0); } },
-        "NE" => { let p = vec3(HW + 24.0, HL + 26.0, 0.0); s.bar(p, p + Vec3::Z * 44.0, 2.4, [0.86, 0.85, 0.82], 0.0); s.bar(p + Vec3::Z * 44.0, p + Vec3::Z * 48.0, 1.9, [1.0, 0.9, 0.6], 3.0); s.bar(p + Vec3::Z * 48.0, p + Vec3::Z * 49.0, 2.7, DARK, 0.0); }
-        _ => {}
-    }
+    crate::places::shell(&mut s, t, &tops, &|o| at(o).into_iter().map(|x| x.0).collect(), 2.4);
+    crate::places::around(&mut s, t, &pl, out, z, [end[0].1, end[1].1], roof_z);
+    if t.like == crate::teams::by("DAL") { for y in [-24.0, 24.0] { for i in 0..24 { let q = |i: usize| { let a = i as f32 / 24.0 * PI; vec3(-a.cos() * (HW + out + 4.0), y, roof_z - 4.0 + a.sin() * 22.0) }; s.bar(q(i), q(i + 1), 1.1, [0.88, 0.89, 0.91], 0.0); } } }
     s
 }
 

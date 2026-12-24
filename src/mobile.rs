@@ -110,6 +110,9 @@ mod android {
     #[no_mangle] pub extern "system" fn Java_app_fourthgoal_game_Core_frame(_: JNIEnv, _: JClass) -> jboolean { super::frame() as u8 }
     #[no_mangle] pub extern "system" fn Java_app_fourthgoal_game_Core_clip(env: JNIEnv, _: JClass) -> jni::sys::jstring { crate::clip::take().and_then(|p| env.new_string(p).ok()).map_or(std::ptr::null_mut(), |s| s.into_raw()) }
     #[no_mangle] pub extern "system" fn Java_app_fourthgoal_game_Core_given(_: JNIEnv, _: JClass, ok: jboolean) { crate::clip::given(ok != 0); }
+    #[no_mangle] pub extern "system" fn Java_app_fourthgoal_game_Core_pad(mut env: JNIEnv, _: JClass, name: JString, v: jni::objects::JFloatArray) { let n: String = env.get_string(&name).map(|s| s.into()).unwrap_or_default(); let mut a = [0.0f32; 20]; if env.get_float_array_region(&v, 0, &mut a).is_ok() { crate::pad::set(&n, [a[0], a[1], a[2], a[3]], &a[4..]); } }
+    #[no_mangle] pub extern "system" fn Java_app_fourthgoal_game_Core_album(_: JNIEnv, _: JClass) -> jboolean { crate::league::album::wanted() as u8 }
+    #[no_mangle] pub extern "system" fn Java_app_fourthgoal_game_Core_image(env: JNIEnv, _: JClass, b: jni::objects::JByteArray) { if let Ok(b) = env.convert_byte_array(&b) { crate::league::album::give(b); } }
 }
 #[cfg(target_os = "ios")]
 mod ios {
@@ -127,4 +130,8 @@ mod ios {
     /// Writes the path of a clip that just finished and says so.
     #[no_mangle] pub unsafe extern "C" fn fg_clip(to: *mut u8, room: usize) -> bool { let Some(p) = crate::clip::take() else { return false }; if p.len() + 1 > room { crate::clip::given(false); return false; } std::ptr::copy_nonoverlapping(p.as_ptr(), to, p.len()); *to.add(p.len()) = 0; true }
     #[no_mangle] pub extern "C" fn fg_given(ok: bool) { crate::clip::given(ok); }
+    /// Four stick values and sixteen buttons, in the order of `pad::ALL`.
+    #[no_mangle] pub unsafe extern "C" fn fg_pad(name: *const c_char, s: *const f32, b: *const f32) { crate::pad::set(&CStr::from_ptr(name).to_string_lossy(), *(s as *const [f32; 4]), std::slice::from_raw_parts(b, 16)); }
+    #[no_mangle] pub extern "C" fn fg_album() -> bool { crate::league::album::wanted() }
+    #[no_mangle] pub unsafe extern "C" fn fg_image(b: *const u8, n: usize) { if !b.is_null() { crate::league::album::give(std::slice::from_raw_parts(b, n).to_vec()); } }
 }

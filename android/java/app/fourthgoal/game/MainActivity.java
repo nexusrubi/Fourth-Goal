@@ -37,6 +37,26 @@ public final class MainActivity extends Activity {
     @Override protected void onResume() { super.onResume(); screen.onResume(); }
     @Override public void onBackPressed() { screen.queueEvent(() -> { if (!Core.key(2)) runOnUiThread(() -> moveTaskToBack(true)); }); }
 
+    /** Lets him pick a picture for a team's logo. */
+    private void album() { try { startActivityForResult(new android.content.Intent(android.content.Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(android.content.Intent.CATEGORY_OPENABLE), 7); } catch (Exception e) { } }
+    @Override protected void onActivityResult(int q, int ok, android.content.Intent i) {
+        super.onActivityResult(q, ok, i);
+        if (q != 7 || ok != RESULT_OK || i == null || i.getData() == null) return;
+        final android.net.Uri at = i.getData();
+        new Thread(() -> {
+            try {
+                android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options(); o.inJustDecodeBounds = true;
+                try (java.io.InputStream in = getContentResolver().openInputStream(at)) { android.graphics.BitmapFactory.decodeStream(in, null, o); }
+                int s = 1; while (Math.max(o.outWidth, o.outHeight) / s > 1024) s *= 2;
+                o = new android.graphics.BitmapFactory.Options(); o.inSampleSize = s; android.graphics.Bitmap m;
+                try (java.io.InputStream in = getContentResolver().openInputStream(at)) { m = android.graphics.BitmapFactory.decodeStream(in, null, o); }
+                if (m == null) return;
+                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream(); m.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out); final byte[] b = out.toByteArray();
+                screen.queueEvent(() -> Core.image(b));
+            } catch (Exception e) { }
+        }).start();
+    }
+
     /** Copies a clip into the phone's gallery. Older phones keep it in the game's own folder. */
     private boolean keep(String path) {
         if (Build.VERSION.SDK_INT < 29) return false;
@@ -74,7 +94,7 @@ public final class MainActivity extends Activity {
         }
         @Override public void onSurfaceCreated(GL10 gl, EGLConfig c) { Core.start(); }
         @Override public void onSurfaceChanged(GL10 gl, int a, int c) { post(() -> { w = a; h = c; size(); }); Core.resize(a, c, getResources().getDisplayMetrics().density, l, t, r, b); }
-        @Override public void onDrawFrame(GL10 gl) { boolean want = Core.frame(); final String clip = Core.clip(); if (clip != null) new Thread(() -> { final boolean ok = keep(clip); queueEvent(() -> Core.given(ok)); }).start(); int n = Core.fps(); if (n != fps) { fps = n; if (Build.VERSION.SDK_INT >= 30) getHolder().getSurface().setFrameRate(n, android.view.Surface.FRAME_RATE_COMPATIBILITY_DEFAULT); } if (want != typing) { typing = want; main.post(() -> keyboard(want)); } }
+        @Override public void onDrawFrame(GL10 gl) { boolean want = Core.frame(); if (Core.album()) main.post(MainActivity.this::album); final String clip = Core.clip(); if (clip != null) new Thread(() -> { final boolean ok = keep(clip); queueEvent(() -> Core.given(ok)); }).start(); int n = Core.fps(); if (n != fps) { fps = n; if (Build.VERSION.SDK_INT >= 30) getHolder().getSurface().setFrameRate(n, android.view.Surface.FRAME_RATE_COMPATIBILITY_DEFAULT); } if (want != typing) { typing = want; main.post(() -> keyboard(want)); } }
         private void keyboard(boolean on) {
             InputMethodManager m = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
             if (on) { requestFocus(); m.restartInput(this); m.showSoftInput(this, 0); } else { m.hideSoftInputFromWindow(getWindowToken(), 0); whole(); }
@@ -107,7 +127,25 @@ public final class MainActivity extends Activity {
                 @Override public boolean performEditorAction(int a) { queueEvent(() -> Core.key(1)); return true; }
             };
         }
+        // Gamepads: buttons come as keys, sticks and triggers as motion.
+        private final float[] pad = new float[20];
+        private final int[] keys = { KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_BUTTON_Y, KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_BUTTON_L2, KeyEvent.KEYCODE_BUTTON_R2, KeyEvent.KEYCODE_BUTTON_SELECT, KeyEvent.KEYCODE_BUTTON_START, KeyEvent.KEYCODE_BUTTON_THUMBL, KeyEvent.KEYCODE_BUTTON_THUMBR, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT };
+        private void send(InputDevice d) { final String n = d == null ? "" : d.getName() + (d.getVendorId() == 0x054c ? " sony" : " pad"); final float[] v = pad.clone(); queueEvent(() -> Core.pad(n, v)); }
+        private boolean button(int k, KeyEvent e, boolean down) {
+            if (!e.isFromSource(InputDevice.SOURCE_GAMEPAD) && !e.isFromSource(InputDevice.SOURCE_JOYSTICK)) return false;
+            for (int i = 0; i < 16; i++) if (keys[i] == k) { pad[4 + i] = down ? 1 : 0; send(e.getDevice()); return true; }
+            return false;
+        }
+        @Override public boolean onKeyUp(int k, KeyEvent e) { return button(k, e, false) || super.onKeyUp(k, e); }
+        @Override public boolean onGenericMotionEvent(MotionEvent e) {
+            if (!e.isFromSource(InputDevice.SOURCE_JOYSTICK) || e.getActionMasked() != MotionEvent.ACTION_MOVE) return super.onGenericMotionEvent(e);
+            pad[0] = e.getAxisValue(MotionEvent.AXIS_X); pad[1] = -e.getAxisValue(MotionEvent.AXIS_Y); pad[2] = e.getAxisValue(MotionEvent.AXIS_Z); pad[3] = -e.getAxisValue(MotionEvent.AXIS_RZ);
+            InputDevice d = e.getDevice(); if (d != null && (d.getMotionRange(MotionEvent.AXIS_RTRIGGER) != null || d.getMotionRange(MotionEvent.AXIS_GAS) != null)) { pad[10] = Math.max(e.getAxisValue(MotionEvent.AXIS_LTRIGGER), e.getAxisValue(MotionEvent.AXIS_BRAKE)); pad[11] = Math.max(e.getAxisValue(MotionEvent.AXIS_RTRIGGER), e.getAxisValue(MotionEvent.AXIS_GAS)); }
+            if (d != null && d.getMotionRange(MotionEvent.AXIS_HAT_X) != null) { float x = e.getAxisValue(MotionEvent.AXIS_HAT_X), y = e.getAxisValue(MotionEvent.AXIS_HAT_Y); pad[16] = y < -.5f ? 1 : 0; pad[17] = y > .5f ? 1 : 0; pad[18] = x < -.5f ? 1 : 0; pad[19] = x > .5f ? 1 : 0; }
+            send(d); return true;
+        }
         @Override public boolean onKeyDown(int k, KeyEvent e) {
+            if (button(k, e, true)) return true;
             if (k == KeyEvent.KEYCODE_DEL) { queueEvent(() -> Core.key(0)); return true; }
             if (k == KeyEvent.KEYCODE_ENTER) { queueEvent(() -> Core.key(1)); return true; }
             int c = e.getUnicodeChar();

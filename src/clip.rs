@@ -1,6 +1,5 @@
 //! Saving a replay as a video: each picture is read back as it is drawn, packed as H.264 and put in an MP4 file.
-use egui_glow::glow::{self, HasContext};
-use std::sync::{mpsc::{sync_channel, SyncSender}, Arc, Mutex};
+use std::sync::{Arc, Mutex};
 #[derive(Clone, PartialEq, Debug)]
 pub enum State { Busy, /** Written; the phone still has to put it with the photos. */ Written, Saved, Files, Failed(String) }
 /// The last finished file, for the shell around the game to hand to the photo library.
@@ -9,6 +8,21 @@ static GIVEN: Mutex<Option<Arc<Mutex<State>>>> = Mutex::new(None);
 pub fn take() -> Option<String> { let (p, s) = READY.lock().unwrap().take()?; *GIVEN.lock().unwrap() = Some(s); Some(p) }
 /// Whether the photo library took it. Either way the file stays in the game's own folder.
 pub fn given(ok: bool) { if let Some(s) = GIVEN.lock().unwrap().take() { *s.lock().unwrap() = if ok { State::Saved } else { State::Files }; } }
+#[cfg(target_arch = "wasm32")]
+pub use web::Saver;
+/// In a browser the page itself records its canvas and hands over the file.
+#[cfg(target_arch = "wasm32")]
+mod web { use super::State; use std::sync::{Arc, Mutex};
+    pub struct Saver { pub state: Arc<Mutex<State>> }
+    impl Saver { pub fn new() -> Saver { let ok = crate::web::clip_on(); Saver { state: Arc::new(Mutex::new(if ok { State::Busy } else { State::Failed("this browser can't record".into()) })) } }
+        pub fn grab(&self, _: &egui::Ui, _: egui::Rect) {}
+        pub fn end(&self) { let mut s = self.state.lock().unwrap(); if *s == State::Busy { crate::web::clip_off(); *s = State::Saved; } } }
+}
+#[cfg(not(target_arch = "wasm32"))]
+pub use disk::{write, Saver};
+#[cfg(not(target_arch = "wasm32"))]
+mod disk {
+use super::*; use egui_glow::glow::{self, HasContext}; use std::sync::mpsc::{sync_channel, SyncSender};
 type Frame = (Vec<u8>, usize, usize);
 pub struct Saver { to: Arc<Mutex<Option<SyncSender<Frame>>>>, pub state: Arc<Mutex<State>> }
 impl Saver {
@@ -32,10 +46,10 @@ impl Saver {
     pub fn end(&self) { self.to.lock().unwrap().take(); }
 }
 fn place() -> Result<String, String> {
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let now = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
     let d = if let Ok(d) = std::env::var("FG_CLIPS") { std::path::PathBuf::from(d) } else {
         #[cfg(any(target_os = "android", target_os = "ios"))] { std::path::PathBuf::from(std::env::var("HOME").map_err(|e| e.to_string())?).join("Documents/Clips") }
-        #[cfg(not(any(target_os = "android", target_os = "ios")))] { dirs::video_dir().or_else(dirs::home_dir).ok_or("No folder for videos")?.join("Fourth & Goal") } };
+        #[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))] { dirs::video_dir().or_else(dirs::home_dir).ok_or("No folder for videos")?.join("Fourth & Goal") } };
     std::fs::create_dir_all(&d).map_err(|e| e.to_string())?; Ok(d.join(format!("replay-{now}.mp4")).to_string_lossy().into())
 }
 /// Shrunk to about 1280 across by the graphics chip, then read back, top row first.
@@ -79,4 +93,5 @@ fn mp4(data: &[u8], sizes: &[u32], keys: &[u32], sps: &[u8], pps: &[u8], (w, h):
     let tkhd = bx("tkhd", &[&be(&[3, 0, 0, 1, 0, long, 0, 0, 0, 0]), &turn, &be(&[w << 16, h << 16])]);
     let mvhd = bx("mvhd", &[&be(&[0, 0, 0, 30000, long, 0x10000, 0x1000000, 0, 0]), &turn, &be(&[0, 0, 0, 0, 0, 0, 2])]);
     let moov = bx("moov", &[&mvhd, &bx("trak", &[&tkhd, &mdia])]); [ftyp, bx("mdat", &[data]), moov].concat()
+}
 }
