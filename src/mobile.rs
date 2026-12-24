@@ -62,7 +62,13 @@ pub fn step(s: f64) { with(|a| a.step = s) }
 pub fn fps() -> i32 { HOST.with(|h| h.borrow().as_ref().map_or(60, |a| a.app.fps() as i32)) }
 pub fn pause() { with(|a| a.app.away()) }
 /// For the build test: FG_TELL=1 says how each step went.
-fn tell(s: impl FnOnce() -> String) { static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new(); if *ON.get_or_init(|| std::env::var("FG_TELL").is_ok()) { eprintln!("{}", s()); } }
+pub fn telling() -> bool { static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new(); *ON.get_or_init(|| std::env::var("FG_TELL").is_ok()) }
+pub fn tell(s: impl FnOnce() -> String) { if telling() { eprintln!("{}", s()); } }
+/// How long one graphics step took, waiting until the drawing is really done.
+pub fn step_done(gl: &glow::Context, what: &str) {
+    if !telling() { return; } thread_local! { static AT: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) }; }
+    unsafe { use glow::HasContext; gl.finish(); } let now = Instant::now(); let was = AT.with(|a| a.replace(Some(now))); eprintln!("  {what}: {:.2} s", was.map_or(0.0, |w| (now - w).as_secs_f32()));
+}
 /// Draws a frame. True while a text field wants the keyboard.
 pub fn frame() -> bool {
     with(|a| {
