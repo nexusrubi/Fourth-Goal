@@ -97,7 +97,7 @@ mod t {
     /// Past the sideline is out, wherever it is along the field, and nobody gets as far as the wall.
     #[test] fn the_field_has_edges() {
         let rig = Rig::load(); for (x, y, want) in [(HW + 0.5, 54.0 * YD, false), (3.0, 61.0 * YD, false), (HW - 0.5, 54.0 * YD, true)] { let mut g = Game::new([10, 11], 1, 180.0, 5, &rig); g.at = 80.0; g.pick_plays(Some(1)); g.line_up(&rig); g.snap(); g.ran = true; g.ball = Ball::Held(6); g.guys[6].p = glam::vec2(x, y); let was = g.pts; g.tick(&rig, 1.0 / 60.0); assert_eq!(g.pts != was, want, "at {x} {y}: {}", g.say); }
-        let mut g = Game::new([10, 11], 1, 180.0, 5, &rig); g.pick_plays(Some(1)); g.line_up(&rig); g.snap(); g.ctl = 6; for k in 0..900 { g.stick = if k < 450 { glam::vec2(-1.0, 0.3) } else { glam::vec2(0.2, 1.0) }; g.tick(&rig, 1.0 / 60.0); for q in &g.guys { assert!(q.anim.loose() || q.p.x.abs() < HW + 2.0 && q.p.y.abs() < 60.0 * YD + 3.0, "{:?}", q.p); } }
+        let mut g = Game::new([10, 11], 1, 180.0, 5, &rig); g.pick_plays(Some(1)); g.line_up(&rig); g.snap(); g.ctl = 6; for k in 0..900 { g.stick = if k < 450 { glam::vec2(-1.0, 0.3) } else { glam::vec2(0.2, 1.0) }; g.tick(&rig, 1.0 / 60.0); for q in &g.guys { assert!(q.anim.loose() || q.p.x.abs() < HW + 3.7 && q.p.y.abs() < 60.0 * YD + 8.1, "{:?}", q.p); } }
     }
     /// One man all game: every snap has him in it, and the rest goes by at once. Asking for the ball and going after it work.
     #[test] fn only_his_own_snaps() {
@@ -182,4 +182,14 @@ mod t {
     #[test] fn the_picture_gives_way() {
         let run = |goal: f32, cap: f32, cost: f32, fixed: f32, secs: f32| { let mut e = Ease::default(); let mut t = 0.0; while t < secs { let real = (cost * e.fit() * e.fit() + fixed).max(1.0 / cap); e.tick(real, goal); t += real; } (e.fit(), 1.0 / (cost * e.fit() * e.fit() + fixed).max(1.0 / cap)) };
         let slow = run(60.0, 60.0, 0.035, 0.004, 30.0); assert!(slow.1 > 53.0, "{slow:?}"); let quick = run(60.0, 60.0, 0.006, 0.002, 30.0); assert!(quick.0 == 1.0, "{quick:?}"); let screen = run(120.0, 60.0, 0.004, 0.002, 15.0); assert!(screen.0 == 1.0, "{screen:?}"); println!("{slow:?} {quick:?} {screen:?}");
+    } }
+#[cfg(test)] mod walls { use crate::{body::Rig, play::*, stadium::*, live::GOAL}; use glam::*;
+    /// However hard he runs or is thrown at it, nobody leaves the field's own ground, and no stand reaches over the field.
+    #[test] fn nobody_leaves() {
+        let rig = Rig::load(); let mut most = 0.0f32; for (n, way) in [vec2(1.0, 0.0), vec2(-1.0, 0.1), vec2(0.1, 1.0), vec2(0.0, -1.0), vec2(1.0, 1.0), vec2(-1.0, -1.0)].into_iter().enumerate() { for down in [false, true] {
+            let mut g = Game::new([10, 11], 0, 180.0, 5 + n as u64, &rig); g.pick_plays(Some(0)); g.line_up(&rig); g.snap(); let s = vec2(way.x.signum() * (HW - 4.0) * (way.x.abs() > 0.5) as i32 as f32, way.y.signum() * (GOAL + 3.0) * (way.y.abs() > 0.5) as i32 as f32); g.ball = Ball::Held(10); g.ran = true; g.ctl = 10; g.guys[10].p = s; g.guys[10].v = way.normalize() * 9.5;
+            for k in 0..300 { g.stick = way; if k == 25 && down { let v = (way.normalize() * 12.0).extend(2.0); g.guys[10].anim.fall(&rig, v, Vec3::ZERO, 0.4, 1.0, 1.0); } g.tick(&rig, 1.0 / 60.0); for m in &g.guys { let q = hold(m.p, 0.3); most = most.max(q.distance(m.p)); let h = m.anim.pose.at[0]; assert!(hold(h.truncate(), 0.0).distance(h.truncate()) < 0.25, "through the wall at {h}"); } } } }
+        let d = hold(vec2(HW, HL), 0.0).distance(vec2(HW, HL)); assert!(d == 0.0, "the corner of the end zone is under the seats"); assert!(hold(vec2(HW + 3.0, HL + 3.0), 0.0) == vec2(HW + 3.0, HL + 3.0)); println!("past it by {most:.2}");
+        // Everything a fan sits on or that holds the seats up stands clear of the lines, everywhere.
+        for t in crate::teams::all().iter() { let s = build(t); for v in &s.v { if v.k >= 6.0 && v.k != 7.0 && v.p[2] < 9.0 { assert!(v.p[0].abs() > HW + 3.5 || v.p[1].abs() > HL + 3.5, "{} has a stand at {:?}", t.ab, v.p); } } }
     } }

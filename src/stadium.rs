@@ -7,6 +7,14 @@ pub const YD: f32 = 0.9144;
 /// Half the field's width, and half its length with the end zones.
 pub const HW: f32 = 53.333 * YD * 0.5;
 pub const HL: f32 = 60.0 * YD;
+/// From the lines to the wall in front of the seats: beside the field, and behind the end zones.
+pub const SIDE: f32 = 13.0; pub const BACK: f32 = 15.0;
+/// The tightest any stadium's corners are.
+const BEND: f32 = 36.0;
+/// The nearest place to `p` that is still at least `gap` inside the wall.
+pub fn hold(p: Vec2, gap: f32) -> Vec2 { let (w, l, r) = (HW + SIDE - gap, HL + BACK - gap, BEND - gap); let q = p.abs().min(vec2(w, l)); let c = vec2(w - r, l - r); let d = q - c; let q = if d.x > 0.0 && d.y > 0.0 && d.length() > r { c + d.normalize() * r } else { q }; q * vec2(p.x.signum(), p.y.signum()) }
+/// Keeps a camera out of the seats: the higher it is, the further back it can be.
+pub fn lens(e: Vec3) -> Vec3 { hold(e.truncate(), 0.7 - ((e.z - 3.0) * 1.4).clamp(0.0, 30.0)).extend(e.z.max(0.15)) }
 /// What the shader makes of a corner: 0 plain, 1 the field, 2 fans, 3 light, 4 ribbon board, 5 big screen, 6 seats and steps, 7 glass, 8 a painted logo wall.
 #[repr(C)] #[derive(Clone, Copy)] pub struct Vert { pub p: [f32; 3], pub n: [f32; 3], pub c: [f32; 3], pub uv: [f32; 2], pub k: f32 }
 #[derive(Default)] pub struct Shape { pub v: Vec<Vert>, pub i: Vec<u32> }
@@ -29,7 +37,7 @@ impl Shape {
 }
 /// A rounded rectangle round the field. `out` is how far it lies from the sidelines.
 fn ring(out: f32, n: usize, round: (f32, f32)) -> Vec<(Vec2, Vec2)> {
-    let (w, l) = (HW + 7.5 + out, HL + 6.5 + out); let r = (round.0 + out * 0.86).min(w - 0.5); let e = round.1;
+    let (w, l) = (HW + SIDE + out, HL + BACK + out); let r = (round.0.min(BEND) + out * 0.86).min(w - 0.5); let e = round.1;
     (0..n).map(|i| {
         let t = i as f32 / n as f32 * TAU; let (s, c) = t.sin_cos();
         // Square-ish corners: more even steps round the bends.
@@ -58,7 +66,7 @@ pub fn build(t: &Team) -> Shape {
     let mut s = Shape::default();
     let (main, second) = (t.main(), t.second()); let pl = crate::places::plan(&crate::teams::base()[t.like.min(31)].ab);
     // Field and what lies around it.
-    let g = 75.0; let l = HL + 32.0;
+    let g = 82.0; let l = HL + 42.0;
     s.quad([vec3(-g, -l, 0.0), vec3(g, -l, 0.0), vec3(g, l, 0.0), vec3(-g, l, 0.0)], if t.turf { [0.0, 1.0, 0.0] } else { [0.0, 0.0, 0.0] }, [[0.0; 2]; 4], 1.0);
     const N: usize = 96;
     let at = |out: f32| ring(out, N, pl.round);
@@ -127,8 +135,8 @@ pub fn build(t: &Team) -> Shape {
     let inside = t.roof == Roof::Dome || t.roof == Roof::Glass || t.roof == Roof::Canopy;
     let roof_z = z + if inside { 13.0 } else { 9.0 };
     match t.board {
-        Board::Ends => for y in [-1.0, 1.0] { let (out, z) = end[if y > 0.0 { 0 } else { 1 }]; let big = if y > 0.0 { 1.0 } else { 0.82 }; let zz = if inside { z + 3.0 } else { z + 9.5 }; screen(&mut s, vec3(0.0, y * (HL + 6.5 + out - if inside { 9.0 } else { 0.0 }), zz), 24.0 * big, 7.0 * big, vec2(0.0, -y)); if !inside { for x in [-17.0, 17.0] { s.bar(vec3(x * big, y * (HL + 7.5 + out), z - 3.0), vec3(x * big, y * (HL + 7.5 + out), z + 9.0), 0.55, CONC, 0.0); } } },
-        Board::Corner => for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] { let p = vec2(x * (HW + out * 0.80), y * (HL + out * 0.66)); screen(&mut s, p.extend(z + 7.0), 15.0, 5.4, -p); },
+        Board::Ends => for y in [-1.0, 1.0] { let (out, z) = end[if y > 0.0 { 0 } else { 1 }]; let big = if y > 0.0 { 1.0 } else { 0.82 }; let zz = if inside { z + 3.0 } else { z + 9.5 }; screen(&mut s, vec3(0.0, y * (HL + BACK + out - if inside { 9.0 } else { 0.0 }), zz), 24.0 * big, 7.0 * big, vec2(0.0, -y)); if !inside { for x in [-17.0, 17.0] { s.bar(vec3(x * big, y * (HL + BACK + 1.0 + out), z - 3.0), vec3(x * big, y * (HL + BACK + 1.0 + out), z + 9.0), 0.55, CONC, 0.0); } } },
+        Board::Corner => for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] { let p = vec2(x * (HW + 5.0 + out * 0.80), y * (HL + 7.0 + out * 0.66)); screen(&mut s, p.extend(z + 7.0), 15.0, 5.4, -p); },
         Board::Hung => { for x in [-1.0, 1.0] { screen(&mut s, vec3(x * 7.5, 0.0, 31.0), 27.0, 6.6, vec2(x, 0.0)); } for y in [-1.0, 1.0] { screen(&mut s, vec3(0.0, y * 27.5, 31.0), 7.0, 6.2, vec2(0.0, y)); } for x in [-6.0, 6.0] { for y in [-20.0, 20.0] { s.bar(vec3(x, y, 37.0), vec3(x, y, roof_z + 6.0), 0.18, CONC, 0.0); } } }
         Board::Halo => { let (a, b) = (26.0, 45.0); const M: usize = 64; let q = |i: usize, k: f32| { let t = i as f32 / M as f32 * TAU; vec2(t.cos() * a * k, t.sin() * b * k) }; let h = z + 1.0;
             for i in 0..M { let (p, r) = (q(i, 1.0), q(i + 1, 1.0)); let (u0, u1) = (i as f32 / 16.0, (i + 1) as f32 / 16.0);
@@ -143,7 +151,7 @@ pub fn build(t: &Team) -> Shape {
             let dep = if t.roof == Roof::Ring { 24.0 } else { 0.0 };
             if dep > 0.0 { let inn = at(out - dep); for i in 0..N { let j = (i + 1) % N; let (a, b, a2, b2) = (edge[i].0, edge[j].0, inn[i].0, inn[j].0); let (h, h2) = (z + 8.0, z + 13.0); s.plain([a.extend(h), b.extend(h), b2.extend(h2), a2.extend(h2)], [0.58, 0.60, 0.63], 0.0); s.plain([a2.extend(h2 - 0.6), b2.extend(h2 - 0.6), b.extend(h - 0.6), a.extend(h - 0.6)], [0.55, 0.57, 0.6], 0.0); s.plain([a2.extend(h2 - 0.6), b2.extend(h2 - 0.6), b2.extend(h2), a2.extend(h2)], [1.0, 1.0, 1.0], 0.0); if i % 6 == 0 { s.bar(a.extend(z), a.extend(h), 0.4, CONC, 0.0); s.bar(a.extend(h + 7.0), a2.extend(h2), 0.16, [0.9; 3], 0.0); s.bar(a.extend(h), a.extend(h + 7.0), 0.3, [0.9; 3], 0.0); } if i % 3 == 0 { let m = a2.lerp(b2, 0.5); s.block(m.extend(h2 - 0.9), vec3(0.9, 0.9, 0.2), [1.0, 0.98, 0.92], 3.0); } } }
             else { // Light towers.
-                for i in 0..8 { let a = (i as f32 + 0.5) / 8.0 * TAU; let p = vec2(a.cos().signum() * a.cos().abs().powf(0.7) * (HW + 9.0 + out), a.sin().signum() * a.sin().abs().powf(0.7) * (HL + 8.0 + out)); let h = z + 17.0; let f = (-p).normalize(); let x = vec3(-f.y, f.x, 0.0);
+                for i in 0..8 { let a = (i as f32 + 0.5) / 8.0 * TAU; let p = vec2(a.cos().signum() * a.cos().abs().powf(0.7) * (HW + SIDE + 1.5 + out), a.sin().signum() * a.sin().abs().powf(0.7) * (HL + BACK + 1.5 + out)); let h = z + 17.0; let f = (-p).normalize(); let x = vec3(-f.y, f.x, 0.0);
                     s.bar(p.extend(z - 6.0), p.extend(h), 0.55, [0.6, 0.62, 0.65], 0.0); s.bar(p.extend(z - 6.0) + x * 5.0, p.extend(h), 0.25, [0.6, 0.62, 0.65], 0.0); s.bar(p.extend(z - 6.0) - x * 5.0, p.extend(h), 0.25, [0.6, 0.62, 0.65], 0.0);
                     for u in -5..=5 { for v in 0..4 { let c = p.extend(h - 2.0 + v as f32 * 1.45) + x * u as f32 * 1.5 + f.extend(-0.35) * 0.6; let (a, b) = (x * 0.62, vec3(0.0, 0.0, 0.58) + f.extend(0.0) * 0.2); s.plain([c - a - b, c + a - b, c + a + b, c - a + b], [1.0, 0.98, 0.92], 3.0); } } s.plain([p.extend(h - 3.0) + x * 9.0, p.extend(h - 3.0) - x * 9.0, p.extend(h + 3.5) - x * 9.0, p.extend(h + 3.5) + x * 9.0], DARK, 0.0); }
             }
@@ -168,7 +176,7 @@ pub fn build(t: &Team) -> Shape {
         s.bar(vec3(-w, b, 3.05), vec3(w, b, 3.05), 0.08, c, 0.0); for x in [-w, w] { s.bar(vec3(x, b, 3.05), vec3(x, b, 13.7), 0.055, c, 0.0); s.plain([vec3(x, b, 13.2), vec3(x + 0.9, b, 13.3), vec3(x + 0.9, b, 13.5), vec3(x, b, 13.6)], [1.0, 0.25, 0.05], 0.0); }
         for x in [-HW, HW] { for q in [HL, HL - 10.0 * YD] { s.block(vec3(x, y * q, 0.23), vec3(0.07, 0.07, 0.23), [1.0, 0.36, 0.02], 0.0); } }
     }
-    for x in [-1.0, 1.0] { for i in -3..=3 { let p = vec3(x * (HW + 5.6), i as f32 * 5.2, 0.0); s.block(p + Vec3::Z * 0.44, vec3(0.28, 2.3, 0.04), if x < 0.0 { main } else { [0.8, 0.8, 0.82] }, 0.0); s.block(p + vec3(x * 0.3, 0.0, 0.75), vec3(0.03, 2.3, 0.16), if x < 0.0 { main } else { [0.8, 0.8, 0.82] }, 0.0); for y in [-2.0, 2.0] { s.block(p + vec3(0.0, y, 0.2), vec3(0.2, 0.05, 0.2), DARK, 0.0); } } }
+    for x in [-1.0, 1.0] { for i in -3..=3 { let p = vec3(x * (HW + 8.4), i as f32 * 6.4, 0.0); s.block(p + Vec3::Z * 0.44, vec3(0.28, 2.3, 0.04), if x < 0.0 { main } else { [0.8, 0.8, 0.82] }, 0.0); s.block(p + vec3(x * 0.3, 0.0, 0.75), vec3(0.03, 2.3, 0.16), if x < 0.0 { main } else { [0.8, 0.8, 0.82] }, 0.0); for y in [-2.0, 2.0] { s.block(p + vec3(0.0, y, 0.2), vec3(0.2, 0.05, 0.2), DARK, 0.0); } } }
     sideline(&mut s, t);
     crate::places::shell(&mut s, t, &tops, &|o| at(o).into_iter().map(|x| x.0).collect(), 2.4);
     crate::places::around(&mut s, t, &pl, out, z, [end[0].1, end[1].1], roof_z);
@@ -201,18 +209,18 @@ fn sideline(s: &mut Shape, t: &Team) {
     for x in [-1.0f32, 1.0] {
         let home = x < 0.0; let (jersey, pants, shell) = if home { (t.home.jersey, t.home.pants, t.shell) } else { ([0.93, 0.93, 0.94], [0.70, 0.72, 0.75], [0.62, 0.64, 0.68]) };
         // Players and coaches crowd the middle of the bench area.
-        for _ in 0..30 { let y = (dice() + dice() - 1.0) * 23.0; let p = vec2(x * (HW + 3.1 + dice() * 1.7), y); let coach = dice() < 0.30; let k = skins[(dice() * 4.99) as usize]; let yaw = if home { 0.0 } else { PI } + (dice() - 0.5) * 1.5;
+        for _ in 0..30 { let y = (dice() + dice() - 1.0) * 25.0; let p = vec2(x * (HW + 4.6 + dice() * 2.9), y); let coach = dice() < 0.30; let k = skins[(dice() * 4.99) as usize]; let yaw = if home { 0.0 } else { PI } + (dice() - 0.5) * 1.5;
             person(s, p, yaw, 0.96 + dice() * 0.10, &if coach { One { top: if dice() < 0.6 { t.main().map(|c| c * 0.8) } else { [0.13, 0.13, 0.15] }, legs: if dice() < 0.5 { [0.62, 0.55, 0.42] } else { [0.12, 0.12, 0.14] }, head: if dice() < 0.7 { t.main() } else { [0.1, 0.08, 0.07] }, skin: k, helmet: false, kneel: false, folded: dice() < 0.6 } } else { One { top: jersey, legs: pants, head: shell, skin: k, helmet: true, kneel: false, folded: dice() < 0.25 } }); }
         // Drinks, trunks and big fans behind the benches.
-        for i in -2..=2 { let y = i as f32 * 10.4 + 2.6; s.block(vec3(x * (HW + 6.5), y, 0.42), vec3(0.45, 0.9, 0.42), [0.13, 0.14, 0.16], 0.0); for k in 0..2 { let q = vec3(x * (HW + 6.5), y - 0.35 + k as f32 * 0.7, 0.84); s.bar(q, q + Vec3::Z * 0.52, 0.21, [0.98, 0.42, 0.05], 0.0); s.bar(q + Vec3::Z * 0.52, q + Vec3::Z * 0.60, 0.22, [0.95; 3], 0.0); } }
-        for y in [-19.0, 19.0] { let q = vec3(x * (HW + 6.3), y, 0.0); s.block(q + Vec3::Z * 0.75, vec3(0.5, 0.95, 0.75), t.main().map(|c| c * 0.7), 0.0); s.block(q + Vec3::Z * 1.56, vec3(0.55, 1.0, 0.06), [0.85; 3], 0.0); }
+        for i in -2..=2 { let y = i as f32 * 10.4 + 2.6; s.block(vec3(x * (HW + 10.0), y, 0.42), vec3(0.45, 0.9, 0.42), [0.13, 0.14, 0.16], 0.0); for k in 0..2 { let q = vec3(x * (HW + 10.0), y - 0.35 + k as f32 * 0.7, 0.84); s.bar(q, q + Vec3::Z * 0.52, 0.21, [0.98, 0.42, 0.05], 0.0); s.bar(q + Vec3::Z * 0.52, q + Vec3::Z * 0.60, 0.22, [0.95; 3], 0.0); } }
+        for y in [-19.0, 19.0] { let q = vec3(x * (HW + 10.0), y * 1.25, 0.0); s.block(q + Vec3::Z * 0.75, vec3(0.5, 0.95, 0.75), t.main().map(|c| c * 0.7), 0.0); s.block(q + Vec3::Z * 1.56, vec3(0.55, 1.0, 0.06), [0.85; 3], 0.0); }
         // Yard markers and the chains.
         for i in -4..=4 { let y = i as f32 * 10.0 * YD; let q = vec3(x * (HW + 2.0), y, 0.0); s.block(q + Vec3::Z * 0.36, vec3(0.05, 0.22, 0.36), [1.0, 0.42, 0.04], 0.0); }
         // Photographers in the corners.
-        for y in [-1.0f32, 1.0] { for i in 0..5 { let p = vec2(x * (HW - 1.0 - i as f32 * 2.7 - dice()), y * (HL + 3.6 + dice() * 0.8)); let yaw = (-p.y).atan2(-p.x * 0.5); person(s, p, yaw, 0.97, &One { top: if i % 2 == 0 { [0.10, 0.30, 0.62] } else { [0.12; 3] }, legs: [0.16, 0.17, 0.20], head: [0.12, 0.09, 0.07], skin: skins[i % 5], helmet: false, kneel: true, folded: false }); let f = vec2(yaw.cos(), yaw.sin()); let q = (p + f * 0.36).extend(1.02); s.block(q, vec3(0.08, 0.08, 0.07), [0.06; 3], 0.0); s.bar(q, q + f.extend(0.0) * 0.42, 0.055, [0.92; 3], 0.0); } }
+        for y in [-1.0f32, 1.0] { for i in 0..5 { let p = vec2(x * (HW - 1.0 - i as f32 * 2.7 - dice()), y * (HL + 9.6 + dice() * 1.4)); let yaw = (-p.y).atan2(-p.x * 0.5); person(s, p, yaw, 0.97, &One { top: if i % 2 == 0 { [0.10, 0.30, 0.62] } else { [0.12; 3] }, legs: [0.16, 0.17, 0.20], head: [0.12, 0.09, 0.07], skin: skins[i % 5], helmet: false, kneel: true, folded: false }); let f = vec2(yaw.cos(), yaw.sin()); let q = (p + f * 0.36).extend(1.02); s.block(q, vec3(0.08, 0.08, 0.07), [0.06; 3], 0.0); s.bar(q, q + f.extend(0.0) * 0.42, 0.055, [0.92; 3], 0.0); } }
         // Guards along the wall.
-        for i in -5..=5 { let y = i as f32 * 9.6 + dice() * 3.0; if y.abs() < 26.0 { continue; } person(s, vec2(x * (HW + 6.7), y), if home { PI } else { 0.0 } + PI, 0.98, &One { top: [0.95, 0.78, 0.05], legs: [0.10, 0.10, 0.12], head: [0.08; 3], skin: skins[(dice() * 4.99) as usize], helmet: false, kneel: false, folded: true }); }
+        for i in -5..=5 { let y = i as f32 * 9.6 + dice() * 3.0; if y.abs() < 26.0 { continue; } person(s, vec2(x * (HW + 11.9), y), if home { PI } else { 0.0 } + PI, 0.98, &One { top: [0.95, 0.78, 0.05], legs: [0.10, 0.10, 0.12], head: [0.08; 3], skin: skins[(dice() * 4.99) as usize], helmet: false, kneel: false, folded: true }); }
         // A camera on a cart.
-        let y = 14.0 * x; let q = vec3(x * (HW + 2.9), y + 14.0, 0.0); s.block(q + Vec3::Z * 0.35, vec3(0.7, 1.2, 0.25), [0.15, 0.15, 0.17], 0.0); for w in [-0.9, 0.9] { for v in [-0.6, 0.6] { let c = q + vec3(v, w, 0.22); s.bar(c - Vec3::X * 0.08, c + Vec3::X * 0.08, 0.22, [0.05; 3], 0.0); } } s.bar(q + Vec3::Z * 0.6, q + Vec3::Z * 2.3, 0.07, grey, 0.0); s.block(q + Vec3::Z * 2.45, vec3(0.38, 0.17, 0.18), [0.08; 3], 0.0); s.bar(q + vec3(-x * 0.38, 0.0, 2.45), q + vec3(-x * 0.75, 0.0, 2.45), 0.12, [0.05; 3], 0.0);
+        let y = 14.0 * x; let q = vec3(x * (HW + 5.0), y + 14.0, 0.0); s.block(q + Vec3::Z * 0.35, vec3(0.7, 1.2, 0.25), [0.15, 0.15, 0.17], 0.0); for w in [-0.9, 0.9] { for v in [-0.6, 0.6] { let c = q + vec3(v, w, 0.22); s.bar(c - Vec3::X * 0.08, c + Vec3::X * 0.08, 0.22, [0.05; 3], 0.0); } } s.bar(q + Vec3::Z * 0.6, q + Vec3::Z * 2.3, 0.07, grey, 0.0); s.block(q + Vec3::Z * 2.45, vec3(0.38, 0.17, 0.18), [0.08; 3], 0.0); s.bar(q + vec3(-x * 0.38, 0.0, 2.45), q + vec3(-x * 0.75, 0.0, 2.45), 0.12, [0.05; 3], 0.0);
     }
 }

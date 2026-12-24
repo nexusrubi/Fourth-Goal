@@ -4,10 +4,12 @@ use glam::*;
 pub const EDGE: f32 = 0.05;
 /// A catch near a line, until it is known whether he came down in the field.
 #[derive(Clone, Copy, Debug)]
-pub struct Toes { pub i: usize, pub t: f32, /** Which feet have been down in the field since he had it. */ pub feet: [bool; 2], pub good: bool, /** When that was settled, how near the line it was, and where. */ pub when: f32, pub gap: f32, pub spot: Vec3 }
+pub struct Toes { pub i: usize, pub t: f32, /** Which feet have been down in the field since he had it. */ pub feet: [bool; 2], pub good: bool, /** When that was settled, how near the line it was, and where. */ pub when: f32, pub gap: f32, pub spot: Vec3, pub marks: Marks }
+/// Where the left foot, the right foot and anything else first came down, and how far inside the line: less than nothing is out.
+pub type Marks = [Option<(Vec3, f32)>; 3];
 /// Waiting for the booth.
 #[derive(Clone, Copy, Debug)]
-pub struct Review { pub truth: bool, /** What was called on the field. */ pub call: bool, pub score: bool, pub y: f32, pub spot: Vec3, /** How long before the whistle it happened. */ pub ago: f32 }
+pub struct Review { pub truth: bool, /** What was called on the field. */ pub call: bool, pub score: bool, pub y: f32, pub spot: Vec3, /** How long before the whistle it happened. */ pub ago: f32, /** Who, how long after the catch it was settled, and what touched where. */ pub i: usize, pub since: f32, pub marks: Marks }
 /// How far inside the lines, less than nothing when out.
 pub fn inside(p: Vec3) -> f32 { (HW - EDGE - p.x.abs()).min(GOAL + 10.0 * YD - EDGE - p.y.abs()) }
 /// The parts of a man a ball can run into, and how thick they are.
@@ -26,19 +28,19 @@ impl Game {
         let (k, n, i) = best?; let w = self.guys[i].v.extend(0.0); let into = (v - w).dot(n); let out = w + (v - w - n * into) * 0.55 - n * into * 0.32; let r = n.cross(v) * 1.4; self.roll = r.clamp_length_max(22.0); Some((a.lerp(b, k) + n * 0.02, out, i))
     }
     /// He has it by a line: from now on his feet decide.
-    pub fn toe_line(&mut self, i: usize) { let p = self.guys[i].p; if !self.moss && self.guys[i].off && inside(p.extend(0.0)) < 1.3 { self.toes = Some(Toes { i, t: 0.0, feet: [false; 2], good: false, when: 0.0, gap: 9.0, spot: p.extend(0.0) }); } }
+    pub fn toe_line(&mut self, i: usize) { let p = self.guys[i].p; if !self.moss && self.guys[i].off && inside(p.extend(0.0)) < 1.3 { self.toes = Some(Toes { i, t: 0.0, feet: [false; 2], good: false, when: 0.0, gap: 9.0, spot: p.extend(0.0), marks: [None; 3] }); } }
     /// Watches his feet after such a catch. True while it isn't settled.
     pub fn feet(&mut self, rig: &Rig, dt: f32) -> bool {
         let Some(mut q) = self.toes else { return false }; if self.holder() != Some(q.i) || self.phase != Phase::Live { self.toes = None; return false; } q.t += dt;
         let g = &self.guys[q.i]; let tall = g.look.tall(); let at = &g.anim.pose.at; let id = &rig.id; let mut out: Option<(Vec3, f32)> = None;
-        for k in 0..2 { for (b, r) in [(id.toes[k], rig.bones[id.toes[k]].at.z), (id.foot[k], rig.bones[id.foot[k]].at.z)] { let p = at[b]; if p.z > r * tall + 0.030 { continue; } let m = inside(p); if m < 0.0 { if out.is_none_or(|o| m < o.1) { out = Some((p, m)); } } else if !q.feet[k] && !q.good { q.feet[k] = true; if q.feet == [true; 2] { q.good = true; q.when = q.t; q.gap = m; q.spot = p; } } } }
-        for b in [id.pelvis, id.spine[2], id.calf[0], id.calf[1], id.low[0], id.low[1]] { let p = at[b]; if p.z > 0.19 { continue; } let m = inside(p); if m < 0.0 { if out.is_none_or(|o| m < o.1) { out = Some((p, m)); } } else if !q.good { q.good = true; q.when = q.t; q.gap = m; q.spot = p; } }
+        for k in 0..2 { for (b, r) in [(id.toes[k], rig.bones[id.toes[k]].at.z), (id.foot[k], rig.bones[id.foot[k]].at.z)] { let p = at[b]; if p.z > r * tall + 0.030 { continue; } let m = inside(p); if !q.good && if m < 0.0 { q.marks[k].is_none_or(|o| m < o.1) } else { q.marks[k].is_none() } { q.marks[k] = Some((p, m)); } if m < 0.0 { if out.is_none_or(|o| m < o.1) { out = Some((p, m)); } } else if !q.feet[k] && !q.good { q.feet[k] = true; if q.feet == [true; 2] { q.good = true; q.when = q.t; q.gap = m; q.spot = p; } } } }
+        for b in [id.pelvis, id.spine[2], id.calf[0], id.calf[1], id.low[0], id.low[1]] { let p = at[b]; if p.z > 0.19 { continue; } let m = inside(p); if !q.good && q.marks[2].is_none_or(|o| m < 0.0 && m < o.1) { q.marks[2] = Some((p, m)); } if m < 0.0 { if out.is_none_or(|o| m < o.1) { out = Some((p, m)); } } else if !q.good { q.good = true; q.when = q.t; q.gap = m; q.spot = p; } }
         if let Some((p, m)) = out { if !q.good { q.when = q.t; q.gap = -m; q.spot = p; } self.toes = Some(q); self.rule(q, false); return true; }
         if q.t > 1.6 { q.good = true; } if q.good && (q.t > 1.1 || inside(self.guys[q.i].p.extend(0.0)) > 1.6) { self.toes = None; return false; } self.toes = Some(q); !q.good
     }
     /// The call on the field. Anything close goes upstairs.
     pub fn rule(&mut self, q: Toes, score: bool) {
-        self.toes = None; let y = self.guys[q.i].p.y; self.ev.push(Ev::Out); let score = score || q.good && y > GOAL; let r = Review { truth: q.good, call: q.good, score, y, spot: q.spot, ago: q.t - q.when };
+        self.toes = None; let y = self.guys[q.i].p.y; self.ev.push(Ev::Out); let score = score || q.good && y > GOAL; let r = Review { truth: q.good, call: q.good, score, y, spot: q.spot, ago: q.t - q.when, i: q.i, since: q.when, marks: q.marks };
         if q.gap > 0.50 || self.drill.is_some() { self.stand(r); return; }
         let wrong = self.dice() < 0.40; let call = q.good ^ wrong; self.review = Some(Review { call, ..r }); self.phase = Phase::Dead(0.0); self.ev.push(Ev::Whistle); self.stop = true; self.say = if call { "Ruled a catch, under review" } else { "Ruled no catch, under review" }.into();
     }
