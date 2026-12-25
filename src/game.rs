@@ -20,6 +20,7 @@ impl App {
         // One man all game: out there you play him, and what he sits out goes by at once.
         else if self.shot.is_none() && who == Who::Me { let l = &self.me; let pos = crate::career::POS[self.save.post.unwrap_or(2).min(7)].0; g.solo = Some(crate::roster::Player { team: teams[mine], pos: pos.into(), depth: 1, num: l.num, first: l.first.clone(), last: if l.last.is_empty() { "Rookie".into() } else { l.last.clone() }, inches: l.height, pounds: l.weight, years: 4, pick: 8, tone: l.tone.clone(), ovr: 0, rates: vec![], own: None }); g.solo_look = l.clone(); }
         if self.shot.is_none() { g.open(); g.pick_plays(None); g.line_up(&self.rig); }
+        if self.shot.is_none() && matches!(who, Who::Career | Who::Franchise) { g.wear(crate::teams::for_week(teams, week)); }
         let missed = g.to_me(&self.rig);
         let style = slot(week).0;
         if self.shot.is_none() { self.cover(12, 1.3); } self.sound.hush(); self.sound.crowd(0.30); self.sound.play("cheer", 0.5, 0.0);

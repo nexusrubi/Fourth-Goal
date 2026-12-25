@@ -1,5 +1,5 @@
-//! Lighter copies of the players and the other helmets, for anyone who isn't close: run in tools/lods, writes assets/lods.bin.
-use fourthgoal::{body::Rig, helm};
+//! Lighter copies of the players, for anyone who isn't close: run in tools/lods, writes assets/lods.bin.
+use fourthgoal::body::Rig;
 use meshopt::*;
 /// Fewer triangles out of these, over the same corners.
 fn thin(verts: &[u8], tris: &[u32], share: f32, least: usize) -> Vec<u32> {
@@ -16,8 +16,6 @@ fn main() {
         let mut t = vec![]; for &(p, a, n) in &l.runs { let r = &all[a as usize..(a + n) as usize]; let r = thin(&l.verts, r, share, least); let r = optimize_vertex_cache(&r, l.verts.len() / 32); if share > 0.2 { println!("part {p}: {} -> {}", n / 3, r.len() / 3); } t.extend(r); }
         let (v, i) = pack(&l.verts, &t); println!("{} corners, {} triangles", v.len() / 32, i.len() / 3); put(v.len() as u32 / 32); put(i.len() as u32); out.push((v, i));
     }
-    let h = helm::make(&rig); let mut t: Vec<u32> = vec![]; let mut at = vec![]; for (a, n) in h.shells.iter().chain(&h.masks) { let s = t.len(); if *n > 0 { t.extend(thin(&h.verts, &h.index[*a as usize..(*a + *n) as usize], 0.12, 500)); } at.push((s as u32, (t.len() - s) as u32)); println!("helmet piece {} -> {}", n / 3, (t.len() - s) / 3); }
-    let (v, i) = pack(&h.verts, &t); println!("helmets {} corners, {} triangles", v.len() / 32, i.len() / 3); put(v.len() as u32 / 32); put(i.len() as u32); for (a, n) in at { put(a); put(n); } out.push((v, i));
     for (v, i) in out { assert!(v.len() / 32 < 65536); o.extend(&v); for x in i { o.extend((x as u16).to_le_bytes()); } if o.len() % 4 != 0 { o.extend([0, 0]); } }
     std::fs::write("../../assets/lods.bin", &o).unwrap(); println!("{} KB", o.len() / 1024);
 }

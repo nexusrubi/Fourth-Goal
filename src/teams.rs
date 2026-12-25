@@ -3,8 +3,13 @@ use std::sync::{atomic::{AtomicU32, Ordering::Relaxed}, OnceLock, RwLock};
 pub type Rgb = [f32; 3];
 #[derive(Clone, Copy, PartialEq, Debug)] pub enum Roof { Open, Dome, Glass, Ring, Canopy }
 #[derive(Clone, Copy, PartialEq, Debug)] pub enum Board { Ends, Corner, Hung, Halo }
-#[derive(Clone, Copy, Debug)] pub struct Kit { pub jersey: Rgb, pub num: Rgb, pub edge: Rgb, pub sleeve: [Rgb; 2], pub pants: Rgb, pub stripe: Rgb, pub socks: Rgb, /** How the stripes on his sleeves and pants are cut: see SLEEVES and LEGS. */ pub cut: [usize; 2] }
-#[derive(Clone)] pub struct Team { pub ab: String, pub city: String, pub name: String, pub conf: usize, pub div: usize, pub shell: Rgb, pub band: Option<Rgb>, pub mask: Rgb, pub home: Kit, pub away: Kit, pub flip: bool, pub place: String, pub roof: Roof, pub board: Board, pub turf: bool, pub decks: usize, pub seats: Rgb, pub rate: f32, /** Pictures of his own for a team someone made: everywhere, helmet, midfield. */ pub pics: [Option<&'static [u8]>; 3], /** Whose logo it has without pictures, and whose stadium it is built like. */ pub mark: usize, pub like: usize, /** Made by him. */ pub own: bool }
+#[derive(Clone, Copy, Debug)] pub struct Kit { pub jersey: Rgb, pub num: Rgb, pub edge: Rgb, pub sleeve: [Rgb; 2], pub pants: Rgb, pub stripe: Rgb, pub socks: Rgb, /** How the stripes on his sleeves and pants are cut: see SLEEVES and LEGS. */ pub cut: [usize; 2], /** The pattern in the cloth of his jersey: see WEAVES. */ pub weave: usize }
+/// One whole outfit, with the helmet that goes with it.
+#[derive(Clone, Copy, Debug)] pub struct Worn { pub kit: Kit, pub shell: Rgb, pub band: Option<Rgb>, pub mask: Rgb }
+/// Every outfit a team has.
+pub const KITS: [&str; 6] = ["Home", "Away", "Alternate", "Rivalry", "Color Rush", "Whiteout"];
+pub const WEAVES: [&str; 9] = ["Plain", "Pinstripe", "Waves", "Camo", "Fade", "Chevrons", "Honeycomb", "Ice", "Claws"];
+#[derive(Clone)] pub struct Team { pub ab: String, pub city: String, pub name: String, pub conf: usize, pub div: usize, pub shell: Rgb, pub band: Option<Rgb>, pub mask: Rgb, pub home: Kit, pub away: Kit, /** The other outfits, from Alternate on. */ pub more: [Worn; 4], pub flip: bool, pub place: String, pub roof: Roof, pub board: Board, pub turf: bool, pub decks: usize, pub seats: Rgb, pub rate: f32, /** Pictures of his own for a team someone made: everywhere, helmet, midfield. */ pub pics: [Option<&'static [u8]>; 3], /** Whose logo it has without pictures, and whose stadium it is built like. */ pub mark: usize, pub like: usize, /** Made by him. */ pub own: bool }
 pub const SLEEVES: [&str; 6] = ["Two bands", "Blocks", "Three bands", "One wide", "Dipped", "None"];
 pub const LEGS: [&str; 6] = ["Single", "Five stripe", "Seven stripe", "Double", "Piped", "None"];
 /// The cut each of the 32 wears: sleeves, pants.
@@ -35,14 +40,33 @@ pub fn base() -> &'static [Team] {
     L.get_or_init(|| include_str!("../assets/teams.txt").lines().filter(|l| !l.starts_with('#') && !l.is_empty()).enumerate().map(|(at, l)| {
         let f: Vec<&str> = l.split('|').collect(); assert_eq!(f.len(), 30, "{l}");
         let (c, d) = f[3].split_once(' ').unwrap();
-        let home = Kit { jersey: hex(f[7]), num: hex(f[8]), edge: hex(f[9]), sleeve: [hex(f[10]), hex(f[11])], pants: hex(f[12]), stripe: hex(f[13]), socks: hex(f[14]), cut: cut(f[0]) };
-        let away = Kit { jersey: hex("F4F5F6"), num: hex(f[15]), edge: hex(f[16]), sleeve: [hex(f[17]), hex(f[18])], pants: hex(f[19]), stripe: hex(f[20]), socks: hex(f[21]), cut: cut(f[0]) };
-        Team { ab: f[0].into(), city: f[1].into(), name: f[2].into(), conf: (c == "National") as usize, div: DIVS.iter().position(|x| *x == d).unwrap(), shell: hex(f[4]), band: (f[5] != "-").then(|| hex(f[5])), mask: hex(f[6]), home, away, flip: f[22] == "y", place: f[23].into(),
+        let home = Kit { jersey: hex(f[7]), num: hex(f[8]), edge: hex(f[9]), sleeve: [hex(f[10]), hex(f[11])], pants: hex(f[12]), stripe: hex(f[13]), socks: hex(f[14]), cut: cut(f[0]), weave: 0 };
+        let away = Kit { jersey: hex("F4F5F6"), num: hex(f[15]), edge: hex(f[16]), sleeve: [hex(f[17]), hex(f[18])], pants: hex(f[19]), stripe: hex(f[20]), socks: hex(f[21]), cut: cut(f[0]), weave: 0 };
+        Team { ab: f[0].into(), city: f[1].into(), name: f[2].into(), conf: (c == "National") as usize, div: DIVS.iter().position(|x| *x == d).unwrap(), shell: hex(f[4]), band: (f[5] != "-").then(|| hex(f[5])), mask: hex(f[6]), more: extras(f[0], &home, hex(f[4]), hex(f[6])), home, away, flip: f[22] == "y", place: f[23].into(),
             roof: match f[24] { "dome" => Roof::Dome, "glass" => Roof::Glass, "ring" => Roof::Ring, "canopy" => Roof::Canopy, _ => Roof::Open }, board: match f[25] { "corner" => Board::Corner, "hung" => Board::Hung, "halo" => Board::Halo, _ => Board::Ends }, turf: f[26] == "turf", decks: f[27].parse().unwrap(), seats: hex(f[28]), rate: f[29].parse().unwrap(), pics: [None; 3], mark: at, like: at, own: false }
     }).collect())
 }
+/// Alternate, rivalry and color rush as written in assets/kits.txt, and everything in white.
+fn extras(ab: &str, home: &Kit, shell: Rgb, mask: Rgb) -> [Worn; 4] {
+    let l = include_str!("../assets/kits.txt").lines().find(|l| l.split('|').next() == Some(ab)).unwrap(); let p: Vec<Vec<&str>> = l.split('|').skip(1).map(|x| x.split(' ').collect()).collect(); let n = |s: &str| s.parse::<usize>().unwrap();
+    let full = |f: &[&str]| Worn { kit: Kit { jersey: hex(f[0]), num: hex(f[1]), edge: hex(f[2]), sleeve: [hex(f[3]), hex(f[2])], pants: hex(f[4]), stripe: hex(f[5]), socks: hex(f[6]), cut: [n(f[10]), n(f[11])], weave: n(f[12]) }, shell: hex(f[7]), band: (f[8] != "-").then(|| hex(f[8])), mask: hex(f[9]) };
+    let r = &p[2]; let rush = Worn { kit: Kit { jersey: hex(r[0]), num: hex(r[1]), edge: hex(r[2]), sleeve: [hex(r[1]), hex(r[2])], pants: hex(r[0]), stripe: hex(r[1]), socks: hex(r[0]), cut: [3, 4], weave: n(r[5]) }, shell: hex(r[3]), band: None, mask: hex(r[4]) };
+    [full(&p[0]), full(&p[1]), rush, white(home, shell, mask)]
+}
+/// White from helmet to socks, with only the numbers in the team's color.
+pub fn white(home: &Kit, _: Rgb, mask: Rgb) -> Worn { let w = [0.955, 0.96, 0.965]; let c = *[home.jersey, home.sleeve[0], home.edge].iter().find(|c| apart(**c, w) > 0.9).unwrap_or(&[0.08; 3]); let g = [0.80, 0.82, 0.84]; Worn { kit: Kit { jersey: w, num: c, edge: g, sleeve: [g, w], pants: w, stripe: g, socks: w, cut: [4, 4], weave: 0 }, shell: [1.0; 3], band: None, mask: if mask.iter().sum::<f32>() > 2.6 { c } else { mask } } }
+/// Whether two outfits are too close in color to play in.
+pub fn clash(teams: [usize; 2], kits: [usize; 2]) -> bool { let j = |k: usize| all()[teams[k]].worn(kits[k]).kit.jersey; apart(j(0), j(1)) < 0.70 }
+/// Puts the other team in something that can be told apart from what `keep` wears.
+pub fn settle(teams: [usize; 2], mut kits: [usize; 2], keep: usize) -> [usize; 2] { let o = 1 - keep; if clash(teams, kits) { for k in [1, 0, 4, 2] { kits[o] = k; if !clash(teams, kits) { break; } } } kits }
+/// What they wear in a league game, away first: most weeks the usual, and now and then something special for the people at home.
+pub fn for_week(teams: [usize; 2], week: u32) -> [usize; 2] {
+    let [a, h] = teams.map(|t| &all()[t]); let r = (teams[1] as u32 * 7 + week * 5 + week * week) % 20; let near = a.conf == h.conf && a.div == h.div;
+    let home = if near && r < 9 { 3 } else if r == 11 || r == 12 { 4 } else if (13..16).contains(&r) { 2 } else if r == 16 { 5 } else { 0 }; settle(teams, [if home == 4 { 4 } else if home == 5 { 0 } else { 1 }, home], 1)
+}
 pub fn by(ab: &str) -> usize { base().iter().position(|t| t.ab == ab).unwrap_or(0) }
 impl Team {
+    pub fn worn(&self, k: usize) -> Worn { match k { 0 | 1 => Worn { kit: if k == 0 { self.home } else { self.away }, shell: self.shell, band: self.band, mask: self.mask }, _ => self.more[(k - 2).min(3)] } }
     pub fn full(&self) -> String { format!("{} {}", self.city, self.name) }
     /// The color people think of first, bright enough to see on black.
     pub fn main(&self) -> Rgb { let c = self.home.jersey; if c.iter().cloned().fold(0.0, f32::max) > 0.42 { c } else if let Some(b) = [self.home.num, self.home.sleeve[0], self.home.edge, self.shell].into_iter().find(|c| c.iter().cloned().fold(0.0, f32::max) > 0.55 && c.iter().sum::<f32>() < 2.6) { b } else { c.map(|x| (x * 1.7 + 0.08).min(1.0)) } }
@@ -53,4 +77,10 @@ pub fn logo(i: usize, spot: usize) -> &'static [u8] {
     let t = &all()[i]; if let Some(p) = t.pics[spot] { return p; }
     macro_rules! l { ($($a:literal)*) => { match base()[t.mark].ab.as_str() { $($a => include_bytes!(concat!("../assets/logos/", $a, ".png")),)* _ => &[] } } }
     l!("ARI" "ATL" "BAL" "BUF" "CAR" "CHI" "CIN" "CLE" "DAL" "DEN" "DET" "GB" "HOU" "IND" "JAX" "KC" "LA" "LAX" "LV" "MIA" "MIN" "NE" "NO" "NYM" "NYR" "PHI" "PIT" "SEA" "SF" "TB" "TEN" "WAS")
+}
+#[cfg(test)] mod t { use super::*;
+    #[test] fn every_outfit_can_be_told_apart() {
+        for t in base() { for k in 0..6 { let w = t.worn(k); assert!(apart(w.kit.jersey, w.kit.num) > 0.35, "{} {}: numbers don't show", t.ab, KITS[k]); assert!(w.kit.cut[0] < 6 && w.kit.cut[1] < 6 && w.kit.weave < WEAVES.len()); } }
+        let mut seen = [0; 6]; for a in 0..32 { for h in 0..32 { if a == h { continue; } for w in 1..19 { let k = for_week([a, h], w); assert!(!clash([a, h], k), "{} {} {k:?}", base()[a].ab, base()[h].ab); seen[k[1]] += 1; } for x in 0..6 { for y in 0..6 { assert!(!clash([a, h], settle([a, h], [x, y], 1)), "{} {x} {} {y}", base()[a].ab, base()[h].ab); } } } } println!("{seen:?}"); assert!(seen[0] > seen[2] + seen[4] && [2, 3, 4, 5].iter().all(|k| seen[*k] > 0));
+    }
 }

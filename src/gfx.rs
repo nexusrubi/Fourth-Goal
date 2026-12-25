@@ -7,8 +7,8 @@ type Prog = glow::Program;
 struct Mesh { vao: glow::VertexArray, n: i32 }
 #[derive(Clone)] pub struct Man { pub pose: Box<Pose>, pub dress: Dress, pub tall: f32, pub heft: f32, /** 0 finest. */ pub lod: usize, /** 0 none, or a ring under his feet of this color. */ pub mark: Option<[f32; 4]> }
 #[derive(Clone)] pub struct Shot { pub eye: Vec3, pub at: Vec3, pub fov: f32, pub men: Vec<Man>, pub balls: Vec<(Vec3, Quat)>, pub home: usize, pub time: f32, pub night: bool, pub cheer: f32, /** Line to gain and of scrimmage, along the field in metres. */ pub lines: Option<(f32, f32)>, pub flip: bool, pub stage: bool, /** An open field, no stadium. */ pub open: bool, /** How soft the background is, as a part of the picture's height. */ pub blur: f32, pub scale: f32, /** 0 low to 2 high. */ pub fine: usize, pub score: [i32; 6], pub rings: Vec<(Vec3, f32, [f32; 4])> }
-pub struct Gfx { men: Prog, sun: Prog, world: Prog, sky: Prog, ball: Prog, blit: Prog, ring: Prog, lods: Vec<Mesh>, /** Where each setting of each program is, once asked. */ at: std::cell::RefCell<std::collections::HashMap<(Prog, usize, usize), Option<glow::UniformLocation>>>, few: Helm, /** The other helmets, and where each of their shells and masks lies. */ helms: Helm, bones: glow::Texture, atlas: glow::Texture, head: glow::Texture, logos: Vec<Option<glow::Texture>>, turn: u32, place: Option<(usize, Mesh, Vec<Block>)>, balls: Mesh, empty: glow::VertexArray, shadow: (glow::Framebuffer, glow::Texture), target: Option<Target>, pub rig: std::sync::Arc<Rig> }
-type Helm = (Mesh, [(i32, i32); 5], [(i32, i32); 6]);
+pub struct Gfx { men: Prog, sun: Prog, world: Prog, sky: Prog, ball: Prog, blit: Prog, ring: Prog, lods: Vec<Mesh>, /** Where each setting of each program is, once asked. */ at: std::cell::RefCell<std::collections::HashMap<(Prog, usize, usize), Option<glow::UniformLocation>>>, /** Every haircut, and where each lies. */ hair: (Mesh, Vec<[[(i32, i32); 3]; 2]>), /** The other helmets, and where each of their shells and masks lies. */ helms: Helm, bones: glow::Texture, atlas: glow::Texture, head: glow::Texture, logos: Vec<Option<glow::Texture>>, turn: u32, place: Option<(usize, Mesh, Vec<Block>)>, balls: Mesh, empty: glow::VertexArray, shadow: (glow::Framebuffer, glow::Texture), target: Option<Target>, pub rig: std::sync::Arc<Rig> }
+type Helm = (Mesh, [[(i32, i32); 2]; 7], [[(i32, i32); 2]; 8]);
 /// A piece of the stadium: first corner, how many, and the box round it.
 struct Block { at: i32, n: i32, lo: Vec3, hi: Vec3 }
 struct Target { n: i32, tiny: (glow::Framebuffer, glow::Texture), w: i32, h: i32, fb: glow::Framebuffer, col: glow::Renderbuffer, dep: glow::Renderbuffer, out: glow::Framebuffer, tex: glow::Texture, deep: glow::Texture }
@@ -39,7 +39,7 @@ vec3 lit(vec3 c, vec3 n, vec3 w, float rough, float metal, float sh, float ao){ 
 ";
 const MAN_V: &str = "
 layout(location=0) in vec3 aP; layout(location=1) in vec4 aN; layout(location=2) in vec2 aU; layout(location=3) in uvec4 aJ; layout(location=4) in vec4 aW; layout(location=5) in vec4 aA;
-uniform mat4 uVP; uniform sampler2D uBones; uniform int uWho; uniform int uHide; uniform int uHair; uniform int uOpen; uniform float uHeft; uniform float uBuff; out float vA; out vec3 vX; out vec3 vZ;
+uniform mat4 uVP; uniform sampler2D uBones; uniform int uWho; uniform int uHide; uniform int uUnder; uniform int uOpen; uniform float uHeft; uniform float uBuff; out float vA; out vec3 vX; out vec3 vZ;
 out vec3 vR; out vec3 vRN; out vec3 vW; out vec3 vN; out vec2 vU; flat out int vPart;
 float hump(float x, float c, float w){ x=(x-c)/w; return exp(-x*x); }
 // How far his skin and clothes move out for weight and for muscle.
@@ -56,8 +56,8 @@ float bulk(vec3 p, int part){ float ax=abs(p.x); float body=1.-smoothstep(.20,.3
 float body0(float ax){ return 1.-smoothstep(.12,.22,ax); }
 mat4 bone(uint j){ int x=int(j)*3; vec4 a=texelFetch(uBones,ivec2(x,uWho),0),b=texelFetch(uBones,ivec2(x+1,uWho),0),c=texelFetch(uBones,ivec2(x+2,uWho),0); return mat4(a.x,b.x,c.x,0.,a.y,b.y,c.y,0.,a.z,b.z,c.z,0.,a.w,b.w,c.w,1.); }
 void main(){ int part=int(round(aN.w*127.)); vPart=part; vR=aP; vec3 n=normalize(aN.xyz); vRN=n; vU=aU;
- if(part>=40?part!=uHair:((uHide>>part)&1)==1){ gl_Position=vec4(2.,2.,2.,1.); vW=vec3(0.); vN=vec3(0.,0.,1.); vA=1.; vX=vN; vZ=vN; return; }
- vec3 p=aP; if((part>=15&&part<=19)||part==23){ const float a=.12; vec2 q=p.yz-vec2(.0,1.70); p.yz=vec2(q.x*cos(a)-q.y*sin(a)+.022,q.x*sin(a)+q.y*cos(a)+1.70); n.yz=vec2(n.y*cos(a)-n.z*sin(a),n.y*sin(a)+n.z*cos(a)); } float ax=abs(p.x); vA=uOpen==1?aA.y:aA.x;
+ if(part<40&&((uHide>>part)&1)==1){ gl_Position=vec4(2.,2.,2.,1.); vW=vec3(0.); vN=vec3(0.,0.,1.); vA=1.; vX=vN; vZ=vN; return; }
+ vec3 p=aP; if((part>=15&&part<=19)||part==23){ if(uUnder==1&&part==15) { vec3 w=p-vec3(0.,-.050,1.800); p-=normalize(w)*.0095*smoothstep(1.802,1.814,p.z); } if(uUnder==1&&part==18&&p.z>1.80&&abs(p.x)>.070) p.x*=.86; p=vec3(0.,-.050,1.790)+(p-vec3(0.,-.050,1.790))*vec3(.930,.940,.935); const float a=.12; vec2 q=p.yz-vec2(.0,1.70); p.yz=vec2(q.x*cos(a)-q.y*sin(a)+.022,q.x*sin(a)+q.y*cos(a)+1.70); n.yz=vec2(n.y*cos(a)-n.z*sin(a),n.y*sin(a)+n.z*cos(a)); } float ax=abs(p.x); vA=uOpen==1?aA.y:aA.x;
  if(part<4||part==5||part==6||part==8||part==10||part==11||part==21){ float g=bulk(p,part); p+=n*g; 
   vec3 t=normalize(cross(n,abs(n.z)<.9?vec3(0.,0.,1.):vec3(1.,0.,0.))), b=cross(n,t); const float e=.012; vec3 k=t*(bulk(aP+t*e,part)-g)+b*(bulk(aP+b*e,part)-g); n=normalize(n-k/e*1.15); }
  if(part==5&&ax>.15&&p.z>1.3){ // slimmer where the sleeve covers it, so it never shows through the cloth
@@ -72,7 +72,7 @@ void main(){ vec3 c=vPart==0?uCol[0].rgb:vPart==2?uCol[5].rgb:vPart==3?uCol[8].r
 const MAN_F: &str = "
 #define EX .0293
 #define EZ 1.8189
-in vec3 vR; in vec3 vRN; in vec3 vW; in vec3 vN; in vec2 vU; flat in int vPart; in float vA; in vec3 vX; in vec3 vZ; uniform int uOpen; out vec4 o;
+in vec3 vR; in vec3 vRN; in vec3 vW; in vec3 vN; in vec2 vU; flat in int vPart; in float vA; in vec3 vX; in vec3 vZ; uniform int uOpen; uniform int uShell; out vec4 o;
 uniform vec4 uCol[32]; uniform sampler2D uAtlas; uniform sampler2D uHead; uniform sampler2D uLogo; uniform int uNum; uniform int uName[14]; uniform int uLen; uniform float uFlip; uniform float uFine; uniform float uBump; uniform float uBuffF;
 float hash(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
 float noise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }
@@ -96,11 +96,34 @@ float sewn(float x, float along){ return line(x,-.0010,.0010)*.6+(line(x-.004,-.
 #define DENT(H,K) { float hh=H; n=normalize(n-(cross(dFdy(vW),n)*dFdx(hh)+cross(n,dFdx(vW))*dFdy(hh))*(K)); }
 // Near and still: measured round the spot. Otherwise from the points beside it, a quarter of the work.
 #define BUMP(F) if(uBump>.5) { float h0=F(p); if(uBump>1.5){ const float e=.0035; vec3 g=vec3(F(p+vec3(e,0.,0.))-h0,F(p+vec3(0.,e,0.))-h0,F(p+vec3(0.,0.,e))-h0)/e; g-=dot(g,vRN)*vRN; tilt(n,-g); } else { vec3 a=dFdx(vW), b=dFdy(vW), c1=cross(b,n), c2=cross(n,a); float det=dot(a,c1); vec3 g=(c1*dFdx(h0)+c2*dFdy(h0))/(abs(det)+1e-9)*sign(det); n=normalize(n-g*min(1.,1.2/max(length(g),1e-4))); } cav=h0; }
+// The moulded parts of each shell at a place on it: how high, how dark (a hole), and how near a seam. l out to the side, a from the crown forward, in metres.
+float cut(float d, float w){ return 1.-smoothstep(w*.4,w,abs(d)); }
+vec2 vent(vec2 q, float w, float h){ float d=length(vec2(q.x,max(abs(q.y)-h,0.))); return vec2(1.-smoothstep(w*.80,w,d), smoothstep(w*1.8,w*1.15,d)*smoothstep(w*.9,w*1.12,d)); }
+vec3 shell(int k, float l, float a){ vec3 o=vec3(0.); vec2 t;
+  #define VENT(X,Y,W,H,S) t=vent(vec2(l-(X)-(a-(Y))*(S),a-(Y)),W,H); o.x+=t.y*.0009-t.x*.0040; o.y=max(o.y,t.x);
+  #define SEAM(D,W,M) { float e=cut(D,W)*(M); o.x-=e*.0014; o.z=max(o.z,e); }
+  if(k==1){ float pn=step(.076,a)*step(a,.158); SEAM(l-.031,.0016,pn) SEAM(a-.077,.0016,step(l,.031)) o.x+=.0010*step(l,.030)*pn; VENT(.074,.052,.0052,.012,.10) VENT(.080,-.012,.0052,.014,.06) VENT(.084,-.078,.0052,.013,-.06) VENT(.018,-.105,.0036,.012,0.) VENT(.018,-.150,.0036,.010,0.) SEAM(l-.047-.014*smoothstep(.05,-.12,a)-.011,.0010,step(a,.10)*step(-.17,a)) t=vent(vec2(l-.022,a-.146),.0030,0.); o.x+=t.x*.0010; o.z=max(o.z,t.y*.8); }
+  else if(k==2){ for(int i=0;i<3;i++){ float c=float(i)*.0325; for(int j=0;j<4;j++){ float y=.078-float(j)*.066+(i==1?-.030:0.); if(i==0) continue; VENT(c,y,.0040,.017,-.05) } } VENT(0.,.060,.0036,.013,0.) VENT(0.,-.010,.0036,.013,0.) VENT(0.,-.080,.0036,.013,0.) SEAM(l-.093,.0012,step(a,.125)*step(-.17,a)) }
+  else if(k==3){ float on=step(a,.140)*step(-.185,a); for(int i=0;i<3;i++){ float x=.020+float(i)*.030; SEAM(l-x,.0015,on) } SEAM(a-.095,.0014,step(l,.080)) SEAM(a-.030,.0014,step(l,.020)+step(.050,l)*step(l,.080)) SEAM(a+.005,.0014,step(.020,l)*step(l,.050)) SEAM(a+.060,.0014,step(l,.020)+step(.050,l)*step(l,.080)) SEAM(a+.095,.0014,step(.020,l)*step(l,.050)) VENT(.035,.052,.0044,.014,0.) VENT(.035,-.050,.0044,.014,0.) VENT(.065,.000,.0044,.014,0.) VENT(.065,-.100,.0044,.014,0.) VENT(0.,-.015,.0040,.013,0.) VENT(0.,-.110,.0040,.013,0.) }
+  else if(k==4){ VENT(.052,.034,.0038,0.,0.) VENT(.052,-.070,.0038,0.,0.) VENT(.082,-.020,.0034,0.,0.) }
+  else if(k==5){ float c=.036+.030*smoothstep(.06,-.10,a); SEAM(l-c-.0035,.0016,step(a,.140)*step(-.185,a)) SEAM(a-.092-l*.45,.0014,step(l,c)) SEAM(a+.030-l*.35,.0014,step(c,l)*step(l,.104)) SEAM(a+.112+l*.2,.0014,step(l,c)) VENT(.022,.030,.0042,.013,.35) VENT(.026,-.060,.0042,.013,-.25) VENT(.078,.038,.0048,.014,.45) VENT(.086,-.030,.0046,.013,.25) VENT(.088,-.090,.0044,.012,0.) VENT(.014,.118,.0030,.007,.6) }
+  else if(k==6){ float c=.060-.022*smoothstep(.02,.12,a); SEAM(l-c-.0125,.0013,step(a,.145)*step(-.18,a)) SEAM(l-c+.0125,.0010,step(a,.125)*step(-.17,a)) VENT(.082,.046,.0040,.017,.22) VENT(.085,-.012,.0040,.017,.10) VENT(.087,-.070,.0040,.017,0.) VENT(.014,.045,.0034,.015,.18) VENT(.014,-.015,.0034,.015,0.) VENT(.014,-.085,.0034,.015,-.18) }
+  return o; }
 void tilt(inout vec3 n, vec3 d){ n=normalize(n+vX*d.x+cross(vZ,vX)*d.y+vZ*d.z); }
 void main(){
- vec3 n=normalize(vN); if(!gl_FrontFacing && vPart>=19) n=-n; vec3 c=vec3(1.,0.,1.); float r=.7,m=0.,ao=1.,cav=0.,num=0.; vec3 p=vR; float s=sign(p.x); float ax=abs(p.x);
+ vec3 n=normalize(vN); if(!gl_FrontFacing && vPart>=19) n=-n; vec3 c=vec3(1.,0.,1.); float r=.7,m=0.,ao=1.,cav=0.,num=0.; vec3 fibre=vec3(0.); vec3 p=vR; float s=sign(p.x); float ax=abs(p.x);
  float near=1.-smoothstep(1.6,6.5,distance(uEye,vW));
  if(vPart==0){ c=uCol[0].rgb; r=.93;
+   int wv=int(uCol[0].a+.5)-1; if(wv>0){ // The pattern in the cloth: the same color a little lighter or darker, so his number still reads
+     float lm=dot(c,vec3(.3,.59,.11)); vec3 t2=lm>.42?c*.84:c*1.35+vec3(.030); vec3 t3=lm>.42?c*.74:c*1.8+vec3(.055); vec2 q=vec2(p.x,p.z)+vec2(0.,p.y*.35); float side=vRN.y<0.?1.:-1.;
+     if(wv==1){ float x=abs(fract(p.x/.024+.5)-.5)*.024; float w=max(fwidth(p.x),.0004); c=mix(c,uCol[1].rgb,(1.-smoothstep(.0008,.0008+w,x))*step(ax,.19)*.75); }
+     else if(wv==2){ float h=q.y*46.+sin(q.x*34.+noise(q*9.)*5.)*1.5+noise(q*14.)*3.; float f=abs(fract(h)-.5)*2.; c=mix(c,t2,smoothstep(.45,.55,f)); c=mix(c,t3,smoothstep(.86,.93,f)); }
+     else if(wv==3){ vec2 k=q+.012*vec2(noise(q*60.),noise(q*60.+9.)); c=mix(c,t2,smoothstep(.50,.53,noise(k*vec2(22.,34.)))); c=mix(c,t3,smoothstep(.62,.65,noise(k*vec2(26.,40.)+7.))); c=mix(c,uCol[0].rgb*.62,smoothstep(.66,.69,noise(k*vec2(24.,36.)+21.))); }
+     else if(wv==4){ float f=smoothstep(1.36,.98,p.z); float d=hash(floor(q*230.)); c=mix(c,uCol[3].rgb,step(d,f*f*.95)*.85*step(ax,.24)); }
+     else if(wv==5){ float h=(q.y+ax*.8)*15.; float f=fract(h); c=mix(c,t2,step(.5,f)); c=mix(c,t3,step(.90,f)); }
+     else if(wv==6){ vec2 g=q*34.; g.x*=1.1547; g.y+=.5*step(.5,fract(g.x*.5)); vec2 f=abs(fract(vec2(g.x,g.y))-.5); float d=max(f.x*.9+f.y*.35,f.y); c=mix(c,t2,smoothstep(.36,.40,d)); c=mix(c,t3,step(.6,hash(floor(g)))*.35); }
+     else if(wv==7){ float a1=noise(q*11.),a2=noise(q*19.+4.); float cr=min(abs(a1-.5),abs(a2-.48)*.8); c=mix(c,uCol[3].rgb,(1.-smoothstep(.004,.016,cr))*.75); c=mix(c,t2,smoothstep(.55,.75,a2)*.6); }
+     else if(wv==8){ vec2 k=vec2(q.x*side-q.y*.42,q.y); float x=k.x/.030; float id=floor(x); float w=.5-abs(fract(x)-.5); float y=fract(k.y*3.6+hash(vec2(id,2.))*1.); float cl=smoothstep(.0,.35,y)*smoothstep(1.,.65,y)*.34; c=mix(c,mix(t3,uCol[3].rgb,.35),step(.5-w,cl)); } }
    // along the sleeve: 0 at the shoulder, up toward the cuff
    float arm=vU.x*.3; float sleeve=smoothstep(.012,.022,arm);
    if(sleeve>0.){ int cut=int(uCol[3].a+.5); vec3 a1=uCol[3].rgb,a2=uCol[4].rgb; float ro=vU.y;
@@ -145,7 +168,7 @@ void main(){
    BUMP(pant) }
  else if(vPart==3){ c=uCol[8].rgb; r=.8; if(p.z>.40&&uCol[25].a>0.) c=uCol[25].rgb; { float ra=atan(p.y-.02,ax-mix(.187,.170,smoothstep(.15,.40,p.z)))*22.; float rb=.5+.5*sin(ra*1.)*(1.-smoothstep(.4,1.6,fwidth(ra))); c*=1.-.16*near*rb; DENT(rb*.0010,near) } c=mix(c,vec3(.93),step(p.z,.225)); }
  else if(vPart==4&&uCol[13].a<.5){ c=uCol[15].rgb*(.92+.12*noise(p.xy*60.)); r=.5; } else if(vPart==4){ int k=int(uCol[13].a+.5); vec3 g=uCol[13].rgb, g2=uCol[27].rgb; c=g; r=.55; float back=dot(vRN,normalize(vec3(s*.55,0.,.83))); float along=ax*.838-p.z*.546; float tip=smoothstep(-.145,-.115,along-.10); vec2 q=vec2(p.x*s-p.z*.2,p.y)*vec2(260.,300.); float dots=sin(q.x)*sin(q.y)*.5+.5;
-   if(back<-.1){ c=k==2||k==3?g2:c*.86; r=.33; c*=1.-.22*near*dots; if(k==4){ vec2 l=vec2(p.y-.0,ax-.70)*30.; c=mix(c,g2,step(abs(fract(l.x+l.y)-.5),.18)); } }
+   if(back<-.1){ c=k==2||k==3?g2:c*.86; r=.33; c*=1.-.22*near*dots; if(k==13){ vec2 q=vec2(p.y*s*6.8+.5,(ax-.755)*6.8+.5); vec4 lg=texture(uLogo,vec2(q.x,q.y)); if(q.x>0.&&q.x<1.&&q.y>0.&&q.y<1.) c=mix(g2,lg.rgb,lg.a); else c=g2; r=.42; } if(k==10||k==8||k==16) c=mix(c,g2,.85); if(k==4){ vec2 l=vec2(p.y-.0,ax-.70)*30.; c=mix(c,g2,step(abs(fract(l.x+l.y)-.5),.18)); } }
    else { float rib=line(fract((ax*.83-p.z*.55)*22.+p.y*9.),.0,.16)*step(.68,ax)*near;
      if(k==1) c=mix(c,g2,rib*.75);
      else if(k==2){ c=mix(c,g2,step(.5,fract((ax*.838-p.z*.546)*16.))*step(.70,ax)); }
@@ -153,7 +176,16 @@ void main(){
      else if(k==4){ c=mix(c,g2,smoothstep(.62,.76,ax)); }
      else if(k==5){ r=.16; m=.95; c=mix(c,vec3(.95),.15); c=mix(c,g2,rib); }
      else if(k==6){ vec2 h=vec2(p.x*s*42.,p.y*42.); vec2 f=fract(h)-.5; float pd=smoothstep(.42,.30,max(abs(f.x),abs(f.y))); c=mix(g2,c,pd); tilt(n,vec3(f.x,f.y,0.)*pd*1.1*step(ax,.74)); r=.4; }
-     else if(k==7){ float bolt=abs(p.y+.004+.012*sign(sin(ax*140.))); c=mix(c,g2,step(bolt,.007)); } } } else if(vPart==5||vPart==7){ bool skin=true; vec3 sk=uCol[15].rgb; c=sk; r=.46; vec3 fur=mix(vec3(.050,.034,.025),uCol[24].rgb,.16*uCol[24].a);
+     else if(k==8){ float w=noise(vec2(p.y*60.,ax*22.))*.050+.020*sin(p.y*190.); float t=ax-.70-w; c=mix(vec3(.95,.12,.02),vec3(1.,.72,.08),smoothstep(-.030,.012,t)); c=mix(c,g,smoothstep(.010,.014,t)); }
+     else if(k==9){ float w=abs(fract(ax*24.+noise(vec2(ax*30.,p.y*34.))*1.1)-.5); c=mix(c,g2,smoothstep(.20,.16,w+abs(p.y)*1.6)); }
+     else if(k==10){ float w=.725+.022*noise(vec2(p.y*85.,3.))+.020*step(.55,noise(vec2(floor(p.y*120.),1.))); c=mix(g2,g,smoothstep(w-.001,w+.001,ax)); r=.28; }
+     else if(k==11){ vec2 f=vec2(ax,p.y)*190.; float w=step(.5,fract((floor(f.x)+floor(f.y))*.5)); c=mix(g*.45,g*.95,w*(.5+.5*fract(f.x))); r=.22; c=mix(c,g2,rib); }
+     else if(k==12){ float f=noise(p.xy*46.+p.z*30.); float cr2=smoothstep(.06,.0,abs(f-.5)); c=mix(g,vec3(.93,.98,1.),cr2*.85); c=mix(c,g2,smoothstep(.70,.80,f)*.6); r=.18; }
+     else if(k==13){ c=mix(c,g2,rib*.75); }
+     else if(k==14){ vec2 f=floor(vec2(ax*46.,p.y*46.)); c=mix(c,g2,step(.5,fract((f.x+f.y)*.5))*step(.70,ax)); }
+     else if(k==15){ vec2 q=vec2(p.y*70.,ax*52.); q.x+=.5*step(.5,fract(q.y*.5)); vec2 f=vec2(fract(q.x)-.5,fract(q.y)); float d=length(vec2(f.x,f.y-.1)*vec2(1.,.8)); c=mix(c*(.65+.5*d),g2,smoothstep(.50,.60,d)*.8); tilt(n,vec3(0.,0.,(d-.4)*.5)); r=.35; }
+     else if(k==16){ float x=ax*18.; float bone=smoothstep(.0052,.0040,abs(fract(p.y*42.+.5)-.5)/42.+.0045*pow(abs(fract(x)-.5)*2.,4.)*-1.+.0012); c=mix(c,vec3(.93,.91,.84),bone*step(.10,fract(x))*step(.69,ax)); }
+     else if(k==7){ float bolt=abs(p.y+.004+.012*sign(sin(ax*140.))); c=mix(c,g2,step(bolt,.007)); } } } else if(vPart==5||vPart==7){ bool skin=true; vec3 sk=uCol[15].rgb; c=sk; r=.46; vec3 fur=mix(vec3(.050,.034,.025),uCol[24].rgb,.16*min(uCol[24].a,1.));
    if(vPart==7&&vU.x>.99&&vU.y>.99){ // his eyes: the white, the iris with its rays and dark rim, the pupil, and the lid's shadow
      vec2 e=vec2(p.x-s*EX,p.z-EZ); float d=length(e), a=atan(e.y,e.x), w=max(fwidth(d),.0002); vec3 wh=mix(vec3(.86,.83,.80),vec3(.74,.56,.50),smoothstep(.006,.015,d)*(.6+.4*noise(e*900.)));
      vec3 ir=uCol[29].rgb*(.65+.9*smoothstep(.0052,.0026,d)*(.55+.45*noise(vec2(a*9.,d*300.)))); ir*=1.-.72*smoothstep(.0046,.0060,d); c=mix(ir,wh,smoothstep(.0060-w,.0062+w,d)); c=mix(vec3(.012),c,smoothstep(.0024-w,.0024+w,d)); c*=mix(1.,.34,smoothstep(.0030,.0085,e.y)); r=.10; skin=false; }
@@ -168,7 +200,7 @@ void main(){
      else if(sk2==6) c=mix(c,b2,smoothstep(.10,.50,st)); else if(sk2==7){ vec2 h=vec2(st*46.,ang*3.2); h.x+=.5*step(.5,fract(h.y*.5)); vec2 f=fract(h)-.5; float pd=smoothstep(.46,.30,length(f))*smoothstep(.16,.19,st)*smoothstep(.40,.37,st); c=mix(c,mix(c,b2,.35),pd); n=normalize(n+vN*pd*.4+vX*f.x*pd*.5); }
      else if(sk2==8) c=mix(c,b2,step(abs(ang-1.1+.18*sin(st*30.)),.26)); if((sk2==2&&st>.227)||(sk2==3&&st<.308)) c=b2;
      c*=1.-.08*near*(.5+.5*sin(st*1300.)); r=.52; skin=false; } else { float t=(ax-.18)*.838-(p.z-1.58)*.546; c*=.93+.12*noise(p.xz*55.+p.y*30.); r=.42; tilt(n,vec3((noise(p.xz*90.)-.5)*.05)); ao=1.-.16*max(uBuffF,0.)*exp(-pow((t-.075)/.020,2.))-.12*max(uBuffF,0.)*exp(-pow(p.y/.012,2.))*exp(-pow((t-.16)/.07,2.)); } } 
-   if(vPart==7){ float hl=1.758+.130*clamp((.02-p.y)/.15,0.,1.); float hr=smoothstep(hl-.006,hl+.010,p.z+(noise(p.xz*90.+p.y*50.)-.5)*.010)*uCol[24].a*smoothstep(-.20,-.13,p.y+(p.z-1.85)); c=mix(c,uCol[24].rgb*(.55+.6*noise(p.xz*420.+p.y*300.)),hr*.93); r=mix(r,.75,hr); if(hr>.5) skin=false; } if(skin){ float wl=max(dot(n,uSun)*.6+.4,0.); ao*=1.; c*=mix(vec3(1.06,.97,.93),vec3(1.),wl); } }
+   if(vPart==7){ float hl=1.758+.130*clamp((.02-p.y)/.15,0.,1.); float hr=smoothstep(hl-.006,hl+.010,p.z+(noise(p.xz*90.+p.y*50.)-.5)*.010)*min(uCol[24].a,1.)*smoothstep(-.20,-.13,p.y+(p.z-1.85)); if(uCol[24].a>1.5&&hr>.05){ vec2 q=vec2(p.x,p.y-.035); float w=length(q*vec2(1.,.92))+max(1.86-p.z,0.)*.9; float wv=sin(w*560.+noise(p.xy*55.)*1.5); tilt(n,vec3(q/max(length(q),.001),0.)*cos(w*560.+noise(p.xy*55.)*1.5)*.45*hr); hr=min(hr*(.90+.10*wv),1.); } c=mix(c,uCol[24].rgb*(.55+.6*noise(p.xz*420.+p.y*300.)),hr*.93); r=mix(r,.75,hr); if(hr>.5) skin=false; } if(skin){ float wl=max(dot(n,uSun)*.6+.4,0.); ao*=1.; c*=mix(vec3(1.06,.97,.93),vec3(1.),wl); } }
  else if(vPart==6){ c=uCol[18].rgb; r=.75; c*=1.-.12*near*(.5+.5*sin((ax*.83-p.z*.55)*1600.)); int bd=int(uCol[18].a+.5); if((bd==1&&p.x<0.)||(bd==2&&p.x>0.)) discard; }
  else if(vPart==9&&uCol[13].a<.5){ c=uCol[15].rgb; r=.5; } else if(vPart==9){ c=uCol[14].rgb; r=.6; }
  else if(vPart==10){ c=vec3(.05); r=.45; } else if(vPart==11){ c=vec3(.62); r=.42; m=.75; }
@@ -189,14 +221,15 @@ void main(){
    if(met){ m=.45; r=.30; } { vec3 q=floor(p*1500.); float fl=hash(q.xy+q.z*.37); tilt(n,(vec3(fl,hash(q.yz+3.1),hash(q.zx+5.7))-.5)*(met?.055:.02)*near); if(met) c*=.95+.10*fl*near; }
    vec2 u=vec2((-.045-p.y)/.118+.5,(p.z-1.868)/.118+.5); if(p.x>0.&&uFlip<.5) u.x=1.-u.x; if(ax>.055){ vec4 l=texture(uLogo,vec2(u.x,1.-u.y)); if(u.x>0.&&u.x<1.&&u.y>0.&&u.y<1.) { float ed=l.a*(1.-l.a)*4.; c=mix(c,l.rgb,l.a); c*=1.-.25*ed*near; m*=1.-l.a; r=mix(r,.30,l.a); } }
    // Pressed lines in the shell round the crown and behind the ears
-   float cr=line(p.z-1.905-.10*(p.y+.05),-.0011,.0011)*step(.040,ax)*step(-.10,p.y); float er=line(length(vec2(p.y+.060,p.z-1.775))-.030,-.0012,.0012)*step(.09,ax); c*=1.-.55*max(cr,er)*near; if(length(vec2(p.y+.060,p.z-1.775))<.013&&ax>.09){ c=vec3(.012); r=.9; m=0.; }
-   for(int i=0;i<3;i++){ vec2 h=vec2(p.x*s-.030-.012*float(i),p.y-.010-.022*float(i)); if(p.z>1.93) c*=1.-.9*(1.-smoothstep(.0045,.0065,length(h))); }
+   float cr=line(p.z-1.905-.10*(p.y+.05),-.0011,.0011)*step(.040,ax)*step(-.10,p.y); float er=line(length(vec2(p.y+.060,p.z-1.775))-.030,-.0012,.0012)*step(.09,ax); if(uShell>0) cr=0.; c*=1.-.55*max(cr,er)*near; if(length(vec2(p.y+.060,p.z-1.775))<.013&&ax>.09){ c=vec3(.012); r=.9; m=0.; }
+   for(int i=0;i<3;i++){ vec2 h=vec2(p.x*s-.030-.012*float(i),p.y-.010-.022*float(i)); if(p.z>1.93&&uShell==0) c*=1.-.9*(1.-smoothstep(.0045,.0065,length(h))); }
    // On the back: his number, the flag, and the warning label
    if(vRN.y>.35&&p.z<1.845&&p.z>1.755){ vec2 q=vec2(-p.x,p.z-1.800); vec2 g=number((q-vec2(.040,0.))/.026,.72); if(uCol[11].a<.5||true){ c=mix(c,dot(base,vec3(.33))>.45?vec3(.05):vec3(.95),g.x); if(g.x>.5){ m=0.; } }
      vec2 f=(q-vec2(-.040,.002))/vec2(.0165,.0095); if(max(abs(f.x),abs(f.y))<1.){ bool blue=f.x<-.15&&f.y>-.05; c=blue?mix(vec3(.03,.08,.30),vec3(.95),step(.62,hash(floor(f*vec2(9.,7.))))):mix(vec3(.72,.03,.08),vec3(.95),step(.5,fract((f.y+1.)*3.25))); m=0.; }
      vec2 w=(q-vec2(0.,-.030))/vec2(.016,.0065); if(max(abs(w.x),abs(w.y))<1.){ c=mix(vec3(.93),vec3(.15),step(.45,fract((w.y+1.)*2.5))*step(.3,hash(floor(vec2(w.x*14.,(w.y+1.)*2.5))))*step(abs(w.x),.85)); m=0.; } }
    // Clear coat: a faint orange peel, fine scratches, two raised ribs over the crown, and vents with an edge
-   DENT((noise(p.xz*170.+p.y*90.)+noise(p.yz*170.+p.x*60.))*.00022,near) float rib=smoothstep(.0035,.0,abs(ax-.034))*step(1.885,p.z); DENT(rib*.0022,1.) c*=1.-.10*rib;
+   DENT((noise(p.xz*170.+p.y*90.)+noise(p.yz*170.+p.x*60.))*.00022,near) if(uShell>0){ float l=vU.x*.25, a=(vU.y-.5)*.7; vec3 h0=shell(uShell,l,a); if(near>.02){ const float e=.0006; float hl=(shell(uShell,l+e,a).x-h0.x)/e, ha=(shell(uShell,l,a+e).x-h0.x)/e; vec3 a1=dFdx(vW),a2=dFdy(vW),c1=cross(a2,vN),c2=cross(vN,a1); float dt=dot(a1,c1); vec3 g=((c1*dFdx(l)+c2*dFdy(l))*hl+(c1*dFdx(a)+c2*dFdy(a))*ha)/(abs(dt)+1e-9)*sign(dt); n=normalize(n-g*min(1.,1.1/max(length(g),1e-4))*near); }
+     c=mix(c,c*.22,h0.z*.9); m*=1.-h0.z; c=mix(c,vec3(.010),h0.y); r=mix(r,.9,h0.y); m*=1.-h0.y; } else { float rib=smoothstep(.0035,.0,abs(ax-.034))*step(1.885,p.z); DENT(rib*.0022,1.) c*=1.-.10*rib; }
    float scr=0.; for(int i=0;i<3;i++){ float an=.7+float(i)*1.9; vec2 q=p.yz*mat2(cos(an),-sin(an),sin(an),cos(an)); float id=floor(q.x*240.); scr+=step(.93,hash(vec2(id,float(i))))*smoothstep(.40,.05,abs(fract(q.x*240.)-.5))*smoothstep(.62,.80,noise(vec2(q.y*26.+id*3.1,id))); } c=mix(c,vec3(.72),min(scr,1.)*.32*near); r=mix(r,.45,min(scr,1.)*near);
    float hol=smoothstep(.60,.15,vA); c=mix(c,vec3(.012),hol); r=mix(r,.9,hol); m*=1.-hol;
    float lip=smoothstep(1.735,1.715,p.z-.10*max(p.y,0.)); c*=1.-.10*lip;
@@ -204,10 +237,18 @@ void main(){
    float sc=smoothstep(.80,.90,noise(vec2(p.y*70.+p.x*22.,p.z*9.+p.x*60.)))*smoothstep(.45,.7,noise(p.yz*14.+p.x*9.)); c=mix(c,mix(c,vec3(.55),.35),sc*.6*near); r=mix(r,.5,sc*.7); }
  else if(vPart==16){ c=uCol[12].rgb; r=.34; DENT(noise(p.xz*420.+p.y*310.)*.0004,near) float chip=smoothstep(.80,.86,noise(p.xz*95.+p.y*60.)); c=mix(c,vec3(.32),chip*.55*near); } else if(vPart==17){ c=vec3(.055); r=.62; ao=.7; vec2 h=vec2(p.x*s+p.y,p.z)*vec2(120.,120.); h.x+=.5*step(.5,fract(h.y*.5)); c*=1.-.5*smoothstep(.36,.46,max(abs(fract(h.x)-.5),abs(fract(h.y)-.5)))*near; } else if(vPart==18){ c=vec3(.75); r=.25; m=.7; }
  else if(vPart==20||vPart==23){ c=uCol[22].rgb; r=uCol[22].a>.5?.18:.32; m=uCol[22].a<2.5?min(uCol[22].a,1.):0.; vec2 lp=vPart==23?vec2(p.x-.038,p.z-1.6487):vec2(p.x,p.z-1.725); if(uCol[22].a>2.5&&uCol[22].a<3.5){ float w=.0125; vec2 q=vec2(lp.x/.0082,lp.y); float f=abs(fract(q.x)-.5); float tooth=step(abs(q.y),.0095-.013*f*step(.0,1.)); float gap=step(abs(q.y+0.*w),.0009); if(abs(lp.x)<.026) c=mix(vec3(.55,.03,.05),vec3(.97,.96,.90),tooth*(1.-gap)); } else if(uCol[22].a>3.5&&uCol[22].a<4.5){ c=mix(vec3(1.,.82,.10),vec3(.90,.10,.03),smoothstep(-.010,.012,lp.y+.006*sin(lp.x*420.))); } else if(uCol[22].a>4.5){ c=mix(c,vec3(.04),step(.5,noise(lp*170.+p.y*60.))); } else if(uCol[22].a>1.5){ vec2 k=p.xz*420.; float f=noise(floor(k)); tilt(n,vec3(f-.5,noise(floor(k)+7.)-.5,noise(floor(k)+3.)-.5)*.55); c*=.80+.45*f; r=.16; m=.75; } if(vPart==23&&vRN.y>-.35&&p.z<1.634) c*=.80; if(vPart==23&&p.z>1.6632) { c=uCol[26].rgb; r=.5; m=0.; } }
- else if(vPart==21){ c=uCol[23].rgb; r=.95; c*=.92+.12*noise(p.xz*240.)*near; tilt(n,vec3((noise(vec2(p.x*60.,p.z*14.))-.5)*.5,0.,0.)); } else if(vPart>=40){ int k=(vPart-40)/2; bool rope=k==1||k==2||k==3||k==9; float g=rope?.5+.5*sin(p.z*(k==3?520.:330.)+p.x*(k==3?300.:240.)+p.y*200.):noise(vec2((p.x+p.y)*520.,p.z*(k==4?520.:60.))); c=uCol[24].rgb*(.62+.62*g); r=k==5||k==7?.42:.62; tilt(n,vec3(0.,0.,(g-.5)*(rope?.5:.12))); }
+ else if(vPart==21){ c=uCol[23].rgb; r=.95; c*=.92+.12*noise(p.xz*240.)*near; tilt(n,vec3((noise(vec2(p.x*60.,p.z*14.))-.5)*.5,0.,0.)); } else if(vPart>=40){ // Hair, by how it is worn
+   float a=vU.x, l=vU.y*.5; float g=.5, fib=noise(vec2(a*30.,l*34.)); vec3 dp1=dFdx(vW),dp2=dFdy(vW); vec2 d1=dFdx(vU),d2=dFdy(vU); float det=d1.x*d2.y-d2.x*d1.y; fibre=vPart==43?vec3(0.):normalize((dp2*d1.x-dp1*d2.x)*sign(det)+1e-9);
+   if(vPart==40){ float lump=noise(vec2(a*4.,l*150.)); float wr=.5+.5*sin(l*1500.+a*6.283+lump*3.); g=.45*lump+.30*wr+.35*noise(vec2(a*16.,l*330.)); g=mix(g,1.,.25*smoothstep(.12,.22,l)); }
+   else if(vPart==41){ float x=abs(fract(a*2.+.25)-.5)*2.; float side=step(.5,fract(a*2.+.25)); float y=fract(l*92.+x*.62+side*.5); g=pow(sin(3.1416*clamp(y,0.,1.)),.55)*(.72+.45*noise(vec2(y*7.+x*5.,l*60.+a*22.))); }
+   else if(vPart==44){ float y=fract(l*120.+a*2.); g=pow(sin(3.1416*y),.6)*(.75+.4*noise(vec2(y*8.,l*260.))); }
+   else if(vPart==43){ g=.55*noise(p.xy*330.+p.z*210.)+.45*noise(p.yz*620.+p.x*540.); }
+   else if(vPart==45){ c=vec3(.02); }
+   else g=.35+.65*fib;
+   if(vPart!=45){ c=uCol[24].rgb*(.40+.85*g); c*=.72+.28*smoothstep(0.,.05,l+(vPart==43?1.:0.)); r=.62; DENT(g*.0011,near) } else r=.6; }
  ao*=mix(1.,vA,.92); float sh=shade(vW,n);
  if(vPart==19){ vec3 v=normalize(uEye-vW); vec3 h=normalize(v+uSun); float f=.04+.96*pow(1.-abs(dot(n,v)),5.); vec3 rf=reflect(-v,n); vec3 e=around(rf,.004); float sp=pow(max(dot(n,h),0.),320.)*6.; c=uCol[21].rgb; float al=uCol[21].a; if(al>1.){ al-=1.; float k=dot(n,v)*3.2+p.x*9.+p.z*7.; c=.5+.5*cos(6.2832*(k*.35+vec3(0.,.33,.67))); } vec3 q=c*c*(uUp*.8+uSunC*.4*sh)+e*(.10+f)*mix(vec3(1.),c*1.6,al)+uSunC*sp; o=vec4(sqrt(aces(q)),clamp(al+f*.6+sp+max(e.r-.6,0.)*.25,0.,1.)); return; }
- vec3 q=lit(c,n,vW,r,m,sh,ao); vec3 v=normalize(uEye-vW); if(vPart==15&&r<.45){ vec3 nn=normalize(vN); float f=.04+.96*pow(1.-max(dot(nn,v),0.),5.); vec3 e=around(reflect(-v,nn),.0025); float sp=pow(max(dot(nn,normalize(v+uSun)),0.),900.)*9.*sh; q=q*(1.-f)+e*f*1.15*ao+uSunC*sp*.6; } if(vPart==0||vPart==2||vPart==3||vPart==21||vPart==8) q+=(uUp*.5+uRimC*.12*max(dot(n,uRim),0.))*pow(1.-max(dot(n,v),0.),3.)*(c*c*.8+.02)*ao; if((vPart==5||vPart==7)&&r<.47){ float w=dot(n,uSun); q+=c*c*vec3(.42,.12,.06)*uSunC*max(1.-abs(w-.05)*3.2,0.)*.35*(.4+.6*sh); }
+ vec3 q=lit(c,n,vW,r,m,sh,ao); vec3 v=normalize(uEye-vW); if(vPart==15&&r<.45){ vec3 nn=normalize(vN); float f=.04+.96*pow(1.-max(dot(nn,v),0.),5.); vec3 e=around(reflect(-v,nn),.0025); float sp=pow(max(dot(nn,normalize(v+uSun)),0.),900.)*9.*sh; q=q*(1.-f)+e*f*1.15*ao+uSunC*sp*.6; } if(vPart>=40&&vPart!=43&&vPart!=45){ vec3 hv=normalize(v+uSun); float th=dot(fibre,hv); float s1=pow(sqrt(max(1.-th*th,0.)),vPart==42?70.:26.); q+=(uCol[24].rgb*.55+.035)*uSunC*s1*max(dot(n,uSun)*.7+.3,0.)*sh*ao*(vPart==42?.55:.22); } if(vPart==0||vPart==2||vPart==3||vPart==21||vPart==8) q+=(uUp*.5+uRimC*.12*max(dot(n,uRim),0.))*pow(1.-max(dot(n,v),0.),3.)*(c*c*.8+.02)*ao; if((vPart==5||vPart==7)&&r<.47){ float w=dot(n,uSun); q+=c*c*vec3(.42,.12,.06)*uSunC*max(1.-abs(w-.05)*3.2,0.)*.35*(.4+.6*sh); }
  o=vec4(sqrt(aces(q)),1.); }";
 const SUN_F: &str = "void main(){}";
 const WORLD_V: &str = "
@@ -355,7 +396,7 @@ impl Gfx {
             for i in 0..6 { gl.enable_vertex_attrib_array(i); } gl.vertex_attrib_pointer_f32(5, 4, glow::UNSIGNED_BYTE, true, 32, 28); gl.vertex_attrib_pointer_f32(0, 3, glow::FLOAT, false, 32, 0); gl.vertex_attrib_pointer_f32(1, 4, glow::BYTE, true, 32, 12); gl.vertex_attrib_pointer_f32(2, 2, glow::UNSIGNED_SHORT, true, 32, 16); gl.vertex_attrib_pointer_i32(3, 4, glow::UNSIGNED_BYTE, 32, 20); gl.vertex_attrib_pointer_f32(4, 4, glow::UNSIGNED_BYTE, true, 32, 24);
             gl.bind_vertex_array(None); Ok(Mesh { vao, n: n as i32 }) };
         for l in &rig.lods { lods.push(men_mesh(&l.verts, raw(&l.index), l.index.len())?); }
-        let h = crate::helm::make(&rig); let helms = (men_mesh(&h.verts, raw(&h.index), h.index.len())?, h.shells, h.masks); let h = crate::body::light().1; let few = (men_mesh(&h.0, raw(&h.1), h.1.len())?, std::array::from_fn(|k| h.2[k]), std::array::from_fn(|k| h.2[5 + k]));
+        let h = crate::helm::make(&rig); let helms = (men_mesh(&h.verts, raw(&h.index), h.index.len())?, h.shells, h.masks); let h = crate::hair::make(&rig); let hair = (men_mesh(&h.verts, raw(&h.index), h.index.len())?, h.at);
         crate::mobile::step_done(gl, "bodies"); 
         // The ball: a pointed egg.
         let mut b = Shape::default(); let (nu, nv) = (20, 14); let q = |u: usize, v: usize| { let t = u as f32 / nu as f32 * std::f32::consts::TAU; let z = -(v as f32 / nv as f32 * std::f32::consts::PI).cos(); let r = 0.086 * (1.0 - z.abs().powf(1.75)).max(0.0).powf(0.82); vec3(t.cos() * r, t.sin() * r, z * 0.142) };
@@ -365,7 +406,7 @@ impl Gfx {
         let st = tex(SH, SH, glow::DEPTH_COMPONENT24, glow::DEPTH_COMPONENT, glow::UNSIGNED_INT, glow::LINEAR)?; gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_COMPARE_MODE, glow::COMPARE_REF_TO_TEXTURE as i32); gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_COMPARE_FUNC, glow::LEQUAL as i32);
         let was = crate::gfx::screen(gl);
         let sf = gl.create_framebuffer()?; gl.bind_framebuffer(glow::FRAMEBUFFER, Some(sf)); gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::DEPTH_ATTACHMENT, glow::TEXTURE_2D, Some(st), 0); gl.draw_buffers(&[glow::NONE]); gl.read_buffer(glow::NONE); gl.bind_framebuffer(glow::FRAMEBUFFER, was);
-        let g = Gfx { men: prog(gl, MAN_V, if std::env::var("FG_PLAIN").is_ok() { MAN_PLAIN } else { MAN_F })?, sun: prog(gl, MAN_V, SUN_F)?, world: prog(gl, WORLD_V, WORLD_F)?, sky: prog(gl, FULL_V, SKY_F)?, ball: prog(gl, BALL_V, BALL_F)?, blit: prog(gl, FULL_V, BLIT_F)?, ring: prog(gl, RING_V, RING_F)?, lods, helms, few, at: Default::default(), bones, atlas: image(gl, include_bytes!("../assets/atlas.png")).ok_or("atlas")?, head: image(gl, include_bytes!("../assets/head.jpg")).ok_or("head")?, turn: 0, logos: vec![None; 96], place: None, balls: world_mesh(gl, &b)?, empty: gl.create_vertex_array()?, shadow: (sf, st), target: None, rig };
+        let g = Gfx { men: prog(gl, MAN_V, if std::env::var("FG_PLAIN").is_ok() { MAN_PLAIN } else { MAN_F })?, sun: prog(gl, MAN_V, SUN_F)?, world: prog(gl, WORLD_V, WORLD_F)?, sky: prog(gl, FULL_V, SKY_F)?, ball: prog(gl, BALL_V, BALL_F)?, blit: prog(gl, FULL_V, BLIT_F)?, ring: prog(gl, RING_V, RING_F)?, lods, helms, hair, at: Default::default(), bones, atlas: image(gl, include_bytes!("../assets/atlas.png")).ok_or("atlas")?, head: image(gl, include_bytes!("../assets/head.jpg")).ok_or("head")?, turn: 0, logos: vec![None; 96], place: None, balls: world_mesh(gl, &b)?, empty: gl.create_vertex_array()?, shadow: (sf, st), target: None, rig };
         gl.bind_vertex_array(None); Ok(g)
     } }
     unsafe fn size(&mut self, gl: &glow::Context, w: i32, h: i32, most: i32) -> Result<(), String> {
@@ -385,7 +426,9 @@ impl Gfx {
         self.target = Some(Target { n: most, tiny: (tf, tt), w, h, fb, col, dep, out, tex, deep }); Ok(())
     }
     /// Draws only the parts he is wearing.
-    unsafe fn runs(&self, gl: &glow::Context, lod: usize, hide: i32, hair: i32) { let mut a: Option<(i32, i32)> = None; for &(p, at, n) in &self.rig.lods[lod].runs { let on = if p >= 40 { p == hair } else { hide >> p & 1 == 0 }; if !on { continue; } a = match a { Some((x, m)) if x + m == at => Some((x, m + n)), Some((x, m)) => { gl.draw_elements(glow::TRIANGLES, m, glow::UNSIGNED_SHORT, x * 2); Some((at, n)) } None => Some((at, n)) }; } if let Some((x, m)) = a { gl.draw_elements(glow::TRIANGLES, m, glow::UNSIGNED_SHORT, x * 2); } }
+    /// His hair, as finely as he is drawn.
+    unsafe fn locks(&self, gl: &glow::Context, m: &Man, lod: usize) { if m.dress.hair < 0 { return; } let (at, n) = self.hair.1[m.dress.hair as usize][!m.dress.open as usize][lod.min(2)]; if n > 0 { gl.bind_vertex_array(Some(self.hair.0.vao)); gl.draw_elements(glow::TRIANGLES, n, glow::UNSIGNED_INT, at * 4); } }
+    unsafe fn runs(&self, gl: &glow::Context, lod: usize, hide: i32) { let mut a: Option<(i32, i32)> = None; for &(p, at, n) in &self.rig.lods[lod].runs { let on = p < 40 && hide >> p & 1 == 0; if !on { continue; } a = match a { Some((x, m)) if x + m == at => Some((x, m + n)), Some((x, m)) => { gl.draw_elements(glow::TRIANGLES, m, glow::UNSIGNED_SHORT, x * 2); Some((at, n)) } None => Some((at, n)) }; } if let Some((x, m)) = a { gl.draw_elements(glow::TRIANGLES, m, glow::UNSIGNED_SHORT, x * 2); } }
     /// Paints into the part of the screen given in pixels: left, bottom, width, height.
     pub fn paint(&mut self, gl: &glow::Context, s: &Shot, at: [i32; 4], fbo: Option<glow::Framebuffer>) { let bench = std::env::var("FG_BENCH").is_ok(); if bench { unsafe { gl.finish(); } } let t0 = web_time::Instant::now(); if let Err(e) = unsafe { self.draw(gl, s, at, fbo) } { eprintln!("Drawing failed: {e}"); } if bench { unsafe { gl.finish(); } eprintln!("drawn in {:.1} ms", t0.elapsed().as_secs_f64() * 1000.0); } }
     unsafe fn draw(&mut self, gl: &glow::Context, s: &Shot, at: [i32; 4], fbo: Option<glow::Framebuffer>) -> Result<(), String> {
@@ -418,7 +461,7 @@ impl Gfx {
         crate::mobile::step_done(gl, "ready to draw"); 
         // Shadows
         gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.shadow.0)); gl.viewport(0, 0, SH, SH); gl.clear_depth_f32(1.0); gl.clear(glow::DEPTH_BUFFER_BIT); gl.use_program(Some(self.sun)); mat(self.sun, "uVP", &shade); i1(self.sun, "uBones", 0);
-        for (k, m) in s.men.iter().take(MOST as usize).enumerate().filter(|(_, m)| near_to(m, 1.3, &shut)) { i1(self.sun, "uWho", k as i32); i1(self.sun, "uHide", m.dress.hide | 1 << 19); f1(self.sun, "uHeft", m.heft); f1(self.sun, "uBuff", m.dress.buff); i1(self.sun, "uHair", m.dress.hair); let l = if s.stage { if SMALL { 2 } else { 1 } } else { (grade(m) + 1).clamp(2, 3) }; gl.bind_vertex_array(Some(self.lods[l].vao)); self.runs(gl, l, m.dress.hide | 1 << 19, m.dress.hair); }
+        for (k, m) in s.men.iter().take(MOST as usize).enumerate().filter(|(_, m)| near_to(m, 1.3, &shut)) { i1(self.sun, "uWho", k as i32); i1(self.sun, "uHide", m.dress.hide | 1 << 19); f1(self.sun, "uHeft", m.heft); f1(self.sun, "uBuff", m.dress.buff); let l = if s.stage { if SMALL { 2 } else { 1 } } else { (grade(m) + 1).clamp(2, 3) }; gl.bind_vertex_array(Some(self.lods[l].vao)); self.runs(gl, l, m.dress.hide | 1 << 19); self.locks(gl, m, l); }
         gl.use_program(Some(self.sun));
         let g = self.target.as_ref().unwrap(); gl.bind_framebuffer(glow::FRAMEBUFFER, Some(g.fb)); gl.viewport(0, 0, w, h); gl.clear_color(0.0, 0.0, 0.03, 1.0); gl.clear(glow::COLOR_BUFFER_BIT | glow::DEPTH_BUFFER_BIT);
         gl.active_texture(glow::TEXTURE4); gl.bind_texture(glow::TEXTURE_2D, Some(self.shadow.1)); gl.active_texture(glow::TEXTURE1); gl.bind_texture(glow::TEXTURE_2D, Some(self.atlas)); gl.active_texture(glow::TEXTURE2); gl.bind_texture(glow::TEXTURE_2D, Some(self.head));
@@ -426,8 +469,8 @@ impl Gfx {
         crate::mobile::step_done(gl, "shadows"); 
         // Players
         light(self.men); f1(self.men, "uFine", 1.0);
-        let one = |k: usize, m: &Man, lod: usize, hide: i32, hair: i32| { let p = self.men; i1(p, "uWho", k as i32); i1(p, "uHide", hide); i1(p, "uHair", hair); i1(p, "uOpen", m.dress.open as i32); f1(p, "uHeft", m.heft); f1(p, "uBuff", m.dress.buff); f1(p, "uBuffF", m.dress.buff); gl.uniform_4_f32_slice(u(p, "uCol").as_ref(), m.dress.col.as_flattened()); i1(p, "uNum", m.dress.num as i32); gl.uniform_1_i32_slice(u(p, "uName").as_ref(), &m.dress.name); i1(p, "uLen", m.dress.name.iter().rposition(|c| *c != 39).map_or(0, |x| x as i32 + 1)); f1(p, "uFlip", if m.dress.flip { 1.0 } else { 0.0 }); gl.active_texture(glow::TEXTURE3); gl.bind_texture(glow::TEXTURE_2D, self.logos[m.dress.logo + 32]); gl.bind_vertex_array(Some(self.lods[lod].vao)); self.runs(gl, lod, hide, hair); if lod < 3 && hide >> 15 & 1 == 0 && m.dress.helm != [0; 2] { let (h, t, z) = if lod == 0 { (&self.helms, glow::UNSIGNED_INT, 4) } else { (&self.few, glow::UNSIGNED_SHORT, 2) }; gl.bind_vertex_array(Some(h.0.vao)); i1(p, "uHide", 0); for (at, n) in [h.1[m.dress.helm[0]], h.2[m.dress.helm[1]]] { if n > 0 { gl.draw_elements(glow::TRIANGLES, n, t, at * z); } } } };
-        for (k, m) in s.men.iter().take(MOST as usize).enumerate() { let Some(l) = show[k] else { continue }; f1(self.men, "uBump", if tall(m) > 150.0 && s.fine > 0 { if s.stage && !SMALL { 2.0 } else { 1.0 } } else { 0.0 }); one(k, m, l, m.dress.hide | 1 << 19, m.dress.hair); }
+        let one = |k: usize, m: &Man, lod: usize, hide: i32| { let p = self.men; i1(p, "uWho", k as i32); i1(p, "uHide", hide); i1(p, "uShell", 0); i1(p, "uUnder", (m.dress.helm[0] > 0 && lod < 3) as i32); i1(p, "uOpen", m.dress.open as i32); f1(p, "uHeft", m.heft); f1(p, "uBuff", m.dress.buff); f1(p, "uBuffF", m.dress.buff); gl.uniform_4_f32_slice(u(p, "uCol").as_ref(), m.dress.col.as_flattened()); i1(p, "uNum", m.dress.num as i32); gl.uniform_1_i32_slice(u(p, "uName").as_ref(), &m.dress.name); i1(p, "uLen", m.dress.name.iter().rposition(|c| *c != 39).map_or(0, |x| x as i32 + 1)); f1(p, "uFlip", if m.dress.flip { 1.0 } else { 0.0 }); gl.active_texture(glow::TEXTURE3); gl.bind_texture(glow::TEXTURE_2D, self.logos[m.dress.logo + 32]); gl.bind_vertex_array(Some(self.lods[lod].vao)); self.runs(gl, lod, hide); if hide & 1 == 0 { self.locks(gl, m, lod); } if lod < 3 && hide >> 15 & 1 == 0 && m.dress.helm != [0; 2] { let h = &self.helms; gl.bind_vertex_array(Some(h.0.vao)); i1(p, "uHide", 0); i1(p, "uUnder", 0); i1(p, "uShell", m.dress.helm[0] as i32); let f = (lod > 0) as usize; for (at, n) in [h.1[m.dress.helm[0]][f], h.2[m.dress.helm[1]][f]] { if n > 0 { gl.draw_elements(glow::TRIANGLES, n, glow::UNSIGNED_INT, at * 4); } } } };
+        for (k, m) in s.men.iter().take(MOST as usize).enumerate() { let Some(l) = show[k] else { continue }; f1(self.men, "uBump", if tall(m) > 150.0 && s.fine > 0 { if s.stage && !SMALL { 2.0 } else { 1.0 } } else { 0.0 }); one(k, m, l, m.dress.hide | 1 << 19); }
         crate::mobile::step_done(gl, "players"); 
         // Balls
         if !s.balls.is_empty() { light(self.ball); gl.bind_vertex_array(Some(self.balls.vao)); for (p, q) in &s.balls { mat(self.ball, "uM", &Mat4::from_rotation_translation(*q, *p)); gl.draw_elements(glow::TRIANGLES, self.balls.n, glow::UNSIGNED_INT, 0); } }
@@ -447,7 +490,7 @@ impl Gfx {
         gl.use_program(Some(self.ring)); mat(self.ring, "uVP", &vp); gl.bind_vertex_array(Some(self.empty));
         for (p, r, c) in s.rings.iter().copied().chain(s.men.iter().filter_map(|m| m.mark.map(|c| { let p = (m.pose.at[self.rig.id.foot[0]] + m.pose.at[self.rig.id.foot[1]]) * 0.5; (vec3(p.x, p.y, 0.0), 0.75, c) }))) { gl.uniform_4_f32(u(self.ring, "uAt").as_ref(), p.x, p.y, p.z, r); gl.uniform_4_f32(u(self.ring, "uC").as_ref(), c[0], c[1], c[2], c[3]); gl.draw_arrays(glow::TRIANGLE_STRIP, 0, 4); }
         light(self.men); f1(self.men, "uFine", 1.0);
-        for (k, m) in s.men.iter().take(MOST as usize).enumerate() { if let (0, Some(l @ 0..=2)) = (m.dress.hide >> 19 & 1, show[k]) { one(k, m, l, !(1 << 19) & 0xffffff, -1); } }
+        for (k, m) in s.men.iter().take(MOST as usize).enumerate() { if let (0, Some(l @ 0..=2)) = (m.dress.hide >> 19 & 1, show[k]) { one(k, m, l, !(1 << 19) & 0xffffff); } }
         gl.depth_mask(true); gl.disable(glow::BLEND);
         crate::mobile::step_done(gl, "see-through"); 
         // Out to the screen

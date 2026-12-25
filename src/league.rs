@@ -1,5 +1,5 @@
 //! Teams people make themselves, and franchises: a whole team run for years, with trades, signings, a salary cap and a draft.
-use crate::{career::{self, STATS}, look::Look, roster::{self, Player, RATES}, teams::{self, all, base, Kit, Rgb, Team}};
+use crate::{career::{self, STATS}, look::Look, roster::{self, Player, RATES}, teams::{self, all, base, Kit, Rgb, Team, Worn}};
 use serde::{Deserialize, Serialize};
 use base64::Engine;
 fn mix(mut h: u32) -> u32 { h ^= h >> 15; h = h.wrapping_mul(0x2C1B_3C6D); h ^= h >> 12; h = h.wrapping_mul(0x297A_2D39); h ^ (h >> 15) }
@@ -12,19 +12,23 @@ pub const PARTS: [&str; 8] = ["Jersey", "Numbers", "Number edge", "Sleeve stripe
 /// A team someone made. It takes the place of one of the 32 while it is in the league.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Own { pub city: String, pub name: String, pub ab: String, pub place: String, /** Whose spot it takes. */ pub slot: usize, pub on: bool, pub shell: usize, pub mask: usize, pub band: Option<usize>, pub kits: [[usize; 8]; 2], /** How the stripes on the sleeves and pants are cut, home and away. */ pub cuts: [[usize; 2]; 2], pub flip: bool,
+pub struct Own { pub city: String, pub name: String, pub ab: String, pub place: String, /** Whose spot it takes. */ pub slot: usize, pub on: bool, pub shell: usize, pub mask: usize, pub band: Option<usize>, pub kits: [[usize; 8]; 2], /** How the stripes on the sleeves and pants are cut, home and away. */ pub cuts: [[usize; 2]; 2], /** Alternate, rivalry, color rush and whiteout. */ pub more: Vec<[usize; 8]>, pub more_cuts: [[usize; 2]; 4], /** The pattern in each of the six jerseys. */ pub weaves: [usize; 6], pub flip: bool,
     /** Pictures he brought in, as PNG in base64: everywhere, on the helmet, and at midfield. */ pub pics: [String; 3], /** Used where there is no picture: one of the 32. */ pub mark: usize, /** Built like this team's stadium. */ pub like: usize, pub seats: usize, pub turf: bool, pub men: Vec<Player> }
 impl Default for Own { fn default() -> Own { Own::new(0, 1) } }
 impl Own {
     pub fn new(slot: usize, seed: u32) -> Own {
-        let mut o = Own { city: "Legend City".into(), name: "Kings".into(), ab: "LGC".into(), place: "Legend Field".into(), slot, on: true, shell: 5, mask: 7, band: None, kits: [[5, 7, 0, 7, 0, 7, 5, 5], [0, 5, 7, 7, 5, 5, 7, 5]], cuts: [[0, 1]; 2], flip: false, pics: Default::default(), mark: slot, like: slot, seats: 5, turf: true, men: vec![] };
+        let mut o = Own { city: "Legend City".into(), name: "Kings".into(), ab: "LGC".into(), place: "Legend Field".into(), slot, on: true, shell: 5, mask: 7, band: None, kits: [[5, 7, 0, 7, 0, 7, 5, 5], [0, 5, 7, 7, 5, 5, 7, 5]], cuts: [[0, 1]; 2], more: vec![], more_cuts: [[2, 1], [5, 4], [3, 4], [4, 4]], weaves: [0, 0, 0, 5, 0, 0], flip: false, pics: Default::default(), mark: slot, like: slot, seats: 5, turf: true, men: vec![] };
         if let Some(l) = roster::base().get(slot) { o.men = l.iter().enumerate().map(|(i, p)| { let (first, last) = named(seed.wrapping_add(i as u32 * 131)); let mut p = Player { first, last, tone: String::new(), ..p.clone() }; p.years = p.years.min(12); p }).collect(); } o
     }
+    /// The other outfits, made from his home colors until he changes them.
+    pub fn rest(&self) -> Vec<[usize; 8]> { if self.more.len() == 4 { return self.more.clone(); } let h = self.kits[0]; let far = |a: usize, b: usize| paint(a).iter().zip(paint(b)).map(|(x, y)| (x - y).abs()).sum::<f32>() > 0.8; let (a, b) = (h[0], if far(h[3], h[0]) { h[3] } else if far(h[1], h[0]) { h[1] } else { h[4] }); let n = if far(0, b) { 0 } else { 5 }; let dark = if far(5, a) { 5 } else { 29 }; let c = if far(a, dark) { a } else { b };
+        vec![[b, if far(a, b) { a } else { n }, n, a, n, a, a, b], [dark, c, dark, c, dark, c, c, c], [a, b, a, b, b, a, b, a], [0, if far(a, 0) { a } else { b }, 1, 1, 0, 0, 1, 0]] }
+    pub fn outfit(&self, k: usize) -> ([usize; 8], [usize; 2]) { if k < 2 { (self.kits[k], self.cuts[k]) } else { (self.rest()[k - 2], self.more_cuts[k - 2]) } }
     pub fn full(&self) -> String { format!("{} {}", self.city, self.name) }
     pub fn team(&self) -> Team {
-        let b = &base()[self.slot]; let l = &base()[self.like.min(31)]; let k = |k: usize| { let c = self.kits[k].map(paint); Kit { jersey: c[0], num: c[1], edge: c[2], sleeve: [c[3], c[4]], pants: c[5], stripe: c[6], socks: c[7], cut: self.cuts[k].map(|c| c.min(5)) } };
+        let b = &base()[self.slot]; let l = &base()[self.like.min(31)]; let k = |k: usize| { let (c, cuts) = self.outfit(k); let c = c.map(paint); Kit { jersey: c[0], num: c[1], edge: c[2], sleeve: [c[3], c[4]], pants: c[5], stripe: c[6], socks: c[7], cut: cuts.map(|c| c.min(5)), weave: self.weaves[k].min(8) } }; let worn = |i: usize| Worn { kit: k(i), shell: if i == 5 { [1.0; 3] } else { paint(self.shell) }, band: if i == 5 { None } else { self.band.map(paint) }, mask: paint(self.mask) };
         let pic = |i: usize| (!self.pics[i].is_empty()).then(|| base64::engine::general_purpose::STANDARD.decode(&self.pics[i]).ok()).flatten().map(|v| &*v.leak()); let main = pic(0);
-        Team { ab: self.ab.clone(), city: self.city.clone(), name: self.name.clone(), conf: b.conf, div: b.div, shell: paint(self.shell), band: self.band.map(paint), mask: paint(self.mask), home: k(0), away: k(1), flip: self.flip, place: self.place.clone(), roof: l.roof, board: l.board, turf: self.turf, decks: l.decks, seats: paint(self.seats), rate: rate_of(&self.men), pics: [main, pic(1).or(main), pic(2).or(main)], mark: self.mark.min(31), like: self.like.min(31), own: true }
+        Team { ab: self.ab.clone(), city: self.city.clone(), name: self.name.clone(), conf: b.conf, div: b.div, shell: paint(self.shell), band: self.band.map(paint), mask: paint(self.mask), home: k(0), away: k(1), more: [worn(2), worn(3), worn(4), worn(5)], flip: self.flip, place: self.place.clone(), roof: l.roof, board: l.board, turf: self.turf, decks: l.decks, seats: paint(self.seats), rate: rate_of(&self.men), pics: [main, pic(1).or(main), pic(2).or(main)], mark: self.mark.min(31), like: self.like.min(31), own: true }
     }
 }
 /// A name from everyone's first and last names, shuffled.

@@ -15,11 +15,11 @@ pub struct Throw { pub rot: Vec<[Quat; NB]>, pub ball: Vec<(Vec3, Quat)>, pub re
 pub struct Ids { pub pelvis: usize, pub spine: [usize; 3], pub neck: usize, pub head: usize, pub clav: [usize; 2], pub cup: [usize; 2], pub up: [usize; 2], pub low: [usize; 2], pub hand: [usize; 2], pub thigh: [usize; 2], pub calf: [usize; 2], pub foot: [usize; 2], pub toes: [usize; 2], pub fingers: Vec<(usize, usize, usize, bool)> }
 pub struct Rig { pub bones: Vec<Bone>, pub lods: Vec<Lod>, pub throw: Throw, pub id: Ids }
 
-/// The lighter copies, each about a third of the one before, and the light helmets: corners, triangles, and where each piece lies. Made by tools/lods.
-pub fn light() -> (Vec<Lod>, (Vec<u8>, Vec<u16>, Vec<(i32, i32)>)) {
-    static B: &[u8] = include_bytes!("../assets/lods.bin"); let n = |i: usize| u32::from_le_bytes(B[i * 4..i * 4 + 4].try_into().unwrap()) as usize; let mut at = (8 + 22) * 4; let mut out = vec![];
-    for k in 0..4 { let (v, x) = (n(k * 2), n(k * 2 + 1)); let verts = B[at..at + v * 32].to_vec(); at += v * 32; let index: Vec<u16> = B[at..at + x * 2].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect(); at += (x * 2).div_ceil(4) * 4; out.push((verts, index)); }
-    let h = out.pop().unwrap(); (out.into_iter().map(|(v, i)| Lod::new(v, i)).collect(), (h.0, h.1, (0..11).map(|k| (n(8 + k * 2) as i32, n(9 + k * 2) as i32)).collect()))
+/// The lighter copies, each about a third of the one before: corners and triangles. Made by tools/lods.
+pub fn light() -> Vec<Lod> {
+    static B: &[u8] = include_bytes!("../assets/lods.bin"); let n = |i: usize| u32::from_le_bytes(B[i * 4..i * 4 + 4].try_into().unwrap()) as usize; let mut at = 6 * 4; let mut out = vec![];
+    for k in 0..3 { let (v, x) = (n(k * 2), n(k * 2 + 1)); let verts = B[at..at + v * 32].to_vec(); at += v * 32; let index: Vec<u16> = B[at..at + x * 2].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect(); at += (x * 2).div_ceil(4) * 4; out.push((verts, index)); }
+    out.into_iter().map(|(v, i)| Lod::new(v, i)).collect()
 }
 impl Rig {
     pub fn load() -> Rig {
@@ -29,7 +29,7 @@ impl Rig {
         let v3 = |i: &mut usize| vec3(f(i), f(i), f(i));
         let n = u32_(&mut i) as usize; assert_eq!(n, NB);
         let bones: Vec<Bone> = (0..n).map(|_| { let l = b[i] as usize; let name = String::from_utf8_lossy(&b[i + 1..i + 1 + l]).into_owned(); i += 1 + l; let up = u32_(&mut i) as i32; Bone { name, up: if up < 0 { usize::MAX } else { up as usize }, at: v3(&mut i), tip: v3(&mut i) } }).collect();
-        let mut lods: Vec<Lod> = (0..3).map(|_| { let (v, x) = (u32_(&mut i) as usize, u32_(&mut i) as usize); let verts = b[i..i + v * 32].to_vec(); i += v * 32; let index = b[i..i + x * 2].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect(); i += x * 2 + (x % 2) * 2; Lod::new(verts, index) }).collect(); lods.truncate(1); lods.extend(light().0);
+        let mut lods: Vec<Lod> = (0..3).map(|_| { let (v, x) = (u32_(&mut i) as usize, u32_(&mut i) as usize); let verts = b[i..i + v * 32].to_vec(); i += v * 32; let index = b[i..i + x * 2].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect(); i += x * 2 + (x % 2) * 2; Lod::new(verts, index) }).collect(); lods.truncate(1); lods.extend(light());
         let nf = u32_(&mut i) as usize;
         let by = |n: &str| bones.iter().position(|b| b.name == n).unwrap();
         let two = |n: &str| [by(&format!("{n} L")), by(&format!("{n} R"))];
