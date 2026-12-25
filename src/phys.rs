@@ -63,6 +63,8 @@ impl Body {
     }
     /// `old` is the pose a moment before, so arms and legs carry on the way they were swinging. `hit` lands at height `high`.
     #[allow(clippy::too_many_arguments)]
+    /// Gives him his real weight. More of him is slower to start and slower to stop, and his muscles are stronger, but not by as much.
+    pub fn weigh(&mut self, kg: f32) { let k = kg / self.l.iter().map(|o| o.m).sum::<f32>(); for o in &mut self.l { o.m *= k; o.im /= k; o.ii /= k; } for j in &mut self.j { j.hard *= k.powf(0.75); } }
     pub fn new(rig: &Rig, pose: &Pose, old: Option<(&Pose, f32)>, vel: Vec3, hit: Vec3, high: f32, tall: f32, fat: f32) -> Body {
         let id = &rig.id; let a = |i: usize| rig.bones[i].at * tall; let (x, z) = (Vec3::X, Vec3::Z); let bone = bones(rig);
         let hips = (a(id.thigh[0]) + a(id.thigh[1])) * 0.5; let tops = (a(id.up[0]) + a(id.up[1])) * 0.5; let (lx, sx) = (a(id.thigh[0]).x - hips.x, a(id.up[0]).x - tops.x); let (belly, chest, head) = (a(id.spine[0]), a(id.spine[2]), a(id.head));
@@ -235,8 +237,8 @@ pub fn run(men: &mut [Body], free: usize, links: &[Link], dt: f32) {
             let (p, q) = near(o.at(o.a), o.at(o.b), u.at(u.a), u.at(u.b)); let d = p - q; let far = d.length(); let deep = o.r + u.r - far - spare; if deep <= 0.0 || far < 1e-6 { continue; }
             let n = d / far; let (p, q) = (p - n * o.r, q + n * u.r); let (ra, rb) = (p - o.x, q - u.x); let moved = (p - o.was(o.q.inverse() * ra)) - (q - u.was(u.q.inverse() * rb));
             // Stops what is coming, and eases out what is already in.
-            let into = (-moved.dot(n)).max(0.0); let push = deep.min(into + if own { 2.0 } else { 0.7 } * H); let j = push / (o.give(ra, n) + u.give(rb, n)); o.shove(ra, n * j); u.shove(rb, -n * j);
-            let side = moved - n * moved.dot(n); let sl = side.length(); if sl > 1e-7 { let n = side / sl; let j = (sl / (o.give(ra, n) + u.give(rb, n))).min(j * 0.45); o.shove(ra, -n * j); u.shove(rb, n * j); }
+            /* A man on his feet gets out of the way of one who comes down on him: nobody hangs up there on his legs. */ let post = !own && b >= free * N && o.x.z < 1.3; let n = if post { flat(n).normalize_or(n) } else { n }; let deep = if post { deep * 0.35 } else { deep }; let into = (-moved.dot(n)).max(0.0); let push = deep.min(into + if own { 2.0 } else { 0.7 } * H); let j = push / (o.give(ra, n) + u.give(rb, n)); o.shove(ra, n * j); u.shove(rb, -n * j);
+            let side = if post { Vec3::ZERO } else { moved - n * moved.dot(n) }; let sl = side.length(); if sl > 1e-7 { let n = side / sl; let j = (sl / (o.give(ra, n) + u.give(rb, n))).min(j * 0.45); o.shove(ra, -n * j); u.shove(rb, n * j); }
             if !own { let (x, y) = (a / N, b / N); men[x].felt += n * j / H; men[y].felt -= n * j / H; for m in [x, y] { men[m].hard = men[m].hard.max(into / H); } if (a % N <= HEAD || (ARM..FORE).contains(&(a % N))) && b % N <= HEAD || b % N <= FORE && a % N <= HEAD { for (m, w) in [(x, y), (y, x)] { if foe[m] == Some(w) || into / H > 1.5 { let t = men[m].t; men[m].hit.get_or_insert(t); } } } }
         }
         for o in &mut l[..free * N] { for e in [o.a, o.b] {
@@ -245,9 +247,9 @@ pub fn run(men: &mut [Body], free: usize, links: &[Link], dt: f32) {
         for (k, o) in l.iter_mut().enumerate() {
             if k >= free * N { let v = (o.x - o.x0) / H; o.v = v.lerp(o.v, 0.5); o.q = o.q0; continue; }
             o.v = (o.x - o.x0) / H; o.w = short(o.q * o.q0.inverse()) / H;
-            let calm = men[k / N].goal.is_some(); let slid = men[k / N].clipped;
+            let part = k % N; let lies = men[k / N].down > 0.10 && men[k / N].goal.is_none(); let calm = men[k / N].goal.is_some(); let slid = men[k / N].clipped;
             // Grass and pads soak things up.
-            let k = if o.low() < 0.01 { if slid { 6.0 } else { 1.5 } } else { 0.05 }; o.v *= 1.0 - k * 0.5 * H; o.w *= 1.0 - k * H; o.v = o.v.clamp_length_max(14.0); o.w = o.w.clamp_length_max(30.0); if calm { o.v = o.v.clamp_length_max(4.0); o.w = o.w.clamp_length_max(9.0); }
+            let k = if o.low() < 0.01 { if slid { 6.0 } else { 1.5 } } else { 0.05 }; o.v *= 1.0 - k * 0.5 * H; o.w *= 1.0 - k * H; o.v = o.v.clamp_length_max(14.0); o.w = o.w.clamp_length_max(30.0); /* Once he lies there his legs are dead weight: they drop, they don't swing up over him. */ if part >= SHIN && lies && o.x.z > 0.28 { if o.v.z > 0.0 { o.v.z *= 1.0 - 16.0 * H; } else { o.v.z -= 5.0 * H; } } if calm { o.v = o.v.clamp_length_max(4.0); o.w = o.w.clamp_length_max(9.0); }
         }
         // A hand, forearm or foot caught under him comes along with the arm. It is moved, not thrown.
         for n in 0..free { let l = &mut l[n * N..n * N + N]; for k in (FORE..HAND + 2).chain(FOOT..FOOT + 2) { let Some(j) = men[n].j.iter().find(|j| j.c == k) else { continue }; let (p, c) = two(l, j.p, k); let d = p.q.inverse() * (c.q * j.dir); let e = p.q * short(Quat::from_rotation_arc(d.normalize(), j.limit.keep(d, j.dir).normalize())); let a = e.length(); if a < if (HAND..FOOT).contains(&k) { 0.05 } else { 0.15 } { continue; }

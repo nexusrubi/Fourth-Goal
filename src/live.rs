@@ -15,12 +15,12 @@ impl Game {
     }
     /// Runs toward a speed the way a body can: hard away from a stand, less and less near his best, and round a bend only as sharply as his feet hold. Heavy men take longer over all of it.
     pub fn go(&mut self, i: usize, to: Vec2, dt: f32) {
-        let g = &mut self.guys[i]; let top = g.top(); let m = g.mass(); let grip = (6.9 + 4.2 * g.skill.quick) * m.powf(-0.32) * (1.0 - 0.45 * g.reel); let v = to.clamp_length_max(top); let s = g.v.length(); let f = g.v.normalize_or(v.normalize_or(Vec2::Y)); let d = v - g.v;
+        let g = &mut self.guys[i]; let top = g.top(); let m = g.mass(); let grip = g.grip(); let v = to.clamp_length_max(top); let s = g.v.length(); let f = g.v.normalize_or(v.normalize_or(Vec2::Y)); let d = v - g.v;
         // Along his way: a burst that fades as he nears full speed, and brakes that bite harder than legs push. Across it: the bend.
-        let on = d.dot(f); let side = d - f * on; let k = (s / top.max(1.0)).min(1.0); let most = if on > 0.0 { grip * (1.28 - 0.62 * k * k) } else { grip * 1.55 }; let bend = grip * (1.18 - 0.22 * k);
+        let on = d.dot(f); let side = d - f * on; let k = (s / top.max(1.0)).min(1.0); let most = if on > 0.0 { grip * (1.36 - 0.70 * k * k) } else { grip * (1.50 - 0.28 * k) }; let bend = grip * (1.20 - 0.34 * k);
         let on = on.clamp(-most * dt, most * dt); let turn = side.clamp_length_max(bend * dt); g.v += f * on + turn;
         // A hard cut costs him some speed: he sits down on the outside foot.
-        let cut = (side.length() / (top + 0.1)).min(1.0) * k; g.v *= 1.0 - 0.55 * cut * cut * dt;
+        let cut = (side.length() / (top + 0.1)).min(1.0) * k; g.v *= 1.0 - 0.75 * cut * cut * m.sqrt() * dt;
     }
     pub fn chase(&mut self, i: usize, at: Vec2, dt: f32) { let g = &self.guys[i]; let d = at - g.p; let v = d.normalize_or_zero() * g.top().min(d.length() * 4.0); self.go(i, v, dt); }
     /// The offense lost the ball: everyone lets go of his man, and runs down whoever has it now.
@@ -226,7 +226,7 @@ impl Game {
         let flying = matches!(self.ball, Ball::Air { .. });
         let coming = match self.ball { Ball::Air { to, tip: false, .. } => self.steal.or(to), _ => None };
         for i in 0..self.guys.len() {
-            let g = &mut self.guys[i]; let (tall, heft) = (g.look.tall(), g.look.heft()); let mut d = Drive { pos: g.p, vel: g.v, yaw: g.yaw, hands: g.hands, crouch: g.crouch, bend: g.bend, wide: 0.3, look: if hold == Some(i) { g.p.extend(1.5) + way_of(g.yaw).extend(0.0) * 8.0 } else { ball }, throw: g.throw, tall, heft, ..Default::default() };
+            let g = &mut self.guys[i]; let (tall, heft) = (g.look.tall(), g.look.heft()); g.anim.kg = g.look.weight as f32 * 0.4536 + 9.0; let mut d = Drive { pos: g.p, vel: g.v, yaw: g.yaw, hands: g.hands, crouch: g.crouch, bend: g.bend, wide: 0.3, look: if hold == Some(i) { g.p.extend(1.5) + way_of(g.yaw).extend(0.0) * 8.0 } else { ball }, throw: g.throw, tall, heft, ..Default::default() };
             // Off his stride: bent over his feet, knees deep, a hand going down for the grass at the worst of it.
             if g.reel > 0.0 || g.bent > 0.01 { g.bent += (g.reel - g.bent) * (1.0 - (-dt * 11.0).exp()); let k = g.bent * g.bent * (3.0 - 2.0 * g.bent); let (a, b) = (own(g, self.down), own(g, self.down + 7)); let sway = (self.t * (5.0 + 4.0 * a) + b * 6.3).sin(); d.bend += (0.30 + 0.55 * a + 0.25 * sway) * k; d.crouch += (0.08 + 0.20 * b) * k; d.wide += (0.10 + 0.35 * a) * k; d.yaw += 0.30 * sway * k; if hold != Some(i) && matches!(g.hands, Hands::Free) && g.reel > 0.30 { d.hands = Hands::Flail(self.t + b); } g.reel = (g.reel - dt * (1.1 + 0.9 * b)).max(0.0); }
             if set && i == 10 && self.play.kind == Kind::Kick { d.crouch = 0.46; d.bend = 0.60; d.hands = Hands::Ready; }
@@ -462,7 +462,7 @@ impl Game {
         let off = (o.p - at).normalize_or(Vec2::X); let side = if off.dot(way_of(o.yaw).perp()) > 0.0 { 0 } else { 1 }; o.jump = None; if let Some(d) = &mut o.anim.doll { let to = (o.v * 0.85 + v * 0.05 + off * 0.8).extend(d.v[0].z); d.body.nudge(to, 0.6); d.body.fight = 1.0; d.body.trip = Some((side, None)); }
         self.down_by = Some(k);
     }
-    fn gets_away(&mut self, h: usize) { self.down_by = None; self.rolls = Some(h); }
+    fn gets_away(&mut self, h: usize) { self.down_by = None; self.rolls = Some(h); /* The others were set to meet him where he would have come down, and overrun it. */ let at = self.guys[h].p; for g in self.guys[11..].iter_mut().filter(|g| g.up() && g.p.distance(at) < 6.0) { g.beat = g.beat.max(1.5); g.wait = g.wait.max(0.7); } }
     /// On the grass with the ball, and nobody of the others has laid a hand on him since he left his feet: still going.
     fn free(&self, h: usize) -> bool { if self.down_by.is_some() || crate::teams::college() || self.drill.is_some() { return false; } let g = &self.guys[h]; let Some(d) = &g.anim.doll else { return false }; g.off && self.rolls == Some(h) && d.t < 4.5 && !self.guys.iter().any(|o| o.off != g.off && !o.anim.loose() && o.p.distance(d.p[0].truncate()) < 0.80) }
     /// How likely he is to catch himself: strong, quick men, and one whose thumb is pushing to keep him up.

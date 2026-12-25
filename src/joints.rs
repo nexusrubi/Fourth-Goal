@@ -83,3 +83,6 @@ mod roll {
         for l in &got { println!("{l}"); } let up = got.iter().filter(|l| l.contains("Some")).count(); println!("turned over {}, up and running {up}", got.len()); assert!(got.len() >= 6 && up >= 2);
     }
 }
+/// A man in the air when the whistle goes comes down before he gets up.
+#[cfg(test)] mod lands { #[test] fn before_he_rises() { let rig = crate::body::Rig::load(); let mut n = 0; for s in 0..24u64 { let mut g = crate::play::Game::new([10, 11], 0, 300.0, if s == 0 { 2869 } else { s * 53 + 7 }, &rig); g.auto = true; g.has = 0; g.at = 40.0; g.pick_plays(Some((s as usize * 5 + 5) % 14)); g.line_up(&rig); g.snap(); let mut was = [false; 22];
+    for _ in 0..520 { g.ev.clear(); g.tick(&rig, 1.0 / 60.0 * crate::game::PACE[1]); for i in 0..22 { let Some(d) = &g.guys[i].anim.doll else { was[i] = false; continue }; if d.up.is_some() && !was[i] { was[i] = true; n += 1; assert!(d.p[0].z < 0.62, "seed {s} man {i} gets up from {:.2}", d.p[0].z); } } } } println!("{n} got up"); assert!(n > 10); } }
