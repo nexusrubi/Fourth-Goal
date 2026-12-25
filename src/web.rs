@@ -1,6 +1,6 @@
 //! The game in a browser: the page around it plays the sound, keeps the save and passes on gamepads.
 use wasm_bindgen::prelude::*;
-use crate::sound::SONGS;
+use crate::sound::{ROLL, SONGS};
 #[wasm_bindgen(js_namespace = window)]
 extern "C" {
     fn fgSong(at: usize, name: &[u8], vol: f32) -> i32;
@@ -22,7 +22,7 @@ thread_local! { static AT: std::cell::Cell<usize> = const { std::cell::Cell::new
 pub fn next(k: usize, from: f32) { let _ = js_sys::Reflect::set(&js_sys::global(), &"fgFrom".into(), &from.into()); NEXT.with(|n| n.set(Some(k))); }
 pub fn song(vol: f32) -> Option<usize> {
     let now = AT.with(|a| a.get()); let r = fgSong(now, &[], vol); let want = NEXT.with(|n| n.get()); if r != 1 && (want.is_none() || vol <= 0.0 || now == usize::MAX) { return None; } NEXT.with(|n| n.set(None));
-    let k = if let Some(k) = want { k } else if now == usize::MAX { (js_sys::Date::now() / 1000.0) as usize % SONGS.len() } else { (now + 1) % SONGS.len() }; AT.with(|a| a.set(k)); fgSong(k, SONGS[k].2, vol); Some(k)
+    let k = if let Some(k) = want { k } else if now == usize::MAX { (js_sys::Date::now() / 1000.0) as usize % ROLL } else { (now + 1) % ROLL }; AT.with(|a| a.set(k)); fgSong(k, SONGS[k].2, vol); Some(k)
 }
 pub fn album() { fgAlbum(); }
 /// How fast the screen is, measured by the page while it loads.

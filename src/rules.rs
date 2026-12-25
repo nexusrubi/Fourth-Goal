@@ -325,7 +325,7 @@ mod t {
         let xp = a.save.career.as_ref().unwrap().xp; a.go_pro(); assert!(!college()); let c = a.save.career.clone().unwrap(); assert_eq!((c.age, c.xp, c.build.pos, c.week, c.year), (22, xp, 0, 1, 2031)); assert!(a.save.careers[2].as_ref().is_some_and(|c| c.team == pro));
         // And all of it is still there after closing the game. This time with a finger on the switch.
         a.home(); let mut t = 0.0; let mut step = |a: &mut crate::app::App, ev: Vec<egui::Event>| { t += 0.25; let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 740.0))), time: Some(t), events: ev, ..Default::default() }; let _ = ctx.run(raw, |c| a.frame(c)); };
-        let at = |down: bool| { let p = egui::pos2(72.0 + 262.0 * 1.0278 + 228.0 * 1.0278, 62.0); vec![egui::Event::PointerMoved(p), egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed: down, modifiers: egui::Modifiers::NONE }] }; for _ in 0..120 { step(&mut a, vec![]); } step(&mut a, at(true)); step(&mut a, at(false)); for _ in 0..3 { step(&mut a, vec![]); } assert!(college(), "the switch did nothing");
+        let at = |down: bool| { let p = egui::pos2(48.0 + 334.0 * 1.0278, 40.0); vec![egui::Event::PointerMoved(p), egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed: down, modifiers: egui::Modifiers::NONE }] }; for _ in 0..120 { step(&mut a, vec![]); } step(&mut a, at(true)); step(&mut a, at(false)); for _ in 0..3 { step(&mut a, vec![]); } assert!(college(), "the switch did nothing");
         let b = crate::app::App::new(&ctx); assert!(college() && b.save.careers[2].is_some() && b.save.careers[0].is_none()); assert!(b.save.other.unwrap().careers[0].is_some());
     }
 }

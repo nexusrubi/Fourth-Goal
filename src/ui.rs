@@ -1,25 +1,30 @@
-//! The look of the menus: slanted slabs, heavy condensed letters, and the logo's own red, white, gold and navy.
+//! The look of the menus: near-black tiles with straight edges, upright condensed letters, white, and red or his team's color for what matters.
 use crate::teams::Rgb;
 use egui::{epaint::{Mesh, TextShape}, *};
-pub const NAVY: Color32 = Color32::from_rgb(1, 8, 30);
+pub const NAVY: Color32 = Color32::from_rgb(11, 13, 18);
 pub const RED: Color32 = Color32::from_rgb(250, 14, 36);
 pub const GOLD: Color32 = Color32::from_rgb(255, 199, 7);
-pub const GREY: Color32 = Color32::from_rgb(150, 160, 182);
+pub const GREY: Color32 = Color32::from_rgb(152, 157, 170);
+pub const TILE: Color32 = Color32::from_rgb(18, 20, 27);
+/// Whichever of the two shows on black, or white.
+pub fn bright(a: Color32, b: Color32) -> Color32 { [a, b].into_iter().find(|c| c.r() as f32 * 0.35 + c.g() as f32 * 0.55 + c.b() as f32 * 0.25 > 62.0).unwrap_or(Color32::WHITE) }
+/// White, unless this is so light that only black reads.
+pub fn on_dark(c: Color32) -> Color32 { if c.r() > 215 && c.g() > 215 && c.b() > 200 { NAVY } else { Color32::WHITE } }
 pub fn rgb(c: Rgb) -> Color32 { Color32::from_rgb((c[0] * 255.0) as u8, (c[1] * 255.0) as u8, (c[2] * 255.0) as u8) }
 pub fn fade(c: Color32, a: f32) -> Color32 { c.gamma_multiply(a.clamp(0.0, 1.0)) }
 /// Black or white, whichever reads better on this.
 pub fn on(c: Color32) -> Color32 { if c.r() as f32 * 0.35 + c.g() as f32 * 0.55 + c.b() as f32 * 0.10 > 150.0 { NAVY } else { Color32::WHITE } }
 pub fn fonts(ctx: &Context) {
     let mut f = FontDefinitions::default();
-    for (n, b) in [("semi", include_bytes!("../assets/fonts/BarlowCondensed-SemiBold.ttf").as_slice()), ("bold", include_bytes!("../assets/fonts/BarlowCondensed-BoldItalic.ttf")), ("black", include_bytes!("../assets/fonts/BarlowCondensed-ExtraBoldItalic.ttf")), ("heavy", include_bytes!("../assets/fonts/Barlow-ExtraBold.ttf")), ("heavyi", include_bytes!("../assets/fonts/Barlow-ExtraBoldItalic.ttf")), ("wide", include_bytes!("../assets/fonts/EncodeSansExpanded-Bold.ttf"))] { f.font_data.insert(n.into(), std::sync::Arc::new(FontData::from_static(b))); f.families.insert(FontFamily::Name(n.into()), vec![n.into(), "Ubuntu-Light".into(), "emoji-icon-font".into()]); }
+    for (n, b) in [("semi", include_bytes!("../assets/fonts/Archivo-Label.ttf").as_slice()), ("bold", include_bytes!("../assets/fonts/Archivo-Bold.ttf")), ("black", include_bytes!("../assets/fonts/Archivo-Head.ttf")), ("heavy", include_bytes!("../assets/fonts/Barlow-ExtraBold.ttf")), ("heavyi", include_bytes!("../assets/fonts/Barlow-ExtraBoldItalic.ttf")), ("wide", include_bytes!("../assets/fonts/EncodeSansExpanded-Bold.ttf"))] { f.font_data.insert(n.into(), std::sync::Arc::new(FontData::from_static(b))); f.families.insert(FontFamily::Name(n.into()), vec![n.into(), "Ubuntu-Light".into(), "emoji-icon-font".into()]); }
     f.families.get_mut(&FontFamily::Proportional).unwrap().insert(0, "semi".into()); ctx.set_fonts(f);
 }
 pub fn semi(s: f32) -> FontId { FontId::new(s, FontFamily::Name("semi".into())) }
 pub fn bold(s: f32) -> FontId { FontId::new(s, FontFamily::Name("bold".into())) }
 pub fn black(s: f32) -> FontId { FontId::new(s, FontFamily::Name("black".into())) }
-/// A slab leaning like the letters in the logo.
-pub fn slab(p: &Painter, r: Rect, c: Color32) { let k = r.height() * 0.21; p.add(Shape::convex_polygon(vec![r.left_top() + vec2(k, 0.0), r.right_top() + vec2(k, 0.0), r.right_bottom(), r.left_bottom()], c, Stroke::NONE)); }
-pub fn frame(p: &Painter, r: Rect, s: Stroke) { let k = r.height() * 0.21; p.add(Shape::closed_line(vec![r.left_top() + vec2(k, 0.0), r.right_top() + vec2(k, 0.0), r.right_bottom(), r.left_bottom()], s)); }
+/// A button or a bar.
+pub fn slab(p: &Painter, r: Rect, c: Color32) { p.rect_filled(r, (r.height() * 0.06).min(4.0), c); }
+pub fn frame(p: &Painter, r: Rect, s: Stroke) { p.rect_stroke(r, (r.height() * 0.06).min(4.0), s, StrokeKind::Inside); }
 /// A soft change from one color to another, left to right or top to bottom.
 pub fn blend(p: &Painter, r: Rect, a: Color32, b: Color32, down: bool) { let mut m = Mesh::default(); let (tr, bl) = if down { (a, b) } else { (b, a) }; m.colored_vertex(r.left_top(), a); m.colored_vertex(r.right_top(), tr); m.colored_vertex(r.right_bottom(), b); m.colored_vertex(r.left_bottom(), bl); m.add_triangle(0, 1, 2); m.add_triangle(0, 2, 3); p.add(m); }
 pub fn text(p: &Painter, at: Pos2, a: Align2, s: impl ToString, f: FontId, c: Color32) -> Rect { p.text(at, a, s, f, c) }
@@ -42,13 +47,13 @@ pub const I_BALL: usize = 0; pub const I_HELMET: usize = 1; pub const I_PLAYER: 
 /// A white picture from the icon sheet, in any color.
 pub fn icon(p: &Painter, c: Pos2, s: f32, k: usize, col: Color32) { let id = Id::new("icons"); let t = p.ctx().data(|d| d.get_temp::<TextureHandle>(id)).or_else(|| { let i = image::load_from_memory(include_bytes!("../assets/icons.png")).ok()?.to_rgba8(); let t = p.ctx().load_texture("icons", ColorImage::from_rgba_unmultiplied([i.width() as usize, i.height() as usize], &i), TextureOptions { mipmap_mode: Some(TextureFilter::Linear), ..TextureOptions::LINEAR }); p.ctx().data_mut(|d| d.insert_temp(id, t.clone())); Some(t) }); if let Some(t) = t { let (x, y) = ((k % 8) as f32 / 8.0, (k / 8) as f32 / 5.0); p.image(t.id(), Rect::from_center_size(c, Vec2::splat(s)), Rect::from_min_size(pos2(x, y), vec2(0.125, 0.2)), col); } }
 /// A slanted button with an icon.
-pub fn chip(ui: &Ui, p: &Painter, r: Rect, id: &str, k: usize, s: &str, c: Color32, u: f32) -> bool { let (h, hit) = press(ui, r, id); let c = mix(c, Color32::WHITE, h * 0.18); slab(p, r, c); let g = p.layout_no_wrap(s.into(), black(26.0 * u), on(c)); let i = r.height() * 0.62; let w = g.size().x + i + 9.0 * u; let x = r.center().x - w * 0.5 + r.height() * 0.1; icon(p, pos2(x + i * 0.5, r.center().y), i, k, on(c)); p.galley(pos2(x + i + 9.0 * u, r.center().y - g.size().y * 0.5), g, on(c)); hit }
+pub fn chip(ui: &Ui, p: &Painter, r: Rect, id: &str, k: usize, s: &str, c: Color32, u: f32) -> bool { let (h, hit) = press(ui, r, id); let c = mix(c, Color32::WHITE, h * 0.18); slab(p, r, c); let g = p.layout_no_wrap(s.into(), black(26.0 * u), on(c)); let i = r.height() * 0.62; let w = g.size().x + i + 9.0 * u; let x = r.center().x - w * 0.5; icon(p, pos2(x + i * 0.5, r.center().y), i, k, on(c)); p.galley(pos2(x + i + 9.0 * u, r.center().y - g.size().y * 0.5), g, on(c)); hit }
 
 /// A box with the code of a color: shows the one in use, and gives back another when he types or pastes it.
 pub fn hex_box(ui: &mut Ui, q: Rect, id: impl std::hash::Hash, now: Rgb, u: f32) -> Option<usize> {
     let id = egui::Id::new(("hex", id)); let c = rgb(now); let shown = format!("#{:02X}{:02X}{:02X}", c.r(), c.g(), c.b()); let held = id.with("held"); let on = ui.memory(|m| m.has_focus(id)) || ui.data(|d| d.get_temp::<bool>(held)).unwrap_or(false);
     let mut s = if on { ui.data(|d| d.get_temp::<String>(id)).unwrap_or(shown.clone()) } else { shown.clone() }; let good = crate::teams::code(&s).is_some();
-    let r = ui.put(q, egui::TextEdit::singleline(&mut s).id(id).font(semi(18.0 * u)).horizontal_align(egui::Align::Center).vertical_align(egui::Align::Center).text_color(if good { Color32::WHITE } else { Color32::from_rgb(255, 130, 120) }).background_color(Color32::from_rgb(18, 30, 72)));
+    let r = ui.put(q, egui::TextEdit::singleline(&mut s).id(id).font(semi(18.0 * u)).horizontal_align(egui::Align::Center).vertical_align(egui::Align::Center).text_color(if good { Color32::WHITE } else { Color32::from_rgb(255, 130, 120) }).background_color(Color32::from_rgb(34, 36, 47)));
     // Whatever was there goes at the first letter typed.
     if r.gained_focus() { let mut st = egui::TextEdit::load_state(ui.ctx(), id).unwrap_or_default(); st.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(s.chars().count())))); st.store(ui.ctx(), id); }
     let l: String = s.chars().filter(|c| c.is_ascii_hexdigit()).take(6).collect::<String>().to_uppercase(); let out = if r.changed() && l.len() == 6 || r.lost_focus() && l.len() == 3 { crate::teams::code(&l) } else { None };

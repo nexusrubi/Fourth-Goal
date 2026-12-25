@@ -18,7 +18,7 @@ fn offense(p: &Painter, r: Rect, y: &Play, mine: Option<usize>) {
 }
 /// One play on its card.
 pub fn card(p: &Painter, q: Rect, y: &Play, mine: Option<usize>, hot: f32, u: f32) { grass(p, q, hot, u); offense(p, Rect::from_min_max(q.min + vec2(6.0, 8.0) * u, q.max - vec2(6.0, 46.0) * u), y, mine); label(p, q, y.name, hot, u); }
-fn grass(p: &Painter, q: Rect, hot: f32, u: f32) { p.rect_filled(q, 8.0 * u, mix(Color32::from_rgb(24, 66, 40), Color32::from_rgb(34, 96, 56), hot)); for k in 1..5 { let y = q.top() + k as f32 * 34.0 * u; p.line_segment([pos2(q.left(), y), pos2(q.right(), y)], Stroke::new(u, fade(W, 0.10))); } }
+fn grass(p: &Painter, q: Rect, hot: f32, u: f32) { p.rect_filled(q, 8.0 * u, mix(Color32::from_rgb(25, 28, 37), Color32::from_rgb(52, 58, 76), hot)); for k in 1..5 { let y = q.top() + k as f32 * 34.0 * u; p.line_segment([pos2(q.left(), y), pos2(q.right(), y)], Stroke::new(u, fade(W, 0.10))); } }
 fn label(p: &Painter, q: Rect, name: &str, hot: f32, u: f32) { let b = Rect::from_min_max(pos2(q.left(), q.bottom() - 38.0 * u), q.max); p.rect_filled(b, 8.0 * u, mix(NAVY, RED, hot)); text(p, b.center(), Align2::CENTER_CENTER, name.to_uppercase(), black(25.0 * u), W); p.rect_stroke(q, 8.0 * u, Stroke::new(2.0 * u, mix(fade(W, 0.25), GOLD, hot)), egui::StrokeKind::Inside); }
 fn defense(p: &Painter, r: Rect, c: Cover) {
     let u = r.width() / 48.0; let at = |x: f32, up: f32| pos2(r.center().x + x * u, r.bottom() - (up + 3.0) * r.height() / 29.0); p.line_segment([at(-23.0, 0.0), at(23.0, 0.0)], Stroke::new(u * 0.2, fade(W, 0.35)));

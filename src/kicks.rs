@@ -220,7 +220,7 @@ impl App {
         // The dial. Empty at the lower left, full at the lower right.
         let c = pos2(r.right() - 285.0 * u, r.center().y - 10.0 * u); let big = 112.0 * u; let (a0, a1) = (-2.2f32, 2.2f32); let spot = |x: f32, d: f32| { let a = a0 + (a1 - a0) * x; c + egui::vec2(a.sin(), -a.cos()) * d };
         let arc = |x0: f32, x1: f32, d: f32, wide: f32, col: Color32| { let n = ((x1 - x0) * 60.0).ceil().max(2.0) as usize; p.add(Shape::line((0..=n).map(|i| spot(x0 + (x1 - x0) * i as f32 / n as f32, d)).collect(), Stroke::new(wide, col))); };
-        p.circle(c, big + 24.0 * u, fade(NAVY, 0.86), Stroke::new(2.0 * u, fade(w, 0.22))); arc(0.0, 1.0, big, 24.0 * u, Color32::from_rgb(38, 50, 92)); let on = k.aim.is_some(); let dim = if on { 1.0 } else { 0.45 };
+        p.circle(c, big + 24.0 * u, fade(NAVY, 0.86), Stroke::new(2.0 * u, fade(w, 0.22))); arc(0.0, 1.0, big, 24.0 * u, Color32::from_rgb(51, 54, 68)); let on = k.aim.is_some(); let dim = if on { 1.0 } else { 0.45 };
         arc((lo - 0.12).max(0.0), lo, big, 24.0 * u, fade(amber, 0.55 * dim)); if hi < 1.0 { arc(hi, 1.0, big, 24.0 * u, fade(RED, 0.95 * dim)); } arc(lo, hi, big, 24.0 * u, fade(green, 0.95 * dim));
         for i in 0..=10 { let x = i as f32 / 10.0; p.line_segment([spot(x, big - 13.0 * u), spot(x, big - if i % 5 == 0 { 26.0 } else { 20.0 } * u)], Stroke::new(2.0 * u, fade(w, 0.6))); }
         let hot = v >= lo && v <= hi; if on { // The needle and the streak behind it.

@@ -2,10 +2,10 @@
 use crate::{app::*, book::*, game::Match, play::Phase, screens::*, ui::*};
 use egui::{pos2, vec2, Align2, Color32, Id, Pos2, Rect, Sense, Stroke, Ui};
 const W: Color32 = Color32::WHITE;
-const CARD: Color32 = Color32::from_rgb(6, 14, 42);
+const CARD: Color32 = Color32::from_rgb(19, 20, 28);
 const SOFT: Color32 = Color32::from_rgb(196, 204, 222);
-const DIM: Color32 = Color32::from_rgb(28, 42, 92);
-const GRASS: Color32 = Color32::from_rgb(24, 66, 40);
+const DIM: Color32 = Color32::from_rgb(45, 48, 61);
+const GRASS: Color32 = Color32::from_rgb(25, 28, 37);
 /// What is open on these pages.
 #[derive(Default)]
 pub struct Board { pub tab: usize, pub page: usize, /** The play on the board, and which of his own it is. */ pub draw: Option<(Option<usize>, Draw)>, /** The man picked out, and what the finger is moving: him, or a point of his route. */ pub man: usize, pub grab: Option<Option<usize>>, pub was: Vec<Draw>, pub sure: bool, pub say: (String, f32), /** Choosing a play to practice, and how practice was set up last. */ pub camp: Option<Camp> }

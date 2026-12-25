@@ -7,13 +7,19 @@ pub const SIZE: (i32, i32) = (1920, 1080);
 #[derive(Clone, Copy, PartialEq, Debug)] pub struct Cut { pub size: (i32, i32), pub fps: u32, pub fine: usize }
 impl Cut {
     /// As good as this machine can do beside the game: by the quality it runs at, and how far its picture had to shrink already.
-    pub fn fit(fine: usize, shrunk: usize, rate: f32) -> Cut { let c = match (fine, shrunk) { (2, 0) => Cut { size: SIZE, fps: FPS, fine: 2 }, (1 | 2, 0 | 1) => Cut { size: SIZE, fps: FPS, fine: 1 }, _ => Cut { size: (1280, 720), fps: 30, fine: 1 } }; if rate < 40.0 { Cut { fps: 30, ..c } } else { c } }
+    pub fn fit(fine: usize, shrunk: usize, rate: f32, quick: bool) -> Cut { if quick { return Cut { size: (1280, 720), fps: 60, fine: fine.min(1) }; } let c = match (fine, shrunk) { (2, 0) => Cut { size: SIZE, fps: FPS, fine: 2 }, (1 | 2, 0 | 1) => Cut { size: SIZE, fps: FPS, fine: 1 }, _ => Cut { size: (1280, 720), fps: 30, fine: 1 } }; if rate < 40.0 { Cut { fps: 30, ..c } } else { c } }
 }
-/// How sharp the pictures are while they are on the screen as well: the replay has to run as smoothly as it did before.
-pub struct Sharp { pub now: f32, before: f32, t: f32, n: i32 }
-impl Sharp {
-    pub fn new(before: f32) -> Sharp { Sharp { now: 1.0, before, t: 0.0, n: -4 } }
-    pub fn step(&mut self, dt: f32) { self.n += 1; if self.n <= 0 { return; } self.t += dt; if self.t < 0.35 || self.n < 3 { return; } if (self.n as f32 / self.t) < self.before * 0.88 && self.now > 0.51 { self.now = (self.now - 0.17).max(0.5); self.n = -4; } else { self.n = 0; } self.t = 0.0; }
+/// While he waits for a clip it goes as fast as the machine can: more and more pictures for each frame on the screen, as long as that still moves.
+pub struct Rush { pub many: f32, t: f32, n: u32, skip: u32, worse: u32 }
+impl Default for Rush { fn default() -> Rush { Rush { many: 2.0, t: 0.0, n: 0, skip: 2, worse: 0 } } }
+/// Frames a second the screen keeps meanwhile.
+const LIVELY: f32 = 24.0;
+impl Rush {
+    pub fn step(&mut self, dt: f32) -> usize {
+        if self.skip > 0 { self.skip -= 1; return self.many as usize; } self.t += dt; self.n += 1;
+        if self.n >= 4 && self.t >= 0.12 { let rate = self.n as f32 / self.t; if rate < LIVELY { self.many = (self.many * (rate / LIVELY).max(0.5)).max(1.0); self.worse = 6; } else if rate > LIVELY * 1.35 && self.worse == 0 { self.many = (self.many * 1.35 + 0.3).min(12.0); } self.worse = self.worse.saturating_sub(1); self.t = 0.0; self.n = 0; self.skip = 1; }
+        self.many as usize
+    }
 }
 /// How many pictures of a clip may be drawn along with each frame of the game, so the game stays as quick as it is without. Now and then it draws none for a moment, to see how quick that is.
 pub struct Pace { many: f32, owed: f32, t: f32, n: u32, skip: u32, turn: u32, alone: f32 }
@@ -23,10 +29,10 @@ impl Pace {
         // What was drawn just before still weighs on the first frames.
         if self.skip > 0 { self.skip -= 1; } else { self.t += dt; self.n += 1; }
         if self.n >= 4 && self.t >= if self.turn % 7 == 0 { 0.16 } else { 0.30 } {
-            let rate = self.n as f32 / self.t; if self.turn % 7 == 0 { self.alone = rate; } else if rate < self.alone * 0.88 { self.many = (self.many * 0.6).max(0.03); } else if rate > self.alone * 0.95 { self.many = (self.many * 1.3).min(2.0); }
+            let rate = self.n as f32 / self.t; if self.turn % 7 == 0 { self.alone = rate; } else if rate < self.alone * 0.88 { self.many = (self.many * 0.6).max(0.03); } else if rate > self.alone * 0.95 { self.many = (self.many * 1.3).min(4.0); }
             self.turn += 1; self.t = 0.0; self.n = 0; if self.turn % 7 <= 1 { self.skip = 2; }
         }
-        if self.turn % 7 == 0 { return 0; } self.owed = (self.owed + self.many).min(2.0); let k = self.owed as usize; self.owed -= k as f32; k
+        if self.turn % 7 == 0 { return 0; } self.owed = (self.owed + self.many).min(4.0); let k = self.owed as usize; self.owed -= k as f32; k
     }
 }
 #[derive(Clone, PartialEq, Debug)]
@@ -50,13 +56,13 @@ mod web { use super::State; use std::sync::{Arc, Mutex};
         pub fn drop_it(&self) { let mut s = self.state.lock().unwrap(); if *s == State::Busy { crate::web::clip_drop(); *s = State::Dropped; } } }
 }
 #[cfg(not(target_arch = "wasm32"))]
-pub use disk::{trial, write, Saver};
+pub use disk::{trial, write, Saver, HURRY};
 #[cfg(not(target_arch = "wasm32"))]
 mod disk {
 use super::*; use egui_glow::glow::{self, HasContext}; use std::{collections::VecDeque, sync::{atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst}, mpsc::{channel, Sender}}};
 type Frame = (Vec<u8>, usize, usize);
 /// Pictures under way at any time: more would only fill the memory.
-const MOST: usize = if cfg!(any(target_os = "android", target_os = "ios")) { 5 } else { 8 };
+const MOST: usize = if cfg!(any(target_os = "android", target_os = "ios")) { 14 } else { 24 };
 #[derive(Default)]
 struct Room { fb: Option<(glow::Framebuffer, glow::Renderbuffer)>, spare: Vec<glow::Buffer>, /** Read out of the picture, but not here yet, and for how many frames. */ due: VecDeque<(glow::Buffer, u32)> }
 struct Way { tx: Mutex<Option<Sender<Frame>>>, busy: Arc<AtomicUsize>, last: AtomicBool, quit: AtomicBool, cut: Cut, room: Mutex<Room> }
@@ -81,6 +87,13 @@ impl Saver {
     /// The next picture is the last.
     pub fn last(&self) { self.way.last.store(true, SeqCst); }
 }
+/// He is watching it being made, so it may take all the room it wants.
+pub static HURRY: AtomicBool = AtomicBool::new(false);
+/// Sets how much this thread gets, whenever that changed.
+fn urge(was: &mut Option<bool>) { let now = HURRY.load(SeqCst); if *was == Some(now) { return; } *was = Some(now); if !now { humble(); return; }
+    #[cfg(windows)] unsafe { use windows_sys::Win32::System::Threading::*; SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_NORMAL); }
+    #[cfg(any(target_os = "macos", target_os = "ios"))] unsafe { extern "C" { fn pthread_set_qos_class_self_np(q: u32, r: i32) -> i32; } pthread_set_qos_class_self_np(0x19, 0); }
+}
 /// The game comes first: this thread gets what it leaves over.
 fn humble() {
     #[cfg(windows)] unsafe { use windows_sys::Win32::System::Threading::*; SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST); }
@@ -92,7 +105,7 @@ pub struct Lens(Arc<Way>);
 pub type Onto = ([i32; 4], Option<glow::Framebuffer>);
 impl Lens {
     pub unsafe fn take(&self, gl: &glow::Context, g: &mut crate::gfx::Gfx, s: &[crate::gfx::Shot], onto: Option<Onto>) {
-        let (w, h) = self.0.cut.size; let long = (w * h * 4) as usize; let mut m = self.0.room.lock().unwrap(); if s.is_empty() && m.due.is_empty() && !self.0.last.load(SeqCst) { return; }
+        let (w, h) = self.0.cut.size; let long = (w * h * 4) as usize; let mut m = self.0.room.lock().unwrap(); if s.is_empty() && m.due.is_empty() && !self.0.last.load(SeqCst) && onto.is_none() { return; }
         let read = gl.get_parameter_framebuffer(glow::READ_FRAMEBUFFER_BINDING); let draw = gl.get_parameter_framebuffer(glow::DRAW_FRAMEBUFFER_BINDING); let cut = gl.is_enabled(glow::SCISSOR_TEST);
         for d in &mut m.due { d.1 += 1; }
         for s in s {
@@ -121,7 +134,7 @@ fn place() -> Result<String, String> {
 /// Pictures in, each from its bottom row up, a whole MP4 file out. An iPhone or a Mac has a chip for it; elsewhere several cores share the work.
 pub fn write(l: impl Iterator<Item = Frame>, fps: u32) -> Result<Vec<u8>, String> {
     let mut l = l.peekable(); let Some(&(_, w, h)) = l.peek() else { return Err("No pictures".into()) }; let l = l.filter(move |f| (f.1, f.2) == (w, h));
-    #[cfg(any(target_os = "macos", target_os = "ios"))] if let Some(c) = super::chip::Chip::new(w, h, fps, if h > 720 { 24_000_000 } else { 10_000_000 }) { let mut film = Film::default(); let mut n = 0; for (px, ..) in l { c.put(&px, n)?; n += 1; } for b in c.end()? { film.add(&b.0, b.1); } return film.done((w, h), fps); }
+    #[cfg(any(target_os = "macos", target_os = "ios"))] if let Some(c) = super::chip::Chip::new(w, h, fps, if h > 720 { 24_000_000 } else { 10_000_000 }) { let mut film = Film::default(); let mut n = 0; let mut way = None; for (px, ..) in l { urge(&mut way); c.put(&px, n)?; n += 1; } for b in c.end()? { film.add(&b.0, b.1); } return film.done((w, h), fps); }
     #[allow(unreachable_code)] share(l, w, h, fps)
 }
 /// A crowd going by in full HD, to see how many pictures a second it can pack.
@@ -141,9 +154,9 @@ impl Film {
 }
 /// The clip in short stretches, each packed by itself on its own thread and starting with a whole picture.
 fn share(l: impl Iterator<Item = Frame>, w: usize, h: usize, fps: u32) -> Result<Vec<u8>, String> {
-    use std::sync::mpsc::{sync_channel, Receiver, SyncSender}; const RUN: usize = if cfg!(target_os = "android") { 10 } else { 15 }; let cores = std::thread::available_parallelism().map_or(2, |n| n.get()); let many = if cfg!(target_os = "android") { (cores / 3).clamp(1, 2) } else { (cores / 2).clamp(1, 4) };
+    use std::sync::mpsc::{sync_channel, Receiver, SyncSender}; const RUN: usize = if cfg!(target_os = "android") { 10 } else { 15 }; let cores = std::thread::available_parallelism().map_or(2, |n| n.get()); let many = if cfg!(target_os = "android") { (cores / 2).clamp(1, 4) } else { (cores * 2 / 3).clamp(1, 8) };
     std::thread::scope(|s| {
-        let l2: Vec<(SyncSender<(Vec<u8>, bool)>, Receiver<Result<Coded, String>>)> = (0..many).map(|_| { let (tx, rx) = sync_channel::<(Vec<u8>, bool)>(RUN + 1); let (to, out) = channel(); s.spawn(move || { humble(); let r = (|| -> Result<(), String> { let mut enc = coder(if h > 720 { 24_000_000 } else { 10_000_000 }, fps)?; for (px, first) in rx { if first { enc.force_intra_frame(); } let _ = to.send(Ok(code(&mut enc, &px, w, h)?)); } Ok(()) })(); if let Err(e) = r { let _ = to.send(Err(e)); } }); (tx, out) }).collect();
+        let l2: Vec<(SyncSender<(Vec<u8>, bool)>, Receiver<Result<Coded, String>>)> = (0..many).map(|_| { let (tx, rx) = sync_channel::<(Vec<u8>, bool)>(RUN + 1); let (to, out) = channel(); s.spawn(move || { humble(); let r = (|| -> Result<(), String> { let mut enc = coder(if h > 720 { 24_000_000 } else { 10_000_000 }, fps)?; let mut way = None; for (px, first) in rx { urge(&mut way); if first { enc.force_intra_frame(); } let _ = to.send(Ok(code(&mut enc, &px, w, h)?)); } Ok(()) })(); if let Err(e) = r { let _ = to.send(Err(e)); } }); (tx, out) }).collect();
         let mut n = 0; for (px, ..) in l { let y = planes(&px, w, h); drop(px); if l2[n / RUN % many].0.send((y, n % RUN == 0)).is_err() { break; } n += 1; }
         let (txs, outs): (Vec<_>, Vec<_>) = l2.into_iter().unzip(); drop(txs); let mut film = Film::default(); for k in 0..n { let (b, key, sps, pps) = outs[k / RUN % many].recv().map_err(|_| "It stopped halfway".to_string())??; film.add(&b, key); if !sps.is_empty() { film.sps = sps; film.pps = pps; } } film.done((w, h), fps)
     })
@@ -215,7 +228,7 @@ mod chip {
         } }
         pub fn put(&self, px: &[u8], n: i64) -> Result<(), String> { unsafe {
             let (w, h) = (self.w, self.h); let mut b = null(); if CVPixelBufferCreate(null(), w, h, u32::from_be_bytes(*b"BGRA"), null(), &mut b) != 0 || b.is_null() { return Err("no room for a picture".into()); }
-            CVPixelBufferLockBaseAddress(b, 0); let (to, row) = (CVPixelBufferGetBaseAddress(b), CVPixelBufferGetBytesPerRow(b)); if !to.is_null() { for y in 0..h { let o = std::slice::from_raw_parts_mut(to.add(y * row), w * 4); for (o, p) in o.chunks_exact_mut(4).zip(px[(h - 1 - y) * w * 4..].chunks_exact(4)) { o.copy_from_slice(&[p[2], p[1], p[0], 255]); } } } CVPixelBufferUnlockBaseAddress(b, 0);
+            CVPixelBufferLockBaseAddress(b, 0); let (to, row) = (CVPixelBufferGetBaseAddress(b), CVPixelBufferGetBytesPerRow(b)); if !to.is_null() { for y in 0..h { let o = std::slice::from_raw_parts_mut(to.add(y * row), w * 4); for (o, p) in o.chunks_exact_mut(4).zip(px[(h - 1 - y) * w * 4..(h - y) * w * 4].chunks_exact(4)) { let v = u32::from_le_bytes([p[0], p[1], p[2], p[3]]); o.copy_from_slice(&((v & 0xff00) | (v & 0xff) << 16 | (v >> 16 & 0xff) | 0xff00_0000).to_le_bytes()); } } } CVPixelBufferUnlockBaseAddress(b, 0);
             let t = |v: i64| Time { value: v, scale: self.fps, flags: 1, epoch: 0 }; let e = VTCompressionSessionEncodeFrame(self.s, b, t(n), t(1), null(), null_mut(), null_mut()); CFRelease(b); if e != 0 { return Err(format!("video chip {e}")); } Ok(())
         } }
         pub fn end(self) -> Result<Vec<(Vec<u8>, bool)>, String> { unsafe { let e = VTCompressionSessionCompleteFrames(self.s, Time { value: 0, scale: 0, flags: 0, epoch: 0 }); let o = std::mem::take(&mut *self.out.lock().unwrap()); if e != 0 || o.bad != 0 { return Err(format!("video chip {}", if e != 0 { e } else { o.bad })); } Ok(o.l) } }
@@ -235,4 +248,10 @@ mod pace {
             let alone = 1000.0 / ((own / screen).ceil() * screen); let with = n as f32 / t; println!("alone {alone:.0}, with a clip {with:.0} frames a second, {:.1} pictures a second", k as f32 / t); assert!(with > alone * 0.80, "{with} of {alone}"); assert!(k as f32 / t > 0.5);
         }
     }
+}
+#[cfg(test)]
+mod quick { use super::*;
+    /// How long a clip of twenty seconds takes on machines that need so many milliseconds for a frame of the game and for a picture of the clip, and how many frames a second the screen keeps.
+    fn run(game: f32, pic: f32, tied: bool) -> (f32, f32) { let (mut r, mut p) = (Rush::default(), Pace::default()); let (mut left, mut t, mut dt, mut n) = (1200i32, 0.0f32, 1.0 / 60.0, 0); while left > 0 && t < 600.0 { let k = (if tied { r.step(dt) } else { p.step(dt) }).min(left as usize); left -= k as i32; dt = ((if tied { 0.0 } else { game }) + pic * k as f32).max(1000.0 / 60.0) / 1000.0; t += dt; n += 1; } (t, n as f32 / t) }
+    #[test] fn a_clip_is_soon_done() { for (what, game, pic) in [("new phone", 8.0, 5.0), ("older phone", 13.0, 10.0), ("computer", 4.0, 2.5)] { let (a, fa) = run(game, pic, true); let (b, fb) = run(game, pic, false); println!("{what}: watching {a:.1} s at {fa:.0} a second, playing on {b:.1} s at {fb:.0} a second"); assert!(a < 1200.0 * pic / 1000.0 * 1.6 + 2.0 && a < 20.0 && fa > 18.0); assert!(fb > 45.0, "{fb}"); } }
 }

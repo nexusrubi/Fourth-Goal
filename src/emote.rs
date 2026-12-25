@@ -16,7 +16,9 @@ fn dance() -> &'static Dance {
     })
 }
 /// The song it goes with, by number: where to come in, when the beat drops, and how many beats a minute.
-pub const SONG: usize = 1; pub const FROM: f32 = 29.6; pub const DROP: f32 = 31.16; const BPM: f32 = 70.25;
+pub const SONG: usize = crate::sound::ROLL; pub const DROP: f32 = 15.47; const BPM: f32 = 70.0;
+/// The song comes in this long before the drop.
+pub const EARLY: f32 = 3.45; pub const FROM: f32 = DROP - EARLY;
 /// One time in twenty.
 pub const CHANCE: f32 = 0.05;
 /// How he stands so many seconds after the drop, at this place and turned this way.
@@ -31,7 +33,7 @@ pub fn pose(rig: &Rig, t: f32, bpm: Option<f32>, at: Vec2, yaw: f32, tall: f32) 
 }
 /// He has decided to dance. It starts once the song gets there.
 #[derive(Clone, Copy, Default)]
-pub struct Emote { /** Seconds since the drop. */ pub t: f32, /** The song was heard before the drop. */ pub on: bool, /** How much of him is dancing. */ pub k: f32, /** Set by hand for a video: when the drop is, and how fast the song. */ pub test: Option<(f32, f32, f32)>, pub clock: f32 }
+pub struct Emote { /** Seconds since the drop. */ pub t: f32, /** The song was heard before the drop. */ pub on: bool, /** How much of him is dancing. */ pub k: f32, /** Set by hand for a video: when the drop is, and how fast the song. */ pub test: Option<(f32, f32, f32)>, pub clock: f32, /** His own song: when it drops and how fast it is. */ pub own: Option<(f32, f32)>, /** He has seen enough. */ pub over: bool }
 #[cfg(test)] mod t { use super::*;
     /// It goes round without a jump, stays on its feet, and moves at the same speed at any frame rate.
     #[test] fn goes_round() {
