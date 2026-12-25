@@ -19,7 +19,10 @@ impl Pen<'_> {
     fn fill(&self, pts: &[(f32, f32)], f: impl Fn(f32, f32) -> Color32) { self.mesh(pts, TextureId::default(), |x, y| (f(x, y), epaint::WHITE_UV)); }
     fn line(&self, pts: &[(f32, f32)], w: f32, c: Color32) { self.p.add(Shape::closed_line(pts.iter().map(|q| self.at(q.0, q.1)).collect(), Stroke::new(w * self.k, fade(c, self.a)))); }
     /// A logo cut to a shape.
-    fn logo(&self, pts: &[(f32, f32)], t: &TextureHandle, c: (f32, f32), s: f32) { self.mesh(pts, t.id(), |x, y| (Color32::WHITE, pos2((x - c.0) / s + 0.5, (y - c.1) / s + 0.5))); }
+    fn logo(&self, pts: &[(f32, f32)], t: &TextureHandle, c: (f32, f32), s: f32) {
+        // School logos reach the edges of their pictures, so they are shown whole, and nothing is drawn past those edges.
+        let s = if crate::teams::college() { s * 0.60 } else { s }; let h = s * 0.5; let pts: Vec<(f32, f32)> = pts.iter().map(|q| (q.0.clamp(c.0 - h, c.0 + h), q.1.clamp(c.1 - h, c.1 + h))).collect(); let pts = &pts[..];
+        self.mesh(pts, t.id(), |x, y| (Color32::WHITE, pos2((x - c.0) / s + 0.5, (y - c.1) / s + 0.5))); }
     fn text(&self, x: f32, y: f32, a: Align2, s: impl ToString, f: &str, size: f32, c: Color32) { self.p.text(self.at(x, y), a, s, FontId::new(size * self.k, FontFamily::Name(f.into())), fade(c, self.a)); }
     fn mid(&self, x: f32, y: f32, s: impl ToString, f: &str, size: f32, c: Color32) { self.text(x, y, Align2::CENTER_CENTER, s, f, size, c); }
     fn outs(&self, x: f32, y: f32, n: u32, w: f32, gap: f32, h: f32, lean: f32) { for i in 0..3 { let x = x + i as f32 * (w + gap); self.fill(&[(x + lean, y), (x + w + lean, y), (x + w, y + h), (x, y + h)], |_, _| if (i as u32) < n { Color32::WHITE } else { Color32::from_white_alpha(55) }); } }
