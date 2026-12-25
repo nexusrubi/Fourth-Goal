@@ -177,6 +177,9 @@ impl App {
             // The two ways to start a team.
             "fork" => { self.home(); self.open_builder(); self.desk.fork = true; self.desk.like = 9; }
             "rec" => {}
+            // Something out of a whole game, up close: tackle or catch, which one, seed.
+            "scene" => { let f: Vec<&str> = v.split(',').collect(); let (a, b) = (by("DET"), by("GB")); let s: u64 = f[2].parse().unwrap(); self.start_game([a, b], 0, 1, false, s); let rig = self.rig.clone(); if let (Some(m), Some(x)) = (&mut self.game, crate::scout::find(&rig, [a, b], s, f[0], f[1].parse().unwrap(), if f[0] == "catch" { 42 } else { 60 }, 1.0 / 60.0 * crate::game::PACE[1])) { m.t = 100.0; m.called = true; m.g = x.g; m.film = Some((x.two, x.from)); } }
+            "subs" => { if let Some(m) = &mut self.game { m.paused = true; m.subs = Some(crate::subs::Sheet { unit: v.parse().unwrap(), pick: 2, page: 0 }); } }
             "board" => { if let Some(m) = &mut self.game { m.board = v != "off"; if v == "def" { m.g.has = 1 - m.g.mine; } else { m.menu = v.parse().unwrap_or(0); } m.g.t = 0.0; } }
             "def" => { /* seed, who, seconds in */ let mut l = v.split(','); let mut n = || l.next().and_then(|x| x.parse::<f32>().ok()).unwrap_or(0.0); let (seed, k, t) = (n(), n() as usize, n()); self.start_match([by("DET"), by("KC")], 0, 1, Who::Team, seed as u64); let rig = self.rig.clone(); if let Some(m) = &mut self.game { m.t = 100.0; m.g.has = 1; m.g.must = None; m.g.at = 40.0; m.g.gain = 10.0; m.g.down = 1; m.g.pick_plays(None); m.g.play = &crate::book::PLAYS[4]; m.g.line_up(&rig); if k > 10 { m.g.act(crate::play::Act::Be(k)); } m.want = true; m.called = true; if t > 0.0 { m.g.act(crate::play::Act::Snap); for _ in 0..(t * 60.0) as usize { m.g.tick(&rig, 1.0 / 60.0); } } } }
             "book" => { self.open_plays(); self.board.tab = v.parse().unwrap(); }

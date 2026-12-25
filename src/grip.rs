@@ -36,7 +36,7 @@ impl Grip {
         let id = &rig.id; let (n, h, c) = (id.neck, id.head, p.rot[id.spine[2]]); let face = p.rot[h] * -Vec3::Y; let eye = p.at[h] + p.rot[h] * vec3(0.0, -0.08, 0.10); let to = (ball - eye).normalize_or(face);
         // As far as a neck goes from straight ahead.
         let q = c.inverse() * to; let front = -Vec3::Y; let a = q.angle_between(front); let q = if a > 1.60 { Quat::from_axis_angle(front.cross(q).normalize_or(Vec3::Z), 1.60) * front } else { q }; let want = (c * q).normalize();
-        let full = Quat::from_rotation_arc(face, want); if see { self.turn = self.turn.slerp(full, 1.0 - (-dt / 0.05).exp()); } let full = Quat::IDENTITY.slerp(self.turn, self.eyes); let half = Quat::IDENTITY.slerp(full, 0.45);
+        let full = Quat::from_rotation_arc(face, want); if see { self.turn = self.turn.slerp(full, 1.0 - (-dt / 0.038).exp()); } let full = Quat::IDENTITY.slerp(self.turn, self.eyes); let half = Quat::IDENTITY.slerp(full, 0.45);
         let mut rot = p.rot; for b in 0..NB { if under(rig, b, h) { rot[b] = (full * rot[b]).normalize(); } else if under(rig, b, n) { rot[b] = (half * rot[b]).normalize(); } } let tall = p.at[id.calf[0]].distance(p.at[id.thigh[0]]) / rig.bones[id.calf[0]].at.distance(rig.bones[id.thigh[0]].at); *p = rig.place(p.at[0], &rot, tall);
     }
     /// Moves his hands to the outside of the ball and closes his fingers on it.

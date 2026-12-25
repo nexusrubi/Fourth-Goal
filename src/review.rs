@@ -18,7 +18,7 @@ fn parts(rig: &Rig, arms: bool) -> Vec<(usize, usize, f32)> { let d = &rig.id; l
 pub fn body(rig: &Rig, g: &Guy) -> Vec<(Vec3, Vec3, f32)> { let at = &g.anim.pose.at; parts(rig, true).into_iter().map(|(x, y, r)| { let (a, b) = (at[x], at[y]); (a, if r == 0.12 { b + (b - a).normalize_or(Vec3::Z) * 0.13 } else { b }, r * g.look.tall()) }).collect() }
 /// Where along this frame's flight the ball first meets him, and which way it comes off.
 pub fn meets(rig: &Rig, g: &Guy, a: Vec3, b: Vec3) -> Option<(f32, Vec3)> {
-    if (a.truncate() - g.p).length() > 2.2 { return None; } let at = &g.anim.pose.at; let tall = g.look.tall(); let l = parts(rig, !matches!(g.hands, Hands::Reach(_)));
+    if (a.truncate() - g.p).length() > 2.2 { return None; } let at = &g.anim.pose.at; let tall = g.look.tall(); let l = parts(rig, !matches!(g.hands, Hands::Reach(_) | Hands::One(..)));
     for k in 0..=6 { let t = k as f32 / 6.0; let p = a.lerp(b, t); for (x, y, r) in &l { let (x, y) = (at[*x], at[*y]); let y = if *r == 0.12 { y + (y - x).normalize_or(Vec3::Z) * 0.13 } else { y }; let e = y - x; let q = x + e * ((p - x).dot(e) / e.length_squared().max(1e-5)).clamp(0.0, 1.0); let d = p - q; if d.length() < r * tall + 0.085 { return Some((t, d.normalize_or(Vec3::Z))); } } } None
 }
 /// The boxes a ball can be caught in, as places and sizes: round each hand, between them, and against the chest.

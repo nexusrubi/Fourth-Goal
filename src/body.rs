@@ -164,7 +164,7 @@ impl Anim {
 
     pub fn tick(&mut self, rig: &Rig, d: &Drive, dt: f32) {
         self.drive(rig, d, dt); if dt <= 0.0 { return; }
-        let held = self.doll.as_ref().is_some_and(|d| d.body.tuck); let on = d.track && !held && matches!(d.hands, Hands::Reach(_)); self.open += (if on { 1.0 } else { 0.0 } - self.open) * ease(dt, if on { 0.16 } else { 0.22 }); if self.open > 0.01 { let p = palms(rig, &self.pose, d.look, self.open, d.tall); *self.pose = p; } let first = self.soft.is_none(); let s = self.soft.get_or_insert_with(|| Box::new(Soft::new(rig, &self.pose, d.tall))); if first { return; } s.tall = d.tall;
+        let held = self.doll.as_ref().is_some_and(|d| d.body.tuck); let on = d.track && !held && matches!(d.hands, Hands::Reach(_) | Hands::One(..)); self.open += (if on { 1.0 } else { 0.0 } - self.open) * ease(dt, if on { 0.16 } else { 0.22 }); if self.open > 0.01 { let p = palms(rig, &self.pose, d.look, self.open, d.tall); *self.pose = p; } let first = self.soft.is_none(); let s = self.soft.get_or_insert_with(|| Box::new(Soft::new(rig, &self.pose, d.tall))); if first { return; } s.tall = d.tall;
         let (k, lift) = match &self.doll { Some(d) if d.up.is_none() => (95.0, false), Some(_) => (45.0, false), None => (52.0, true) }; *self.pose = s.follow(rig, &self.pose, k, lift, dt);
     }
     fn drive(&mut self, rig: &Rig, d: &Drive, dt: f32) {

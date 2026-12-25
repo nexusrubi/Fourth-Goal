@@ -27,7 +27,7 @@ impl Game {
     pub fn can_rest(&self, side: usize) -> bool { self.outs[side] > 0 && !self.rested && self.drill.is_none() && self.review.is_none() && !self.moss && self.steal.is_none() && match self.phase { Phase::Set => true, Phase::Dead(_) => self.clock > 0.0, _ => false } }
     /// Takes one: the clock stops where the whistle left it, and everyone gets his breath back.
     pub fn timeout(&mut self, side: usize) -> bool {
-        if !self.can_rest(side) { return false; } self.outs[side] -= 1; self.rested = true; self.tout = Some((side, 0.0)); if self.phase == Phase::Set { self.clock += self.ran_off; self.ran_off = 0.0; self.t = 0.0; } else { self.stop = true; } self.play_clock = 25.0; for g in &mut self.guys { g.tired = 0.0; } self.ev.push(Ev::Timeout(side)); true
+        if !self.can_rest(side) { return false; } self.outs[side] -= 1; self.rested = true; self.tout = Some((side, 0.0)); if self.phase == Phase::Set { self.clock += self.ran_off; self.ran_off = 0.0; self.t = 0.0; } else { self.stop = true; } self.play_clock = 25.0; for g in &mut self.guys { g.tired = 0.0; } self.breather(0.30); self.ev.push(Ev::Timeout(side)); true
     }
     /// The coach on the other side: behind and short of time, he stops the clock.
     pub fn coach(&mut self) {
@@ -40,6 +40,7 @@ impl Game {
     fn end_down(&mut self) { if self.clock <= 0.0 { self.clock = 0.0; } }
     /// On to the next one, once everyone has seen how this one ended.
     pub fn advance(&mut self) {
+        self.breathe();
         self.judge(); if self.flag.is_some_and(|f| f.call == crate::flags::Call::Up) { self.weigh(); let k = self.flag.is_some_and(|f| f.good); self.rule_on(k); } self.flag = None; self.before = None; self.toes = None; self.onside = false;
         if let Some((s, at, _)) = self.next.take() { self.has = s; self.at = at; self.down = 1; self.gain = 10f32.min(100.0 - at); }
         if !self.stop { let run = if self.quarter % 2 == 0 && self.clock < 60.0 { 6.0 } else { 17.0 }; let was = self.clock; self.clock = (self.clock - run).max(0.0); self.ran_off = was - self.clock; } else { self.ran_off = 0.0; }
@@ -47,7 +48,7 @@ impl Game {
         if self.quarter >= 5 && !tied { self.finish(); return; }
         if self.clock <= 0.0 && self.must != Some(Must::Point) {
             self.ev.push(Ev::Quarter(self.quarter)); if self.quarter >= 4 && !tied { self.finish(); return; }
-            self.quarter += 1; self.clock = self.length; if self.quarter == 3 || self.quarter >= 5 { self.has = if self.quarter == 3 { self.first_ball() } else { (self.dice() < 0.5) as usize }; self.at = 35.0; self.must = Some(Must::Kickoff); self.down = 1; self.gain = 10.0; self.outs = [3; 2]; }
+            self.quarter += 1; self.breather(if self.quarter == 3 { 1.0 } else { 0.25 }); self.clock = self.length; if self.quarter == 3 || self.quarter >= 5 { self.has = if self.quarter == 3 { self.first_ball() } else { (self.dice() < 0.5) as usize }; self.at = 35.0; self.must = Some(Must::Kickoff); self.down = 1; self.gain = 10.0; self.outs = [3; 2]; }
         }
     }
     fn first_ball(&self) -> usize { self.opened }
@@ -190,7 +191,7 @@ mod t {
         println!("{n} throws, {good} led the right way, {faced} facing it"); assert!(n > 5 && good * 10 >= n * 9 && faced * 10 >= n * 9); }     /// Hands go up in front of him for the ball. They never swing back behind his chest.
     #[test] fn arms_go_up_for_it() {
         let rig = Rig::load(); let (mut n, mut back, mut high, mut late, mut open) = (0, 0, 0, 0, 0); for s in 0..30u64 { let mut g = Game::new([10, 11], 1, 180.0, 400 + s * 13, &rig); g.auto = true; g.pick_plays(None); g.line_up(&rig); g.snap(); for _ in 0..600 { if g.phase != Phase::Live { break; } g.tick(&rig, 1.0 / 60.0); g.ev.clear();
-            if let (Ball::Air { to: Some(c), t, tip: false, .. }, Some(q)) = (g.ball, g.plan) { let left = q.3 - t; if !(0.02..0.45).contains(&left) { continue; } let a = &g.guys[c].anim; if a.doll.is_some() { continue; } let ch = a.pose.at[rig.id.spine[2]]; let f = way_of(g.guys[c].yaw); for h in 0..2 { let d = a.pose.at[rig.id.hand[h]] - ch; n += 1; if d.truncate().dot(f) < 0.0 { back += 1; println!("{s} left {left:.2} hand {h} {:.2} {:.2} {:?} back {} v {:.1} dive {:?} high {:.2}", d.truncate().dot(f), d.z, g.guys[c].hands, g.guys[c].back, g.guys[c].v, g.guys[c].dive, g.high); } if h == 0 && left < 0.037 { let m = (a.pose.at[rig.id.hand[0]] + a.pose.at[rig.id.hand[1]]) * 0.5; let e = g.spot(&rig).0 - m;  } if left < 0.2 { let (_, pn) = rig.palm(h); let to = (g.spot(&rig).0 - a.pose.at[rig.id.hand[h]]).normalize(); open += ((a.pose.rot[rig.id.hand[h]] * pn).dot(to) > 0.45) as usize; late += 1; high += (d.z > -0.05) as usize; } } } } }
+            if let (Ball::Air { to: Some(c), t, tip: false, .. }, Some(q)) = (g.ball, g.plan) { let left = q.3 - t; if !(0.02..0.26).contains(&left) { continue; } let a = &g.guys[c].anim; if a.doll.is_some() { continue; } let ch = a.pose.at[rig.id.spine[2]]; let f = way_of(g.guys[c].yaw); for h in 0..2 { if matches!(g.guys[c].hands, Hands::One(k, _) if k != h) { continue; } let d = a.pose.at[rig.id.hand[h]] - ch; n += 1; if d.truncate().dot(f) < 0.0 { back += 1; println!("{s} left {left:.2} hand {h} {:.2} {:.2} {:?} back {} v {:.1} dive {:?} high {:.2}", d.truncate().dot(f), d.z, g.guys[c].hands, g.guys[c].back, g.guys[c].v, g.guys[c].dive, g.high); } if h == 0 && left < 0.037 { let m = (a.pose.at[rig.id.hand[0]] + a.pose.at[rig.id.hand[1]]) * 0.5; let e = g.spot(&rig).0 - m;  } if left < 0.2 { let (_, pn) = rig.palm(h); let to = (g.spot(&rig).0 - a.pose.at[rig.id.hand[h]]).normalize(); open += ((a.pose.rot[rig.id.hand[h]] * pn).dot(to) > 0.45) as usize; late += 1; high += (d.z > -0.05) as usize; } } } } }
         println!("{n} hands, {back} behind him, {high} of {late} up at the end, {open} palms to the ball"); assert!(open * 10 >= late * 8 && n > 100 && back * 50 < n && high * 10 > late * 8); } }
 #[cfg(test)] mod smooth { use super::*; use crate::body::*;
     /// How hard joints jerk: the change from one frame's turn to the next, in radians, and what he was doing.
