@@ -20,6 +20,13 @@ impl Own {
         let mut o = Own { city: "Legend City".into(), name: "Kings".into(), ab: "LGC".into(), place: "Legend Field".into(), slot, on: true, shell: 5, mask: 7, band: None, kits: [[5, 7, 0, 7, 0, 7, 5, 5], [0, 5, 7, 7, 5, 5, 7, 5]], cuts: [[0, 1]; 2], more: vec![], more_cuts: [[2, 1], [5, 4], [3, 4], [4, 4]], weaves: [0, 0, 0, 5, 0, 0], flip: false, pics: Default::default(), mark: slot, like: slot, seats: 5, turf: true, men: vec![] };
         if let Some(l) = roster::base().get(slot) { o.men = l.iter().enumerate().map(|(i, p)| { let (first, last) = named(seed.wrapping_add(i as u32 * 131)); let mut p = Player { first, last, tone: String::new(), ..p.clone() }; p.years = p.years.min(12); p }).collect(); } o
     }
+    /// A copy of a team everyone can pick in Exhibition: its men, colors and stadium, to change as he likes.
+    pub fn copy(slot: usize) -> Own {
+        let b = &base()[slot]; let c = |c: Rgb| teams::OWN + c.iter().fold(0usize, |a, x| a << 8 | (x.clamp(0.0, 1.0) * 255.0).round() as usize); let kit = |k: &Kit| [k.jersey, k.num, k.edge, k.sleeve[0], k.sleeve[1], k.pants, k.stripe, k.socks].map(c); let more: Vec<&Kit> = b.more.iter().map(|w| &w.kit).collect();
+        Own { city: b.city.clone(), name: b.name.clone(), ab: b.ab.clone(), place: b.place.clone(), shell: c(b.shell), mask: c(b.mask), band: b.band.map(c), kits: [kit(&b.home), kit(&b.away)], cuts: [b.home.cut, b.away.cut], more: more.iter().map(|k| kit(k)).collect(), more_cuts: std::array::from_fn(|i| more[i].cut), weaves: std::array::from_fn(|i| match i { 0 => b.home.weave, 1 => b.away.weave, i => more[i - 2].weave }), flip: b.flip, seats: c(b.seats), turf: b.turf, men: Own::squad(slot), ..Own::new(slot, 1) }
+    }
+    /// That team's own men.
+    pub fn squad(slot: usize) -> Vec<Player> { roster::base().get(slot).map_or(vec![], |l| l.iter().map(|p| Player { own: None, ..p.clone() }).collect()) }
     /// The other outfits, made from his home colors until he changes them.
     pub fn rest(&self) -> Vec<[usize; 8]> { if self.more.len() == 4 { return self.more.clone(); } let h = self.kits[0]; let far = |a: usize, b: usize| paint(a).iter().zip(paint(b)).map(|(x, y)| (x - y).abs()).sum::<f32>() > 0.8; let (a, b) = (h[0], if far(h[3], h[0]) { h[3] } else if far(h[1], h[0]) { h[1] } else { h[4] }); let n = if far(0, b) { 0 } else { 5 }; let dark = if far(5, a) { 5 } else { 29 }; let c = if far(a, dark) { a } else { b };
         vec![[b, if far(a, b) { a } else { n }, n, a, n, a, a, b], [dark, c, dark, c, dark, c, c, c], [a, b, a, b, b, a, b, a], [0, if far(a, 0) { a } else { b }, 1, 1, 0, 0, 1, 0]] }

@@ -890,7 +890,7 @@ dependencies = [
 
 [[package]]
 name = "fourth-goal"
-version = "1.0.18"
+version = "1.0.19"
 dependencies = [
  "base64",
  "dirs",
@@ -913,6 +913,7 @@ dependencies = [
  "wasm-bindgen-futures",
  "web-sys",
  "web-time",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

@@ -105,6 +105,7 @@ mod android {
     #[no_mangle] pub extern "system" fn Java_app_fourthgoal_game_Core_touch(_: JNIEnv, _: JClass, phase: jint, id: jint, x: jfloat, y: jfloat) { super::touch(phase, id as u64, x, y); }
     #[no_mangle] pub extern "system" fn Java_app_fourthgoal_game_Core_text(mut env: JNIEnv, _: JClass, s: JString) { let s: String = env.get_string(&s).map(|s| s.into()).unwrap_or_default(); super::text(s); }
     #[no_mangle] pub extern "system" fn Java_app_fourthgoal_game_Core_key(_: JNIEnv, _: JClass, k: jint) -> jboolean { super::key(k) as u8 }
+    #[no_mangle] pub extern "system" fn Java_app_fourthgoal_game_Core_hertz(_: JNIEnv, _: JClass, n: jint) { crate::screen::set(n.max(0) as u32); }
     #[no_mangle] pub extern "system" fn Java_app_fourthgoal_game_Core_fps(_: JNIEnv, _: JClass) -> jint { super::fps() }
     #[no_mangle] pub extern "system" fn Java_app_fourthgoal_game_Core_pause(_: JNIEnv, _: JClass) { super::pause(); }
     #[no_mangle] pub extern "system" fn Java_app_fourthgoal_game_Core_frame(_: JNIEnv, _: JClass) -> jboolean { super::frame() as u8 }
@@ -124,6 +125,7 @@ mod ios {
     #[no_mangle] pub extern "C" fn fg_touch(phase: i32, id: u64, x: f32, y: f32) { super::touch(phase, id, x, y); }
     #[no_mangle] pub unsafe extern "C" fn fg_text(s: *const c_char) { super::text(CStr::from_ptr(s).to_string_lossy().into_owned()); }
     #[no_mangle] pub extern "C" fn fg_key(k: i32) { super::key(k); }
+    #[no_mangle] pub extern "C" fn fg_hertz(n: i32) { crate::screen::set(n.max(0) as u32); }
     #[no_mangle] pub extern "C" fn fg_fps() -> i32 { super::fps() }
     #[no_mangle] pub extern "C" fn fg_pause() { super::pause(); }
     #[no_mangle] pub extern "C" fn fg_frame() -> bool { super::frame() }

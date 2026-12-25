@@ -4,6 +4,8 @@ use crate::sound::SONGS;
 #[wasm_bindgen(js_namespace = window)]
 extern "C" {
     fn fgSong(at: usize, name: &[u8], vol: f32) -> i32;
+    /// Where the song is, in seconds, or less than nothing.
+    pub fn fgAt() -> f32;
     fn fgClip(on: bool) -> bool;
     fn fgAlbum();
 }
@@ -13,12 +15,16 @@ pub fn keep(s: &str) { if let Some(k) = store() { let _ = k.set_item("fourth-goa
 pub fn clip_on() -> bool { fgClip(true) }
 pub fn clip_off() { fgClip(false); }
 /// The browser unpacks songs itself. Gives the next one's number as it starts.
+thread_local! { static AT: std::cell::Cell<usize> = const { std::cell::Cell::new(usize::MAX) }; static NEXT: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) }; }
+/// Plays this one as soon as it can.
+pub fn next(k: usize, from: f32) { let _ = js_sys::Reflect::set(&js_sys::global(), &"fgFrom".into(), &from.into()); NEXT.with(|n| n.set(Some(k))); }
 pub fn song(vol: f32) -> Option<usize> {
-    thread_local! { static AT: std::cell::Cell<usize> = const { std::cell::Cell::new(usize::MAX) }; }
-    let now = AT.with(|a| a.get()); let r = fgSong(now, &[], vol); if r != 1 { return None; }
-    let k = if now == usize::MAX { (js_sys::Date::now() / 1000.0) as usize % SONGS.len() } else { (now + 1) % SONGS.len() }; AT.with(|a| a.set(k)); fgSong(k, SONGS[k].2, vol); Some(k)
+    let now = AT.with(|a| a.get()); let r = fgSong(now, &[], vol); let want = NEXT.with(|n| n.get()); if r != 1 && (want.is_none() || vol <= 0.0 || now == usize::MAX) { return None; } NEXT.with(|n| n.set(None));
+    let k = if let Some(k) = want { k } else if now == usize::MAX { (js_sys::Date::now() / 1000.0) as usize % SONGS.len() } else { (now + 1) % SONGS.len() }; AT.with(|a| a.set(k)); fgSong(k, SONGS[k].2, vol); Some(k)
 }
 pub fn album() { fgAlbum(); }
+/// How fast the screen is, measured by the page while it loads.
+#[wasm_bindgen] pub fn fg_hertz(n: u32) { crate::screen::set(n); }
 /// A picture he chose.
 #[wasm_bindgen] pub fn fg_image(b: Vec<u8>) { crate::league::album::give(b); }
 /// Sound for the page to play, left and right in turn.
@@ -26,7 +32,7 @@ pub fn album() { fgAlbum(); }
 /// What a gamepad is doing now. An empty name means it was pulled out.
 #[wasm_bindgen] pub fn fg_pad(name: &str, sticks: &[f32], buttons: &[f32]) { crate::pad::from_web(name, sticks, buttons); }
 struct Page(crate::app::App);
-impl eframe::App for Page { fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) { self.0.frame(ctx); ctx.request_repaint(); } }
+impl eframe::App for Page { fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) { self.0.frame(ctx); } }
 #[wasm_bindgen] pub async fn fg_start(id: String) -> Result<(), JsValue> {
     let c = web_sys::window().unwrap().document().unwrap().get_element_by_id(&id).unwrap().dyn_into::<web_sys::HtmlCanvasElement>()?;
     eframe::WebRunner::new().start(c, eframe::WebOptions { webgl_context_option: eframe::WebGlContextOption::WebGl2, ..Default::default() }, Box::new(|cc| Ok(Box::new(Page(crate::app::App::new(&cc.egui_ctx)))))).await

@@ -2,6 +2,8 @@
 # Makes target/Fourth-Goal-Mac.zip on a Mac with Xcode's tools and Rust: one app for Apple chips and Intel. Signed for this computer only, so others have to allow it once.
 set -euo pipefail
 cd "$(dirname "$0")/.."; export MACOSX_DEPLOYMENT_TARGET=11.0
+# Packs clips a few times faster on Intel.
+command -v nasm >/dev/null || brew install --quiet nasm || true
 for t in aarch64-apple-darwin x86_64-apple-darwin; do cargo build --release --bin fourth-goal --target $t; done
 app="target/mac/Fourth & Goal.app"; rm -rf target/mac; mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" target/mac/icon.iconset
 lipo -create target/{aarch64,x86_64}-apple-darwin/release/fourth-goal -output "$app/Contents/MacOS/Fourth-Goal"

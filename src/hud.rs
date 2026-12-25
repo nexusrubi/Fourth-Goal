@@ -5,7 +5,7 @@ const W: Color32 = Color32::WHITE;
 /// Which button does this.
 pub fn key(a: Act) -> B { match a {
     Act::Snap => B::South, Act::Away => B::LB, Act::Juke(d) => if d < 0.0 { B::LB } else { B::RB }, Act::Spin => B::East, Act::Stiff => B::South, Act::Truck => B::North, Act::Dive => B::West, Act::Hit => B::RT, Act::Tackle => B::South, Act::Switch | Act::Be(_) => B::East,
-    Act::Catch(Grab::High) => B::North, Act::Catch(Grab::Safe) => B::South, Act::Catch(Grab::Run) => B::West, Act::Call => B::North, Act::Kick => B::South, Act::Fair => B::North, Act::Throw(k, _) => [B::West, B::South, B::East, B::North, B::RB][(k.max(6) - 6).min(4)] } }
+    Act::Catch(Grab::High) => B::North, Act::Catch(Grab::Safe) => B::South, Act::Catch(Grab::Run) => B::West, Act::Call => B::North, Act::Style => B::RT, Act::Pump => B::Down, Act::Give => B::Up, Act::Kick => B::South, Act::Fair => B::North, Act::Throw(k, _) => [B::West, B::South, B::East, B::North, B::RB][(k.max(6) - 6).min(4)] } }
 /// One button as it is printed on the pad: letters in color for one make, shapes for the other.
 pub fn glyph(p: &Painter, c: Pos2, s: f32, b: B, k: Kind, a: f32) {
     let dark = fade(Color32::from_rgb(20, 22, 30), a); let ring = |col: Color32| p.circle(c, s, dark, Stroke::new(s * 0.11, fade(col, a))); let f = s * 0.46;
@@ -43,3 +43,8 @@ pub fn side(p: &Painter, r: Rect, u: f32, pad: &Pad, l: &[(B, String, bool)]) {
 }
 /// The strip along the bottom of a menu.
 pub fn strip(p: &Painter, r: Rect, u: f32, k: Kind, l: &[(B, &str)]) { let long: f32 = l.iter().map(|(_, s)| s.len() as f32 * 9.0 + 48.0).sum(); let mut x = r.center().x + long * 0.5 * u; for (b, s) in l.iter().rev() { let t = text(p, pos2(x, r.bottom() - 16.0 * u), Align2::RIGHT_CENTER, s, semi(18.0 * u), Color32::from_rgb(196, 204, 222)); glyph(p, pos2(t.left() - 17.0 * u, r.bottom() - 16.0 * u), 10.5 * u, *b, k, 1.0); x = t.left() - 48.0 * u; } }
+
+/// Round the tackle button while it is held: which way does what.
+pub fn pulls(p: &Painter, c: Pos2, r: f32, u: f32, on: Option<crate::body::Tackle>) {
+    use crate::body::Tackle as T; for (d, n, t) in [(vec2(0.0, -1.0), "SLAM", T::Lift), (vec2(0.0, 1.0), "SUPLEX", T::Suplex), (vec2(-1.0, 0.0), "THROW", T::Toss)] { let hot = on == Some(t); let col = if hot { GOLD } else { fade(W, 0.85) }; let at = c + d * (r + 24.0 * u); let w = vec2(n.len() as f32 * 12.0 + 16.0, 26.0) * u; let q = Rect::from_center_size(at + vec2(d.x * w.x * 0.35, 0.0), w); p.rect_filled(q, 5.0 * u, fade(NAVY, if hot { 0.95 } else { 0.70 })); text(p, q.center(), Align2::CENTER_CENTER, n, black(20.0 * u), col); }
+}

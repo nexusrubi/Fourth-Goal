@@ -7,7 +7,6 @@ use std::sync::{Arc, Mutex};
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Screen { Menu, Uniforms, Maker, Slots, Career, Settings, Bugs, Game, Quick, Builder, Own, Office, Tour, Plays }
 /// Frames a second he can ask for.
-pub const FPS: [u32; 3] = [30, 60, 120];
 /// The cover over the screen while things load: how many frames, how long, how full the bar is.
 pub struct Load { n: u32, t: f32, bar: f32, all: u32, least: f32 }
 /// What a game is for.
@@ -16,20 +15,24 @@ pub enum Who { /** One man, his own. */ Me, Career, /** The whole team. */ Team,
 /// Someone standing around in a menu.
 pub struct Model { pub anim: Anim, pub team: usize, /** Which outfit. */ pub kit: usize, pub look: Look, pub at: Vec2, pub yaw: f32, pub ball: bool, pub hands: Hands }
 /// Keeps the game at the speed that was asked for: when frames come late the 3D picture gets a little smaller, and grows back when there is room.
-#[derive(Default)] pub struct Ease { step: usize, sum: f32, n: u32, /** How fast it was before the last cut, to see whether that helped. */ was: f32, good: u32, wait: f32, /** A size that was too much, and for how long to leave it alone. */ shy: f32 }
+#[derive(Default)] pub struct Ease { step: usize, sum: f32, n: u32, /** How fast it was before the last cut, to see whether that helped. */ was: f32, good: u32, wait: f32, /** A size that was too much, and for how long to leave it alone. */ shy: f32, /** Looks in a row at which it was far too slow with nothing left to cut. */ late: u32 }
 impl Ease {
-    const FIT: [f32; 6] = [1.0, 0.88, 0.76, 0.66, 0.56, 0.48];
+    const FIT: [f32; 5] = [1.0, 0.88, 0.76, 0.66, 0.56];
+    /// How far it may go at each quality: High stays sharp whatever happens, recording the screen included.
+    const LAST: [usize; 3] = [4, 2, 1];
     pub fn fit(&self) -> f32 { Self::FIT[self.step] }
-    pub fn tick(&mut self, real: f32, goal: f32) {
+    pub fn tick(&mut self, real: f32, goal: f32, fine: usize) {
+        let last = Self::LAST[fine.min(2)]; if self.step > last { self.step = last; self.was = 0.0; }
         if !(0.0005..0.25).contains(&real) { return; } self.wait = (self.wait - real).max(0.0); self.shy = (self.shy - real).max(0.0); if self.wait > 0.0 { return; }
         self.sum += real; self.n += 1; if self.sum < 0.8 { return; } let rate = self.n as f32 / self.sum; self.sum = 0.0; self.n = 0;
+        self.late = if rate < goal * 0.72 && self.step == last { self.late + 1 } else { 0 };
         // The last cut didn't help: something else is holding it up, like the screen itself. Take it back.
         if self.was > 0.0 { let was = std::mem::take(&mut self.was); if rate < was * 1.05 { self.step -= 1; self.wait = 20.0; return; } }
-        if rate < goal * 0.90 { self.good = 0; if self.step + 1 < Self::FIT.len() { self.was = rate; self.step += 1; self.wait = 0.25; self.shy = 45.0; } }
+        if rate < goal * 0.90 { self.good = 0; if self.step < last { self.was = rate; self.step += 1; self.wait = 0.25; self.shy = 45.0; } }
         else if rate > goal * 0.97 { self.good += 1; if self.good > 7 && self.step > 0 && self.shy == 0.0 { self.good = 0; self.step -= 1; self.wait = 0.25; } }
     }
 }
-pub struct App { /** The playbook pages. */ pub board: crate::plays::Board, pub ease: Ease,  /** Round a stadium: how long he has flown, by day, and with nothing written over it. */ pub flight: (f32, bool, bool), pub game: Option<Box<crate::game::Match>>, pub sound: crate::sound::Sound, pub screen: Screen, gfx: Arc<Mutex<Option<Gfx>>>, pub rig: Arc<Rig>, pub me: Look, pub team: usize, pub models: Vec<Model>, pub save: crate::career::Save, pub maker: Option<crate::screens::Maker>, /** Helmet off while choosing hair. */ pub head_off: bool, pub drafted: bool, pub view: [f32; 3], pub logos: Vec<Option<egui::TextureHandle>>, pub mark: Option<egui::TextureHandle>, pub t: f64, last: f64, pub shot: Option<Shoot>, pub pick: usize, /** Looking through a team's men: how far down the list, and who is picked. */ mate: Option<(usize, usize)>, title: Option<&'static str>, hot: usize, pub born: f64, /** Edges covered by a phone's notch and bars, in points: left, top, right, bottom. */ pub safe: [f32; 4], pub load: Option<Load>, /** The career he is about to delete. */ pub sure: Option<usize>, legend: Option<egui::TextureHandle>, /** Frames a second lately. */ rate: f32, due: Option<web_time::Instant>, pub pad: crate::pad::Pad, pub desk: crate::office::Desk, pub roll2: f32 }
+pub struct App { /** He is going to dance on the menu, or already does. */ pub emote: Option<crate::emote::Emote>, /** A replay being put in a video while he plays on. */ pub clip: Option<Box<crate::replay::Job>>, /** The playbook pages. */ pub board: crate::plays::Board, pub ease: Ease,  /** Round a stadium: how long he has flown, by day, and with nothing written over it. */ pub flight: (f32, bool, bool), pub game: Option<Box<crate::game::Match>>, pub sound: crate::sound::Sound, pub screen: Screen, gfx: Arc<Mutex<Option<Gfx>>>, pub rig: Arc<Rig>, pub me: Look, pub team: usize, pub models: Vec<Model>, pub save: crate::career::Save, pub maker: Option<crate::screens::Maker>, /** Helmet off while choosing hair. */ pub head_off: bool, pub drafted: bool, pub view: [f32; 3], pub logos: Vec<Option<egui::TextureHandle>>, pub mark: Option<egui::TextureHandle>, pub t: f64, last: f64, pub shot: Option<Shoot>, pub pick: usize, /** Looking through a team's men: how far down the list, and who is picked. */ mate: Option<(usize, usize)>, title: Option<&'static str>, hot: usize, pub born: f64, /** Edges covered by a phone's notch and bars, in points: left, top, right, bottom. */ pub safe: [f32; 4], pub load: Option<Load>, /** The career he is about to delete. */ pub sure: Option<usize>, legend: Option<egui::TextureHandle>, /** Frames a second lately. */ pub rate: f32, due: Option<web_time::Instant>, pub pad: crate::pad::Pad, pub desk: crate::office::Desk, pub roll2: f32 }
 /// Pictures for checking the game without a screen: FG_SHOT="menu;uni:GB,DET" saves 0.png and so on in FG_OUT.
 pub struct Shoot { took: u32, audio: Vec<u8>, todo: Vec<String>, n: usize, wait: u32, /** Pictures to skip while everyone settles into place. */ need: u32, out: String }
 
@@ -44,14 +47,18 @@ impl App {
         let save = crate::career::Save::load();
         crate::teams::set_college(save.college || crate::teams::college()); crate::league::apply(&save.owns, None);
         crate::book::learn(&save.plays);
-        let mut a = App { board: Default::default(), ease: Ease::default(), flight: (0.0, false, false), game: None, sound: crate::sound::Sound::new(shot.is_none()), screen: Screen::Menu, gfx: Default::default(), rig, me: { let mut l = save.me.clone().unwrap_or_default(); /* The name everyone used to start with, not one he typed. */ if l.first == "Jay" && l.last == "Rubi" { l.first.clear(); l.last.clear(); } l }, team: save.team.filter(|t| *t < all().len()).unwrap_or(by("GB")), save, maker: None, head_off: true, drafted: false, view: [0.0; 3], models: vec![], logos: vec![None; all().len()], mark: picture(ctx, "mark", include_bytes!("../assets/logo.png")), t: 0.0, last: 0.0, shot, pick: 0, mate: None, title: None, hot: 0, born: 0.0, safe: [0.0; 4], load: None, sure: None, legend: None, rate: 0.0, due: None, pad: Default::default(), desk: Default::default(), roll2: 0.0 };
+        let mut a = App { emote: None, clip: None, board: Default::default(), ease: Ease::default(), flight: (0.0, false, false), game: None, sound: crate::sound::Sound::new(shot.is_none()), screen: Screen::Menu, gfx: Default::default(), rig, me: { let mut l = save.me.clone().unwrap_or_default(); /* The name everyone used to start with, not one he typed. */ if l.first == "Jay" && l.last == "Rubi" { l.first.clear(); l.last.clear(); } l }, team: save.team.filter(|t| *t < all().len()).unwrap_or(by("GB")), save, maker: None, head_off: true, drafted: false, view: [0.0; 3], models: vec![], logos: vec![None; all().len()], mark: picture(ctx, "mark", include_bytes!("../assets/logo.png")), t: 0.0, last: 0.0, shot, pick: 0, mate: None, title: None, hot: 0, born: 0.0, safe: [0.0; 4], load: None, sure: None, legend: None, rate: 0.0, due: None, pad: Default::default(), desk: Default::default(), roll2: 0.0 };
         if a.shot.is_none() { a.cover(all().len() as u32 + 8, 2.4); }
-        a.cast(); a
+        a.cast(); a.dice(); a
     }
     pub fn logo(&mut self, ctx: &Context, i: usize) -> Option<egui::TextureHandle> { if self.logos[i].is_none() { self.logos[i] = picture(ctx, &all()[i].ab, logo(i, 0)); } self.logos[i].clone() }
     /// The logo he set for one place, for the page where he sets it.
     pub fn spot_logo(&mut self, ctx: &Context, i: usize, spot: usize) -> Option<egui::TextureHandle> { if spot == 0 { return self.logo(ctx, i); } let id = egui::Id::new(("spot", i, spot, crate::teams::turn())); if let Some(t) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) { return Some(t); } let t = picture(ctx, "spot", logo(i, spot))?; ctx.data_mut(|d| d.insert_temp(id, t.clone())); Some(t) }
-    pub fn home(&mut self) { self.maker = None; self.screen = Screen::Menu; self.born = self.t; self.cast(); }
+    pub fn home(&mut self) { self.maker = None; self.screen = Screen::Menu; self.born = self.t; self.cast(); self.dice(); }
+    /// Now and then he dances to a song on the menu.
+    fn dice(&mut self) { self.emote = None; let r = (self.seed() / 1000 % 10007) as f32 / 10007.0; if self.shot.is_none() && r < crate::emote::CHANCE && self.save.music.unwrap_or(2) > 0 { self.emote = Some(Default::default()); self.sound.start(crate::emote::SONG, crate::emote::FROM); } }
+    /// Keeps him with the song: ready before the drop, dancing after it, and done when the song is.
+    fn groove(&mut self, dt: f32) { let Some(e) = &mut self.emote else { return }; use crate::emote::*; let on = if let Some((drop, _, end)) = e.test { e.clock += dt; e.on = true; e.t = e.clock - drop; e.clock < end } else { match self.sound.at() { Some((SONG, t)) => { if t < DROP { e.on = true; } /* The clock of the song goes in steps. */ let want = t - DROP; e.t += dt; if (want - e.t).abs() > 0.08 { e.t = want; } else { e.t += (want - e.t) * 0.05; } e.on } Some(_) => !e.on, None => !e.on } }; let k = if on && e.t > -0.10 { 1.0 } else { 0.0 }; e.k += (k - e.k).clamp(-dt / 0.45, dt / 0.20); if !on && e.k <= 0.0 { self.emote = None; } }
     /// A phone took the drawing surface away and gave a new one.
     pub fn rebind(&mut self, ctx: &Context) { fonts(ctx); self.gfx = Default::default(); self.legend = None; self.logos = vec![None; all().len()]; self.mark = picture(ctx, "mark", include_bytes!("../assets/logo.png")); }
     /// Another app is in front now.
@@ -69,12 +76,16 @@ impl App {
     fn line(&mut self, team: usize, l: Vec<(Look, bool)>, gap: f32) { self.models.clear(); self.team = team; self.pick = team; let n = l.len() as f32; for (i, (k, back)) in l.into_iter().enumerate() { let x = (i as f32 - (n - 1.0) / 2.0) * gap; let m = self.model(team, 0, k, Vec2::new(x, (i % 2) as f32 * 0.16), if back { 2.72 } else { x * -0.16 + [0.10, -0.14, 0.05][i % 3] }, false); self.models.push(m); } }
     pub fn stand(&mut self, dt: f32) -> (Vec<Man>, Vec<(Vec3, glam::Quat)>) {
         let (mut men, mut balls) = (vec![], vec![]);
-        for m in &mut self.models {
+        let e = self.emote.filter(|e| self.screen == Screen::Menu && e.k > 0.0);
+        for (n, m) in self.models.iter_mut().enumerate() {
             let (tall, heft) = (m.look.tall(), m.look.heft());
             let d = Drive { pos: m.at, yaw: m.yaw, hands: m.hands, wide: 0.35, look: m.at.extend(1.7) + vec3(m.yaw.sin() * 4.0, -m.yaw.cos() * 4.0, 0.0), tall, heft, ..Default::default() };
             m.anim.tick(&self.rig, &d, dt);
-            if m.ball { balls.push(tucked(&self.rig, &m.anim, heft, true)); }
-            men.push(Man { pose: m.anim.pose.clone(), dress: dress(m.team, m.kit, &m.look), tall, heft, lod: 0, mark: None });
+            let k = e.map_or(0.0, |e| ramp(e.k, 0.0, 1.0));
+            // The ball goes on the grass next to him while he dances.
+            if m.ball { let (p, q) = tucked(&self.rig, &m.anim, heft, true); let down = m.at.extend(0.092) + vec3(-0.62, -0.12, 0.0); let u = k * k; balls.push((p.lerp(down, k).with_z(p.z + (down.z - p.z) * u), q.slerp(glam::Quat::from_rotation_z(0.6) * glam::Quat::from_rotation_y(1.571), k))); }
+            let pose = match e { Some(e) => m.anim.pose.mix(&crate::emote::pose(&self.rig, e.t - n as f32 * 0.035, e.test.map(|x| x.1), m.at, m.yaw, tall), k, &self.rig, tall).into(), None => m.anim.pose.clone() };
+            men.push(Man { pose, dress: dress(m.team, m.kit, &m.look), tall, heft, lod: 0, mark: None });
         }
         (men, balls)
     }
@@ -82,7 +93,7 @@ impl App {
     fn frame_(&mut self, ctx: &Context) {
         self.sound.mute(false);
         self.t = ctx.input(|i| i.time); let dt = if self.shot.is_some() { 1.0 / 60.0 } else { (self.t - self.last).clamp(0.0, 0.05) as f32 }; let real = (self.t - self.last) as f32; if real > 0.0 { self.rate = if self.rate == 0.0 { 1.0 / real } else { 1.0 / (1.0 / self.rate * 0.95 + real * 0.05) }; } self.last = self.t;
-        self.direct(ctx); self.pace(); if self.shot.is_none() && self.load.is_none() { let goal = self.fps() as f32; self.ease.tick(real, goal); }
+        self.direct(ctx); self.pace(); if self.shot.is_none() && self.load.is_none() { let goal = self.goal(); self.ease.tick(real, goal, self.save.fine()); /* A computer that can't keep up starts a step lower, unless he picked the quality himself. */ if self.ease.late >= 4 && self.save.quality.is_none() && self.save.fine() > 0 { self.save.slip += 1; self.ease = Ease { wait: 3.0, ..Default::default() }; } }
         // The cover goes up first. What is slow to get ready is then drawn underneath it.
         let (dt, bare) = match &self.load { Some(l) => (if l.bar < 1.0 { 0.0 } else { dt }, l.bar < 1.0 && l.n != 4), None => (dt, false) };
         if self.load.is_some() { self.loading(ctx, real.min(0.1)); if bare { ctx.request_repaint(); return; } }
@@ -93,7 +104,9 @@ impl App {
         // Loud in the menus, from the stadium speakers between plays, and off while the ball is live.
         let k = [0.0, 0.22, 0.42, 0.75][self.save.music.unwrap_or(2).min(3)]; let k = match &self.game { Some(m) if self.screen == Screen::Game => match m.g.phase { _ if m.paused || m.t < 6.0 => k * 0.7, crate::play::Phase::Set | crate::play::Phase::Over => k * 0.45, _ => 0.0 }, _ => k }; if self.shot.is_none() { self.sound.music(k, dt); }
         if let (Some((s, t)), false) = (self.sound.now, k == 0.0 || self.screen == Screen::Game) { if t < 6.0 { self.playing(ctx, s, t); } }
-        self.count(ctx); ctx.request_repaint();
+        self.count(ctx); self.clip_on(ctx);
+        // A page always runs as fast as the screen, so there it skips pictures when he asked for fewer.
+        let (f, h) = (self.fps() as f64, crate::screen::hertz() as f64); if cfg!(target_arch = "wasm32") && f < h * 0.9 { ctx.request_repaint_after(std::time::Duration::from_secs_f64(1.0 / f - 0.6 / h)); } else { ctx.request_repaint(); }
     }
     /// Slides in with the name of the song that just started.
     fn playing(&self, ctx: &Context, s: usize, t: f32) {
@@ -101,9 +114,9 @@ impl App {
         let q = Rect::from_min_size(pos2(r.right() - (340.0 * k - 40.0) * u, r.top() + 20.0 * u), vec2(320.0, 62.0) * u); slab(&p, q, fade(NAVY, 0.92 * k)); slab(&p, Rect::from_min_size(q.min, vec2(10.0 * u, q.height())), fade(RED, k)); let (n, a, _) = crate::sound::SONGS[s]; text(&p, q.left_top() + vec2(28.0, 22.0) * u, Align2::LEFT_CENTER, n.to_uppercase(), black(24.0 * u), fade(Color32::WHITE, k)); text(&p, q.left_top() + vec2(26.0, 45.0) * u, Align2::LEFT_CENTER, a, semi(16.0 * u), fade(GREY, k));
     }
     fn direct(&mut self, ctx: &Context) {
-        let Some(s) = &mut self.shot else { return };
+        let Some(s) = &mut self.shot else { return }; if s.n >= s.todo.len() { return; }
         if let Some(i) = ctx.input(|i| i.events.iter().find_map(|e| if let egui::Event::Screenshot { image, .. } = e { Some(image.clone()) } else { None })) {
-            image::RgbaImage::from_raw(i.width() as u32, i.height() as u32, i.pixels.iter().flat_map(|c| c.to_array()).collect()).unwrap().save(format!("{}/{}.png", s.out, if s.todo[s.n].starts_with("rec:") { 1000 + s.took as usize + s.need as usize / 2 } else { s.n })).unwrap(); if s.todo[s.n].starts_with("rec:") { s.took += 1; let a = self.sound.take(1.0 / 30.0); s.audio.extend(a.iter().flat_map(|x| x.map(|v| v.to_le_bytes())).flatten()); if s.took >= s.todo[s.n][4..].split('@').next().unwrap().parse().unwrap() { std::fs::write(format!("{}/sound.raw", s.out), &s.audio).unwrap(); s.n += 1; s.wait = 0; } } else { s.n += 1; s.wait = 0; }
+            image::RgbaImage::from_raw(i.width() as u32, i.height() as u32, i.pixels.iter().flat_map(|c| c.to_array()).collect()).unwrap().save(format!("{}/{}.png", s.out, if s.todo[s.n].starts_with("rec:") { 1000 + s.took as usize + s.need as usize } else { s.n })).unwrap(); if s.todo[s.n].starts_with("rec:") { s.took += 1; let a = self.sound.take(1.0 / 60.0); s.audio.extend(a.iter().flat_map(|x| x.map(|v| v.to_le_bytes())).flatten()); if s.took >= s.todo[s.n][4..].split('@').next().unwrap().parse().unwrap() { std::fs::write(format!("{}/sound.raw", s.out), &s.audio).unwrap(); s.n += 1; s.wait = 0; } } else { s.n += 1; s.wait = 0; }
         }
         if s.n >= s.todo.len() { ctx.send_viewport_cmd(egui::ViewportCommand::Close); return; }
         s.wait += 1; let (w, what) = (s.wait, s.todo[s.n].clone());
@@ -152,6 +165,17 @@ impl App {
             "reel" => { self.start_game([by("DET"), by("KC")], 0, 1, false, 9); let rig = self.rig.clone(); if let Some(m) = &mut self.game { m.t = 100.0; m.close = true; m.called = true; m.g.at = 40.0; m.g.pick_plays(Some(0)); m.g.line_up(&rig); m.g.snap(); m.g.ran = true; m.g.handed = true; m.g.t = 1.0; m.g.auto = true; m.g.ctl = 10; m.g.ball = crate::play::Ball::Held(10); let g = &mut m.g.guys[10]; g.p = Vec2::new(-14.0, m.g.start + 2.0); g.v = Vec2::new(1.5, 7.0); g.reel = v.parse().unwrap(); } }
             // The ball taken away over the middle, and the run back.
             "picked" => { let (v, follow) = v.strip_suffix("/him").map_or((v, false), |v| (v, true)); self.start_game([by("KC"), by("DET")], 1, 1, false, v.parse().unwrap()); let rig = self.rig.clone(); if let Some(m) = &mut self.game { m.t = 100.0; m.called = true; m.g.has = 1; m.g.at = 45.0; if let Some(b) = m.g.stage_pick(&rig, 0) { if follow { m.g.ctl = b; } } m.g.wear(crate::teams::settle([by("KC"), by("DET")], [1, 3], 1)); } }
+            // Wrapped up first, then lifted, slammed or thrown.
+            "hold" => { let (k, n) = v.split_once(',').unwrap(); self.start_game([by("DET"), by("GB")], 0, 1, false, n.parse().unwrap()); let rig = self.rig.clone(); if let Some(m) = &mut self.game { m.t = 100.0; m.close = true; let to = match k { "slam" => crate::body::Tackle::Lift, "throw" => crate::body::Tackle::Toss, _ => crate::body::Tackle::Suplex }; m.g.stage_drill(&rig, to); m.g.ctl = 16; } }
+            "tight" => { self.start_game([by("LA"), by("KC")], 1, 1, false, v.parse().unwrap()); let rig = self.rig.clone(); if let Some(m) = &mut self.game { m.t = 100.0; m.close = true; m.g.must = None; m.g.has = 1; m.g.at = 40.0; m.g.play = crate::book::coded(0); m.g.cover = crate::book::Cover::Man; m.g.auto = true; m.g.steady = true; m.g.line_up(&rig); for k in 11..22 { m.g.guys[k].skill.top *= 0.72; } let c = (11..22).min_by(|a, b| m.g.guys[*a].p.distance(m.g.guys[6].p).total_cmp(&m.g.guys[*b].p.distance(m.g.guys[6].p))).unwrap(); m.g.guys[c].skill.top *= 1.36; m.g.snap(); } }
+            "move" => { /* which move, dice */ let (k, n) = v.split_once(',').unwrap(); self.start_game([by("DET"), by("GB")], 1, 1, false, n.parse().unwrap()); let rig = self.rig.clone(); if let Some(m) = &mut self.game { m.t = 100.0; m.close = true; m.g.stage_drill(&rig, crate::body::Tackle::Wrap); m.g.show = Some(match k { "juke" => crate::play::Act::Juke(1.0), "stiff" => crate::play::Act::Stiff, _ => crate::play::Act::Truck }); m.g.guys[10].p = glam::vec2(0.0, 0.0); m.g.guys[16].p = glam::vec2(if k == "stiff" { 1.6 } else { 0.2 }, 11.0); } }
+            "emote" => { self.home(); let l: Vec<f32> = v.split(',').map(|x| x.parse().unwrap()).collect(); self.emote = Some(crate::emote::Emote { test: Some((l[0], l[1], l[2])), clock: l.get(3).copied().unwrap_or(0.0), ..Default::default() }); }
+            // A play with sharp-eyed referees: dice.
+            "flag" => { let (a, b) = (by("DET"), by("GB")); self.start_game([a, b], 1, 1, false, v.parse().unwrap()); let rig = self.rig.clone(); if let Some(m) = &mut self.game { m.t = 100.0; m.called = true; m.g.calls = 14.0; m.g.auto = true; m.g.at = 40.0; m.g.must = None; m.g.has = 1; m.g.pick_plays(None); m.g.line_up(&rig); } }
+            // What the referee says: 0 against them, with a choice, 1 before the snap, 2 against him, 3 only the badge.
+            "ref" => { use crate::flags::Foul; let k: u32 = v.parse().unwrap(); self.start_game([by("DET"), by("GB")], 1, 1, false, 5); let rig = self.rig.clone(); if let Some(m) = &mut self.game { m.t = 100.0; m.called = true; m.g.at = 40.0; m.g.must = None; m.g.has = 1; m.g.pick_plays(None); m.g.line_up(&rig); m.g.calls = 1.0; m.g.note(); m.g.calls = 0.0; m.g.gain = 14.0; m.g.down = 3; m.g.at = 36.0; let (f, by, on) = [(Foul::Rough, 14, Some(10)), (Foul::FalseStart, 3, None), (Foul::Holding, 2, Some(13)), (Foul::Facemask, 15, Some(10))][k as usize]; let p = m.g.guys[by].p; m.g.throw_flag(f, by, on, p); m.g.weigh(); m.g.phase = crate::play::Phase::Dead(1.5); m.judged(k != 3); m.g.stop = true; } }
+            // The two ways to start a team.
+            "fork" => { self.home(); self.open_builder(); self.desk.fork = true; self.desk.like = 9; }
             "rec" => {}
             "board" => { if let Some(m) = &mut self.game { m.board = v != "off"; if v == "def" { m.g.has = 1 - m.g.mine; } else { m.menu = v.parse().unwrap_or(0); } m.g.t = 0.0; } }
             "def" => { /* seed, who, seconds in */ let mut l = v.split(','); let mut n = || l.next().and_then(|x| x.parse::<f32>().ok()).unwrap_or(0.0); let (seed, k, t) = (n(), n() as usize, n()); self.start_match([by("DET"), by("KC")], 0, 1, Who::Team, seed as u64); let rig = self.rig.clone(); if let Some(m) = &mut self.game { m.t = 100.0; m.g.has = 1; m.g.must = None; m.g.at = 40.0; m.g.gain = 10.0; m.g.down = 1; m.g.pick_plays(None); m.g.play = &crate::book::PLAYS[4]; m.g.line_up(&rig); if k > 10 { m.g.act(crate::play::Act::Be(k)); } m.want = true; m.called = true; if t > 0.0 { m.g.act(crate::play::Act::Snap); for _ in 0..(t * 60.0) as usize { m.g.tick(&rig, 1.0 / 60.0); } } } }
@@ -163,7 +187,7 @@ impl App {
             // One of those catches, played out unseen up to the booth's replay of it.
             "var" => { self.start_game([10, 11], 0, 1, false, 5); let rig = self.rig.clone(); if let Some(m) = &mut self.game { m.t = 100.0; m.called = true; let mut g = crate::review::close_one(v.split('/').next().unwrap().parse().unwrap(), &rig); let dt = 1.0 / 60.0 * crate::game::PACE[1]; while g.t <= 0.8 { g.tick(&rig, dt); } g.act(crate::play::Act::Snap); let mut late = 0; for _ in 0..1400 { g.ev.clear(); g.tick(&rig, dt); m.tape.roll(&g, &rig, dt); if g.review.is_some() { late += 1; if late > 95 { break; } } } if let Some(r) = g.review { let mut w = m.tape.booth(r); if let Some((_, l)) = v.split_once('/') { w.cue(l.parse().unwrap(), 99.0); } m.watch = Some(w); } else { eprintln!("no review: {}", g.say); } m.g = g; } }
             "booth" => { if let Some(m) = &mut self.game { let r = crate::review::Review { truth: false, call: true, score: false, y: 0.0, spot: vec3(-24.4, 53.63, 0.05), ago: 0.0, i: 6, since: 0.5, marks: [None; 3] }; m.g.review = Some(r); m.watch = Some(m.tape.booth(r)); } }
-            "clip" => { if let Some(m) = &mut self.game { let mut w = m.tape.watch(); if let Ok(s) = v.parse() { w.short(s); } w.save = Some(crate::clip::Saver::new()); m.watch = Some(w); } }
+            "clip" => { if let Some(m) = &mut self.game { let mut w = m.tape.watch(); if let Ok(s) = v.parse() { w.short(s); } m.watch = Some(w); } self.keep_clip(); }
             "drips" => { let k: usize = v[2..].parse().unwrap(); let l = (0..5).map(|i| { let b = Look { body: 3, last: String::new(), sleeves: 3, visor: 0, bands: 0, num: i as u32 + 1, skin: [6, 4, 2, 5, 1][i], hang: true, ..Look::default() }; (match k { 0 => Look { glove_kind: i + 1, gloves: [0, 0, 5, 2, 11][i], glove_col2: [1, 1, 2, 10, 0][i], sleeves: 0, last: GLOVES[i + 1].into(), ..b }, 1 => Look { sleeve_kind: i, sleeve_col: [1, 2, 0, 0, 1][i], sleeve_col2: [0, 1, 1, 1, 2][i], last: SLEEVES[i].into(), ..b }, _ => Look { sleeve_kind: (i + 5).min(7), sleeve_col: [2, 1, 0, 1, 1][i], sleeve_col2: [0, 2, 1, 0, 0][i], glove_kind: [6, 7, 5, 3, 2][i], last: SLEEVES[(i + 5).min(7)].into(), ..b } }, false) }).take(if k == 2 { 3 } else { 5 }).collect(); self.line(by(&v[..2]), l, 0.72); self.screen = Screen::Uniforms; self.title = Some("hair"); }
             // The five helmets in a row: team, then "side", "back" or "masks".
             // Seven gloves from a number on: team/from.
@@ -177,14 +201,16 @@ impl App {
             "away" => { for m in &mut self.models { m.kit = 1; } }
             "team" => { self.team = by(v); self.cast(); self.screen = Screen::Menu; }
             _ => { self.screen = Screen::Menu; self.cast(); } } }
-        if let Some(n) = what.strip_prefix("rec:") { let from: u32 = n.split_once('@').map_or(0, |x| x.1.parse().unwrap()); if let Some(s) = &mut self.shot { s.need = from * 2; } if w <= from * 2 { if w % 2 == 0 { self.sound.take(1.0 / 30.0); } return; } if w % 2 == 0 { ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default())); } return; }
+        if let Some(n) = what.strip_prefix("rec:") { let from: u32 = n.split_once('@').map_or(0, |x| x.1.parse().unwrap()); if let Some(s) = &mut self.shot { s.need = from; } if w <= from { self.sound.take(1.0 / 60.0); return; } { ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default())); } return; }
         let need = if what.starts_with("menu") || what.starts_with("team") { 100 } else { 30 }; if let Some(s) = &mut self.shot { s.need = need; } if w == need { ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default())); }
     }
     /// Frames a second he asked for.
-    pub fn fps(&self) -> u32 { FPS[self.save.fps.unwrap_or(1).min(2)] }
+    pub fn fps(&self) -> u32 { crate::screen::wanted(self.save.fps) }
+    /// The speed the picture is sized for: never more than the screen shows.
+    pub fn goal(&self) -> f32 { self.fps().min(crate::screen::hertz()) as f32 }
     /// Holds a frame back when the screen is quicker than he asked for. An iPhone does this by itself.
     fn pace(&mut self) {
-        if self.shot.is_some() || cfg!(any(target_os = "ios", target_arch = "wasm32")) { return; }
+        if self.shot.is_some() || cfg!(any(target_os = "ios", target_arch = "wasm32")) || self.fps() == crate::screen::FREE { self.due = None; return; }
         let step = std::time::Duration::from_secs_f64(1.0 / self.fps() as f64); let now = web_time::Instant::now(); let slack = std::time::Duration::from_millis(2);
         let due = self.due.filter(|d| *d + step > now).unwrap_or(now); if due > now + slack { std::thread::sleep(due - now - slack); } self.due = Some(due + step);
     }
@@ -210,18 +236,17 @@ impl App {
         if self.save.no_count || self.load.is_some() || (self.shot.is_some() && self.screen != Screen::Settings) { return; }
         let r = ctx.screen_rect(); let k = r.height() / 720.0; let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, "fps".into()));
         let q = Rect::from_min_size(pos2(r.center().x - 37.0 * k, r.top() + self.safe[1] + 5.0 * k), vec2(74.0, 24.0) * k); p.rect_filled(q, 4.0 * k, Color32::from_black_alpha(140));
-        let ok = self.rate / self.fps() as f32; text(&p, q.center(), Align2::CENTER_CENTER, format!("{:.0} FPS", self.rate), semi(18.0 * k), if ok > 0.9 { Color32::from_rgb(90, 230, 130) } else if ok > 0.6 { GOLD } else { Color32::from_rgb(255, 110, 100) });
+        let ok = self.rate / self.goal(); text(&p, q.center(), Align2::CENTER_CENTER, format!("{:.0} FPS", self.rate), semi(18.0 * k), if ok > 0.9 { Color32::from_rgb(90, 230, 130) } else if ok > 0.6 { GOLD } else { Color32::from_rgb(255, 110, 100) });
     }
     /// Out to the edges of the glass, behind the notch.
     pub fn glass(&self, r: Rect) -> Rect { let e = self.safe; Rect::from_min_max(r.min - vec2(e[0], e[1]), r.max + vec2(e[2], e[3])) }
-    /// One picture of a clip: drawn by itself in full HD at the best quality, whatever the game runs at, then shown here too.
+    /// One picture of a clip: drawn out of sight in full HD at the best quality, whatever the game runs at. Without one it only fetches those drawn before.
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn film(&self, ui: &Ui, r: Rect, mut s: Shot, to: &crate::clip::Saver) {
-        s.fine = 2; s.scale = 1.0; s.film = true; let (g, rig, to) = (self.gfx.clone(), self.rig.clone(), to.lens());
-        ui.painter().add(egui::PaintCallback { rect: self.glass(r), callback: Arc::new(egui_glow::CallbackFn::new(move |i, p| {
+    pub fn film(&self, ctx: &Context, s: Option<Shot>, to: &crate::clip::Saver) {
+        let (g, rig, to) = (self.gfx.clone(), self.rig.clone(), to.lens()); let s = s.map(|s| Shot { fine: 2, scale: 1.0, film: true, ..s });
+        ctx.layer_painter(egui::LayerId::new(egui::Order::Background, "film".into())).add(egui::PaintCallback { rect: ctx.screen_rect(), callback: Arc::new(egui_glow::CallbackFn::new(move |_, p| {
             let mut g = g.lock().unwrap(); let gl = p.gl(); if g.is_none() { match Gfx::new(gl, rig.clone()) { Ok(x) => *g = Some(x), Err(e) => { eprintln!("Graphics: {e}"); return; } } }
-            let v = i.viewport_in_pixels(); let fb = p.intermediate_fbo().or_else(|| unsafe { crate::gfx::screen(gl) });
-            unsafe { to.take(gl, g.as_mut().unwrap(), &s, [v.left_px, v.from_bottom_px, v.width_px, v.height_px], fb); }
+            unsafe { to.take(gl, g.as_mut().unwrap(), s.as_ref()); }
         })) });
     }
     /// Draws the 3D picture under everything else.
@@ -241,11 +266,11 @@ impl App {
 
     fn menu(&mut self, ui: &mut Ui, r: Rect, dt: f32) {
         let u = (r.height() / 720.0).min(r.width() / 1200.0); let t = self.t as f32; let into = if self.shot.is_some() { 9.0 } else { (self.t - self.born) as f32 };
-        self.models[0].yaw = 0.30 + (t * 0.35).sin() * 0.08;
+        self.groove(dt); let t = match self.emote { Some(e) if e.test.is_some() => e.clock, _ => t }; let show = self.emote.map_or(0.0, |e| ramp(e.k, 0.0, 1.0)); self.models[0].yaw = (0.30 + (t * 0.35).sin() * 0.08) * (1.0 - 0.75 * show);
         let (men, balls) = self.stand(dt);
         // Low and close, drifting slowly, him right of the middle.
         let wide = r.width() / r.height(); let a = (t * 0.12).sin(); let side = -0.36 * wide;
-        let mut s = self.stage(vec3(side * 1.0 + a * 0.16, -3.55 - 0.05 * a, 0.86), vec3(side * 0.93, 0.0, 1.085), 32.0, men, balls); s.blur = 0.017; self.scene(ui, r, s);
+        let mut s = self.stage(vec3((side * 1.0 + a * 0.16) * (1.0 + 0.32 * show), -3.55 - 0.05 * a - 1.25 * show, 0.86 + 0.10 * show), vec3(side * 0.93 * (1.0 + 0.32 * show), 0.0, 1.085 + 0.06 * show), 32.0, men, balls); s.blur = 0.017; self.scene(ui, r, s);
         let p = ui.painter().clone(); let team = &all()[self.team]; let main = rgb(team.main()); let full = Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0));
         let wide = self.glass(r); blend(&p, Rect::from_min_max(wide.min, pos2(r.left() + r.width() * 0.52, wide.bottom())), fade(NAVY, 0.96), Color32::TRANSPARENT, false);
         blend(&p, Rect::from_min_max(pos2(wide.left(), r.bottom() - 210.0 * u), wide.max), Color32::TRANSPARENT, fade(NAVY, 0.96), true);
@@ -268,7 +293,7 @@ impl App {
         for (i, n) in ["PRO", "COLLEGE"].into_iter().enumerate() { let b = Rect::from_min_size(q.min + vec2(half.x * i as f32, 0.0), half); let (hot, hit) = press(ui, b, ("league", i)); text(&p, b.center(), Align2::CENTER_CENTER, n, black(29.0 * u), fade(Color32::WHITE, if (i == 1) == col { 1.0 } else { 0.6 + 0.4 * hot })); cross |= hit && (i == 1) != col; }
         if cross { self.cross(); return; }
         // His card: number, name, team.
-        let l = self.me.clone(); let lg = self.logo(ui.ctx(), self.team); let c = Rect::from_min_size(pos2(r.right() - (54.0 * u).max(r.width() * 0.045) - 430.0 * u, r.bottom() - 116.0 * u), vec2(430.0, 84.0) * u);
+        let l = self.me.clone(); let lg = self.logo(ui.ctx(), self.team); let c = Rect::from_min_size(pos2(r.right() - (54.0 * u).max(r.width() * 0.045) - 430.0 * u, r.bottom() - 116.0 * u + 190.0 * u * show), vec2(430.0, 84.0) * u);
         slab(&p, c, fade(Color32::from_rgb(4, 12, 38), 0.88)); let nb = Rect::from_min_size(c.min, vec2(104.0 * u, c.height())); slab(&p, nb, main); text(&p, nb.center() + vec2(8.0 * u, 0.0), Align2::CENTER_CENTER, l.num, black(66.0 * u), on(main));
         text(&p, pos2(nb.right() + 26.0 * u, c.top() + 32.0 * u), Align2::LEFT_CENTER, if l.last.is_empty() { crate::teams::word("ROOKIE", "FRESHMAN").into() } else { format!("{} {}", l.first, l.last).to_uppercase() }, black(40.0 * u), Color32::WHITE);
         text(&p, pos2(nb.right() + 22.0 * u, c.top() + 62.0 * u), Align2::LEFT_CENTER, format!("{}   {}'{}\"   {} LB   {}", crate::career::POS[self.save.post.unwrap_or(2).min(7)].0, l.height / 12, l.height % 12, l.weight, BODIES[l.body].0.to_uppercase()), semi(18.0 * u), Color32::from_rgb(190, 200, 220));

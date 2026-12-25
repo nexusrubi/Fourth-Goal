@@ -15,7 +15,7 @@ const HEAVY: [(f32, f32); 5] = [(-6.4, -1.3), (6.6, -1.3), (-4.9, -0.7), (4.9, -
 pub const SETS: [(&str, [(f32, f32); 5]); 7] = [("Spread", SPREAD), ("Trips", TRIPS), ("Bunch", BUNCH), ("Empty", EMPTY), ("Deuce", DEUCE), ("I Form", EYE), ("Heavy", HEAVY)];
 /// Routes by name, drawn for a man on the left: the inside of the field is to his right.
 pub const TREE: [(&str, &[(f32, f32)]); 13] = [("Go", &[(0.0, 40.0)]), ("Slant", &[(0.0, 3.0), (9.0, 9.0)]), ("Out", &[(0.0, 10.0), (-7.0, 10.5)]), ("In", &[(0.0, 12.0), (14.0, 13.0)]), ("Curl", &[(0.0, 12.0), (1.5, 9.5)]), ("Comeback", &[(0.0, 15.0), (-2.5, 12.0)]), ("Post", &[(0.0, 13.0), (12.0, 38.0)]), ("Corner", &[(0.0, 11.0), (-9.0, 25.0)]), ("Drag", &[(3.0, 4.0), (24.0, 6.0)]), ("Flat", &[(-4.0, 2.0), (-10.0, 4.0)]), ("Wheel", &[(-6.0, 1.0), (-9.0, 8.0), (-9.0, 36.0)]), ("Out & Up", &[(0.0, 8.0), (-3.0, 9.0), (-3.0, 40.0)]), ("Block", &[])];
-pub const PLAYS: [Play; 46] = [
+pub const PLAYS: [Play; 61] = [
     Play { name: "Slants", kind: Kind::Pass, gun: true, set: SPREAD, go: [&[(0.0, 3.0), (9.0, 9.0)], &[(0.0, 3.0), (-9.0, 9.0)], &[(0.0, 2.0), (-7.0, 4.0)], &[(0.0, 5.0), (4.0, 12.0)], &[(5.0, 3.0), (12.0, 5.0)]] },
     Play { name: "Four Verticals", kind: Kind::Pass, gun: true, set: SPREAD, go: [&[(0.0, 40.0)], &[(0.0, 40.0)], &[(1.5, 12.0), (2.5, 40.0)], &[(0.0, 12.0), (-1.0, 40.0)], &[(-4.0, 5.0), (-4.0, 4.0)]] },
     Play { name: "Curl Flat", kind: Kind::Pass, gun: true, set: SPREAD, go: [&[(0.0, 12.0), (1.5, 9.5)], &[(0.0, 12.0), (-1.5, 9.5)], &[(-1.0, 2.0), (-9.0, 4.0)], &[(0.0, 8.0), (-1.0, 6.0)], &[(6.0, 3.0), (13.0, 5.0)]] },
@@ -62,6 +62,21 @@ pub const PLAYS: [Play; 46] = [
     Play { name: "Deuce Trap", kind: Kind::Run(-1.6), gun: false, set: DEUCE, go: [&[], &[], &[], &[], &[]] },
     Play { name: "Heavy Dive", kind: Kind::Run(0.6), gun: false, set: HEAVY, go: [&[], &[], &[], &[], &[]] },
     Play { name: "Heavy Power", kind: Kind::Run(3.8), gun: false, set: HEAVY, go: [&[], &[], &[], &[], &[]] },
+    Play { name: "HB Screen", kind: Kind::Pass, gun: true, set: SPREAD, go: [&[(0.0, 30.0)], &[(0.0, 30.0)], &[(0.0, 20.0)], &[(0.0, 8.0), (6.0, 12.0)], &[(3.0, 0.4), (5.0, -0.6)]] },
+    Play { name: "HB Screen Left", kind: Kind::Pass, gun: true, set: TRIPS, go: [&[(0.0, 30.0)], &[(0.0, 30.0)], &[(0.0, 16.0), (8.0, 22.0)], &[(0.0, 12.0)], &[(-3.0, 0.4), (-5.0, -0.6)]] },
+    Play { name: "Swing Screen", kind: Kind::Pass, gun: true, set: SPREAD, go: [&[(0.0, 20.0)], &[(-1.0, 8.0)], &[(0.0, 14.0)], &[], &[(6.0, 1.2), (9.5, 0.8)]] },
+    Play { name: "Bubble Screen", kind: Kind::Pass, gun: true, set: TRIPS, go: [&[(0.0, 12.0)], &[], &[(1.0, -1.6), (5.0, -1.8)], &[], &[(-4.0, 3.0), (-8.0, 4.0)]] },
+    Play { name: "Tunnel Screen", kind: Kind::Pass, gun: true, set: SPREAD, go: [&[(0.0, 1.6), (3.5, -0.6), (6.0, -0.8)], &[(0.0, 20.0)], &[], &[(0.0, 14.0)], &[(5.0, 1.0), (9.0, 1.5)]] },
+    Play { name: "TE Screen", kind: Kind::Pass, gun: true, set: SPREAD, go: [&[(0.0, 25.0)], &[(0.0, 25.0)], &[(0.0, 14.0), (8.0, 20.0)], &[(2.5, -0.8), (4.5, -1.8)], &[(-5.0, 2.0), (-10.0, 4.0)]] },
+    Play { name: "PA Deep Shot", kind: Kind::Pass, gun: false, set: EYE, go: [&[(0.0, 14.0), (12.0, 40.0)], &[(0.0, 40.0)], &[(0.0, 8.0), (18.0, 11.0)], &[], &[(3.0, 6.0), (7.0, 8.0)]] },
+    Play { name: "PA Boot", kind: Kind::Pass, gun: false, set: EYE, go: [&[(0.0, 14.0), (24.0, 17.0)], &[(0.0, 15.0), (3.0, 12.0)], &[(4.0, 5.0), (22.0, 9.0)], &[(1.0, 2.0), (13.0, 4.0)], &[]] },
+    Play { name: "PA Crossers", kind: Kind::Pass, gun: false, set: DEUCE, go: [&[(0.0, 12.0), (22.0, 18.0)], &[(0.0, 40.0)], &[(2.0, 6.0), (20.0, 9.0)], &[(0.0, 10.0), (-16.0, 14.0)], &[(4.0, 6.0), (9.0, 7.0)]] },
+    Play { name: "RPO Slant", kind: Kind::Pass, gun: true, set: SPREAD, go: [&[(0.0, 3.0), (9.0, 9.0)], &[(0.0, 3.0), (-9.0, 9.0)], &[(0.0, 4.0), (-1.0, 3.5)], &[], &[(-2.0, 5.5), (-2.0, 9.0)]] },
+    Play { name: "RPO Stick", kind: Kind::Pass, gun: true, set: TRIPS, go: [&[(0.0, 12.0), (1.5, 10.0)], &[(0.0, 30.0)], &[(0.0, 6.0), (1.5, 5.0)], &[(0.0, 5.0), (2.0, 4.5)], &[(3.0, 5.5), (3.0, 9.0)]] },
+    Play { name: "HB Shovel", kind: Kind::Pass, gun: true, set: SPREAD, go: [&[(0.0, 20.0)], &[(0.0, 20.0)], &[(0.0, 12.0)], &[], &[(-3.0, 1.5), (-6.4, 4.4), (-6.4, 14.0)]] },
+    Play { name: "Back Shoulder", kind: Kind::Pass, gun: true, set: SPREAD, go: [&[(0.0, 40.0)], &[(0.0, 12.0), (-1.5, 9.5)], &[(0.0, 6.0), (8.0, 7.0)], &[(0.0, 8.0), (1.0, 7.0)], &[(5.0, 2.0), (11.0, 4.0)]] },
+    Play { name: "Corner Fade", kind: Kind::Pass, gun: true, set: SPREAD, go: [&[(-0.5, 6.0), (-2.5, 30.0)], &[(0.5, 6.0), (2.5, 30.0)], &[(0.0, 3.0), (-7.0, 6.0)], &[(0.0, 6.0), (4.0, 6.5)], &[(5.0, 2.0), (11.0, 3.0)]] },
+    Play { name: "Hail Mary", kind: Kind::Pass, gun: true, set: TRIPS, go: [&[(8.0, 30.0), (12.0, 60.0)], &[(-4.0, 30.0), (-8.0, 60.0)], &[(-2.0, 30.0), (-4.0, 60.0)], &[(0.0, 30.0), (0.0, 60.0)], &[]] },
 ]; 
 /// The codes of every pass, or every run.
 pub fn codes(run: bool) -> Vec<usize> { (0..PLAYS.len()).filter(|k| matches!(PLAYS[*k].kind, Kind::Run(_)) == run).collect() }
@@ -88,7 +103,7 @@ pub const OWN: usize = 200;
 /// Puts his own plays in the book. One that hasn't changed stays the same one.
 pub fn learn(l: &[Draw]) { let mut m = MADE.write().unwrap(); let new = l.iter().map(|d| m.iter().find(|x| x.0 == *d).map(|x| (d.clone(), x.1)).unwrap_or_else(|| (d.clone(), d.play()))).collect(); *m = new; }
 /// The play with this code: from the book, one of his own, or a kick.
-pub fn coded(k: usize) -> &'static Play { static P: [Play; 46] = PLAYS; match k { 100 => { static K: Play = PUNT; &K } 101 => { static K: Play = KICK; &K } k if k >= OWN => MADE.read().unwrap().get(k - OWN).map_or(&P[0], |x| x.1), k => &P[k.min(P.len() - 1)] } }
+pub fn coded(k: usize) -> &'static Play { static P: [Play; 61] = PLAYS; match k { 100 => { static K: Play = PUNT; &K } 101 => { static K: Play = KICK; &K } k if k >= OWN => MADE.read().unwrap().get(k - OWN).map_or(&P[0], |x| x.1), k => &P[k.min(P.len() - 1)] } }
 pub const PUNT: Play = Play { name: "Punt", kind: Kind::Punt, gun: true, set: SPREAD, go: [&[], &[], &[], &[], &[]] };
 pub const KICK: Play = Play { name: "Field Goal", kind: Kind::Kick, gun: true, set: [(-5.2, -0.6), (5.2, -0.6), (-6.4, -1.4), (4.0, -0.6), (6.4, -1.4)], go: [&[], &[], &[], &[], &[]] };
 #[derive(Clone, Copy, PartialEq, Debug)]

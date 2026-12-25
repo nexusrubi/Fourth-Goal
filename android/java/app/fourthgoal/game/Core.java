@@ -9,6 +9,8 @@ final class Core {
     static native void touch(int phase, int id, float x, float y);
     static native void text(String s);
     static native boolean key(int k);
+    /** The most pictures a second the screen can show. */
+    static native void hertz(int n);
     static native int fps();
     static native void pause();
     static native boolean frame();

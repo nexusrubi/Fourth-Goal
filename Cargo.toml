@@ -1,6 +1,6 @@
 [package]
 name = "fourth-goal"
-version = "1.0.18"
+version = "1.0.19"
 edition = "2021"
 description = "Fourth & Goal, a football game"
 
@@ -30,6 +30,9 @@ dirs = "6"
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 rfd = { version = "0.15", default-features = false }
 gilrs = { version = "0.11", default-features = false, features = ["xinput"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Graphics_Gdi", "Win32_Foundation", "Win32_System_Threading"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 eframe = { version = "0.31", default-features = false, features = ["glow", "default_fonts"] }

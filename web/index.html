@@ -17,7 +17,8 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;overscroll-behavi
 const V='VERSION', $=i=>document.getElementById(i), game=$('game'); let ac,api,song,url,gain=0;
 const fail=e=>{console.error(e);$('wait').style.display='flex';$('bar').style.display='none';$('msg').textContent='The game could not start in this browser. It needs WebGL 2: try the newest Safari, Chrome, Edge or Firefox.';};
 // 0: playing. 1: give me the next song.
-window.fgSong=(k,b,v)=>{gain=v;if(b.length){if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(new Blob([b.slice()],{type:'audio/mpeg'}));if(!song)song=new Audio();song.src=url;song.volume=Math.min(1,v);song.play().catch(()=>{});return 0;}
+window.fgFrom=0;window.fgAt=()=>song&&!song.paused?song.currentTime:-1;
+window.fgSong=(k,b,v)=>{gain=v;if(b.length){if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(new Blob([b.slice()],{type:'audio/mpeg'}));if(!song)song=new Audio();song.src=url+(fgFrom?'#t='+fgFrom:'');fgFrom=0;song.volume=Math.min(1,v);song.play().catch(()=>{});return 0;}
   if(v<=0){if(song&&!song.paused)song.pause();return 0;}if(!ac||ac.state!=='running')return 0;if(!song||song.ended)return 1;song.volume=Math.min(1,v);if(song.paused)song.play().catch(()=>{});return 0;};
 // A tap on the page has to be what opens the picker, so it opens on the finger's way up.
 let file;window.fgAlbum=()=>{if(!file){file=document.createElement('input');file.type='file';file.accept='image/*';file.onchange=async()=>{const f=file.files[0];file.value='';if(!f)return;try{const i=await createImageBitmap(f),k=Math.min(1,900/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=Math.round(i.width*k);c.height=Math.round(i.height*k);c.getContext('2d').drawImage(i,0,0,c.width,c.height);c.toBlob(async b=>api.fg_image(new Uint8Array(await b.arrayBuffer())),'image/png');}catch(e){console.warn(e);}};}file.click();};
@@ -29,9 +30,11 @@ const wake=()=>{try{if(!ac){ac=new (window.AudioContext||webkitAudioContext)({sa
 for(const e of ['pointerdown','touchend','keydown','click'])addEventListener(e,wake,{capture:true});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){if(song)song.pause();}else if(song&&gain>0)song.play().catch(()=>{});});
 addEventListener('contextmenu',e=>e.preventDefault());for(const e of ['gesturestart','dblclick'])addEventListener(e,x=>x.preventDefault());
+// How fast the screen is: the usual gap between two pictures while nothing else is going on.
+let hz=0;(()=>{let l=[],w=0;const f=t=>{if(w)l.push(t-w);w=t;if(l.length<45)requestAnimationFrame(f);else{l.sort((a,b)=>a-b);hz=Math.round(1000/l[22]);if(api)api.fg_hertz(hz);}};requestAnimationFrame(f);})();
 let had=false,pick=-1;const pads=()=>{if(api){const l=[...(navigator.getGamepads?navigator.getGamepads():[])].filter(p=>p&&p.connected);for(const p of l)if(p.buttons.some(b=>b.pressed))pick=p.index;const p=l.find(p=>p.index===pick)||l.find(p=>p.mapping==='standard')||l[0];if(p){had=true;api.fg_pad(p.id||'pad',Float32Array.from(p.axes),Float32Array.from(p.buttons,b=>b.value||+b.pressed));}else if(had){had=false;api.fg_pad('',new Float32Array(4),new Float32Array(16));}}requestAnimationFrame(pads);};pads();
 try{
   const r=await fetch('game_bg.wasm?'+V);if(!r.ok)throw Error('download '+r.status);const all=SIZE;let got=0;const rd=r.body.getReader(),l=[];for(;;){const {done,value}=await rd.read();if(done)break;l.push(value);got+=value.length;$('bar').firstChild.style.width=Math.min(100,got/all*100)+'%';}
-  const m=await import('./game.js?'+V);await m.default({module_or_path:await new Blob(l,{type:'application/wasm'}).arrayBuffer()});await m.fg_start('game');api=m;$('wait').style.display='none';game.focus();window.fgOn=true;
+  const m=await import('./game.js?'+V);await m.default({module_or_path:await new Blob(l,{type:'application/wasm'}).arrayBuffer()});if(hz)m.fg_hertz(hz);await m.fg_start('game');api=m;$('wait').style.display='none';game.focus();window.fgOn=true;
 }catch(e){fail(e);}
 </script></body></html>

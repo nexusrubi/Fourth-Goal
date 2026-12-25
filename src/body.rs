@@ -106,7 +106,7 @@ fn stride(ph: f32) -> [f32; 3] {
     std::array::from_fn(|k| { let m0 = (c.1[k] - a.1[k]) / (c.0 - a.0) * h; let m1 = (d.1[k] - b.1[k]) / (d.0 - b.0) * h; ((2.0 * t3 - 3.0 * t2 + 1.0) * b.1[k] + (t3 - 2.0 * t2 + t) * m0 + (3.0 * t2 - 2.0 * t3) * c.1[k] + (t3 - t2) * m1).to_radians() })
 }
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Hands { /** Free to swing. */ Free, /** Out in front of the chest, pushing. */ Block, /** Both on the ball, before a throw. */ Hold, /** Tucked under the right arm. */ Carry, /** Ball held to the belly for a picture. */ Show, /** Carried, with the left arm held out. */ Stiff, /** Both to a place in the world. */ Reach(Vec3), /** Just caught: the ball, and how far it has come in under his arm. */ Tuck(Vec3, f32), /** One arm to a place in the world. */ One(usize, Vec3), /** One hand down, ready to go. */ Down, /** Loose and ready. */ Ready, /** Both arms open, then round someone's waist, here. */ Wrap(Vec3), /** Folded in behind a lowered shoulder. */ Ram }
+pub enum Hands { /** Free to swing. */ Free, /** Out in front of the chest, pushing. */ Block, /** One flat on top of the other: time out. */ Time, /** Both on the ball, before a throw. */ Hold, /** Tucked under the right arm. */ Carry, /** Ball held to the belly for a picture. */ Show, /** Carried, with the left arm held out, or its palm on a man here. */ Stiff(Option<Vec3>), /** Both to a place in the world. */ Reach(Vec3), /** Just caught: the ball, and how far it has come in under his arm. */ Tuck(Vec3, f32), /** One arm to a place in the world. */ One(usize, Vec3), /** One hand down, ready to go. */ Down, /** Loose and ready. */ Ready, /** Both arms open, then round someone's waist, here. */ Wrap(Vec3), /** Folded in behind a lowered shoulder. */ Ram }
 /// What the body should be doing now.
 #[derive(Clone, Copy)]
 pub struct Drive { /** Seconds since his foot met the ball, less than nothing before it does. */ pub kick: Option<f32>, /** Seconds since he left the ground in a jump. */ pub leap: Option<f32>, pub pos: Vec2, /** Height of the feet over the ground, when jumping. */ pub z: f32, pub vel: Vec2, pub yaw: f32, pub hands: Hands, pub crouch: f32, pub bend: f32, pub wide: f32, pub look: Vec3, /** The ball is coming to him: he turns his head and shoulders to follow it. */ pub track: bool, /** Laid out backwards rather than forwards. */ pub back: bool, /** Seconds into the throw, if throwing. */ pub throw: Option<f32>, /** 0 upright to 1 flat out in the air. */ pub flat: f32, pub spin: f32, /** Shoulder down to run through someone, 0 to 1. */ pub ram: f32, pub tall: f32, pub heft: f32 }
@@ -309,11 +309,12 @@ impl Anim {
             let (to, pole) = match d.hands {
                 Hands::Free => free,
                 Hands::Ready => (vec3(s * -0.02, -0.30, -0.36), vec3(s * 0.8, 0.5, -0.3)),
+                Hands::Time => { curl = 0.0; quick = 0.14; if i == 0 { (vec3(0.02, -0.34, 0.10), vec3(0.10, 0.05, -1.0)) } else { (vec3(-0.13, -0.34, 0.27), vec3(-1.0, 0.0, -0.10)) } }
                 Hands::Block => { curl = 0.1; quick = 0.16; (vec3(s * -0.045, -0.47, -0.10), vec3(s * 0.75, 0.1, -0.65)) }
                 Hands::Hold => { curl = 0.55; (vec3(s * -0.115 - 0.05, -0.27, -0.12), vec3(s * 0.75, 0.1, -0.7)) }
                 Hands::Carry | Hands::Show if i == 0 => free,
-                Hands::Stiff if i == 0 => { quick = 0.10; curl = 0.05; (vec3(0.20, -0.52, -0.02), vec3(0.6, 0.2, -0.5)) }
-                Hands::Carry | Hands::Stiff => { curl = 0.75; (vec3(0.02, -0.235, -0.235), vec3(-0.55, 0.75, -0.35)) }
+                Hands::Stiff(p) if i == 0 => { quick = 0.07; curl = 0.05; let out = vec3(0.20, -0.52, -0.02); (p.map_or(out, |p| { let q = back * (p - sh); vec3(q.x, q.y.min(-0.10), q.z).clamp_length_max((l1 + l2) * 0.97) }), vec3(0.6, 0.2, -0.5)) }
+                Hands::Carry | Hands::Stiff(_) => { curl = 0.75; (vec3(0.02, -0.235, -0.235), vec3(-0.55, 0.75, -0.35)) }
                 Hands::Show => { curl = 0.30; (vec3(0.045, -0.315 - 0.05 * d.heft.max(0.0), -0.365), vec3(-0.75, 0.55, -0.45)) }
                 Hands::Tuck(p, w) if i == 0 && w > 0.92 => { let _ = p; quick = 0.16; free }
                 Hands::Tuck(p, w) => { quick = 0.06; curl = lerp(0.35, if i == 1 { 0.75 } else { 0.45 }, w); let both = back * (p + chest * vec3(s * 0.085, 0.02, -0.01) - sh); if i == 1 { (both.lerp(vec3(0.02, -0.235, -0.235), w), vec3(-0.8, 0.1, -0.6).lerp(vec3(-0.55, 0.75, -0.35), w)) } else { (both.lerp(vec3(-0.20, -0.30, -0.22), w), vec3(0.8, 0.2, -0.6)) } }
@@ -378,6 +379,8 @@ impl Anim {
     pub fn fall(&mut self, rig: &Rig, vel: Vec3, hit: Vec3, high: f32, tall: f32, heft: f32) { self.rise = None; self.doll = Some(Doll::new(rig, &self.pose, (self.doll.is_none() && self.flat < 0.3).then_some((&*self.before, self.gap)), vel, hit, high, tall, heft)); }
     /// Starts getting up from wherever he lies.
     pub fn get_up(&mut self) { if let Some(d) = &mut self.doll { d.start_up(); } }
+    /// The wall stops him while he slides: moved back this far, and no faster outward.
+    pub fn keep_in(&mut self, d: Vec2) { if let Some(o) = &mut self.doll { for p in &mut o.p { *p += d.extend(0.0); } o.body.wall(d); } }
     pub fn loose(&self) -> bool { self.doll.is_some() }
     pub fn reset(&mut self, rig: &Rig) { *self = Anim::new(rig); }
 }

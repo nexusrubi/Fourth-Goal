@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.content.Context;
 import android.graphics.Insets;
 import android.opengl.GLSurfaceView;
+import android.view.Display;
 import android.os.*;
 import android.text.InputType;
 import android.view.*;
@@ -86,14 +87,21 @@ public final class MainActivity extends Activity {
             setFocusableInTouchMode(true);
             setRenderer(this);
         }
+        /** The fastest the screen can go at the size it is set to. */
+        private void hertz() {
+            Display d = getDisplay(); if (d == null) return;
+            Display.Mode now = d.getMode(); float best = d.getRefreshRate();
+            for (Display.Mode m : d.getSupportedModes()) if (m.getPhysicalWidth() == now.getPhysicalWidth() && m.getPhysicalHeight() == now.getPhysicalHeight()) best = Math.max(best, m.getRefreshRate());
+            final int n = Math.round(best); queueEvent(() -> Core.hertz(n));
+        }
         private void size() { final float a = w, c = h, s = getResources().getDisplayMetrics().density, l = this.l, t = this.t, r = this.r, b = this.b; queueEvent(() -> Core.resize(a, c, s, l, t, r, b)); }
         @Override public WindowInsets onApplyWindowInsets(WindowInsets i) {
             if (Build.VERSION.SDK_INT >= 30) { Insets a = i.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime()); l = a.left; t = a.top; r = a.right; b = a.bottom; size(); }
             else if (Build.VERSION.SDK_INT >= 28 && i.getDisplayCutout() != null) { DisplayCutout c = i.getDisplayCutout(); l = c.getSafeInsetLeft(); t = c.getSafeInsetTop(); r = c.getSafeInsetRight(); b = c.getSafeInsetBottom(); size(); }
             return i;
         }
-        @Override public void onSurfaceCreated(GL10 gl, EGLConfig c) { Core.start(); }
-        @Override public void onSurfaceChanged(GL10 gl, int a, int c) { post(() -> { w = a; h = c; size(); }); Core.resize(a, c, getResources().getDisplayMetrics().density, l, t, r, b); }
+        @Override public void onSurfaceCreated(GL10 gl, EGLConfig c) { Core.start(); fps = 0; }
+        @Override public void onSurfaceChanged(GL10 gl, int a, int c) { post(() -> { w = a; h = c; size(); hertz(); }); Core.resize(a, c, getResources().getDisplayMetrics().density, l, t, r, b); }
         @Override public void onDrawFrame(GL10 gl) { boolean want = Core.frame(); if (Core.album()) main.post(MainActivity.this::album); final String clip = Core.clip(); if (clip != null) new Thread(() -> { final boolean ok = keep(clip); queueEvent(() -> Core.given(ok)); }).start(); int n = Core.fps(); if (n != fps) { fps = n; if (Build.VERSION.SDK_INT >= 30) getHolder().getSurface().setFrameRate(n, android.view.Surface.FRAME_RATE_COMPATIBILITY_DEFAULT); } if (want != typing) { typing = want; main.post(() -> keyboard(want)); } }
         private void keyboard(boolean on) {
             InputMethodManager m = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);

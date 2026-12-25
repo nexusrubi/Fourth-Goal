@@ -17,6 +17,7 @@ void fg_resize(float w, float h, float scale, float left, float top, float right
 void fg_touch(int phase, uint64_t id, float x, float y);
 void fg_text(const char *s);
 void fg_key(int k);
+void fg_hertz(int n);
 int fg_fps(void);
 void fg_pause(void);
 bool fg_frame(void);
@@ -93,6 +94,8 @@ void fg_image(const uint8_t *b, size_t n);
     [self.screen deleteDrawable];
     if (!self.screen.isFirstResponder) self.screen.keyboard = 0;
     self.link.paused = NO;
+    fg_hertz((int)(self.view.window.screen ?: UIScreen.mainScreen).maximumFramesPerSecond);
+    self.fps = 0;
     [self size];
 }
 - (void)viewDidAppear:(BOOL)a { [super viewDidAppear:a]; [self back]; }
@@ -164,7 +167,7 @@ void fg_image(const uint8_t *b, size_t n);
     int n = fg_fps();
     if (n != self.fps) {
         self.fps = n;
-        if (@available(iOS 15.0, *)) self.link.preferredFrameRateRange = CAFrameRateRangeMake(n > 60 ? 60 : n, n, n);
+        if (@available(iOS 15.0, *)) self.link.preferredFrameRateRange = CAFrameRateRangeMake(n > 80 ? 80 : n, n, n);
         else self.link.preferredFramesPerSecond = n;
     }
     if (want != self.screen.typing) {
