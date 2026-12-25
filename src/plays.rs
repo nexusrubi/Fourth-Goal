@@ -72,7 +72,7 @@ impl App {
     }
     /// Out on the field with it, over and over from the same spot, until he leaves.
     pub fn try_play(&mut self, code: usize) {
-        let foe = (self.team + 1) % 32; let seed = self.seed(); self.start_match([foe, self.team], 1, 1, Who::Team, seed); let rig = self.rig.clone(); if let Some(m) = &mut self.game { m.trial = Some(code); m.t = 6.0; again(m, &rig); }
+        let foe = (self.team + 1) % crate::teams::all().len(); let seed = self.seed(); self.start_match([foe, self.team], 1, 1, Who::Team, seed); let rig = self.rig.clone(); if let Some(m) = &mut self.game { m.trial = Some(code); m.t = 6.0; again(m, &rig); }
     }
 }
 /// The same play once more.

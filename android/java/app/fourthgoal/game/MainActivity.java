@@ -39,6 +39,7 @@ public final class MainActivity extends Activity {
     @Override public void onBackPressed() { screen.queueEvent(() -> { if (!Core.key(2)) runOnUiThread(() -> moveTaskToBack(true)); }); }
 
     /** Lets him pick a picture for a team's logo. */
+    private android.content.ClipboardManager board() { return (android.content.ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE); }
     private void album() { try { startActivityForResult(new android.content.Intent(android.content.Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(android.content.Intent.CATEGORY_OPENABLE), 7); } catch (Exception e) { } }
     @Override protected void onActivityResult(int q, int ok, android.content.Intent i) {
         super.onActivityResult(q, ok, i);
@@ -102,7 +103,7 @@ public final class MainActivity extends Activity {
         }
         @Override public void onSurfaceCreated(GL10 gl, EGLConfig c) { Core.start(); fps = 0; }
         @Override public void onSurfaceChanged(GL10 gl, int a, int c) { post(() -> { w = a; h = c; size(); hertz(); }); Core.resize(a, c, getResources().getDisplayMetrics().density, l, t, r, b); }
-        @Override public void onDrawFrame(GL10 gl) { boolean want = Core.frame(); if (Core.album()) main.post(MainActivity.this::album); final String clip = Core.clip(); if (clip != null) new Thread(() -> { final boolean ok = keep(clip); queueEvent(() -> Core.given(ok)); }).start(); int n = Core.fps(); if (n != fps) { fps = n; if (Build.VERSION.SDK_INT >= 30) getHolder().getSurface().setFrameRate(n, android.view.Surface.FRAME_RATE_COMPATIBILITY_DEFAULT); } if (want != typing) { typing = want; main.post(() -> keyboard(want)); } }
+        @Override public void onDrawFrame(GL10 gl) { boolean want = Core.frame(); if (Core.album()) main.post(MainActivity.this::album); final String copy = Core.copied(); if (copy != null) main.post(() -> { try { board().setPrimaryClip(android.content.ClipData.newPlainText("Team code", copy)); } catch (Exception e) { } }); if (Core.paste()) main.post(() -> { String t = ""; try { t = String.valueOf(board().getPrimaryClip().getItemAt(0).coerceToText(MainActivity.this)); } catch (Exception e) { } final String s = t; queueEvent(() -> Core.pasted(s)); }); final String clip = Core.clip(); if (clip != null) new Thread(() -> { final boolean ok = keep(clip); queueEvent(() -> Core.given(ok)); }).start(); int n = Core.fps(); if (n != fps) { fps = n; if (Build.VERSION.SDK_INT >= 30) getHolder().getSurface().setFrameRate(n, android.view.Surface.FRAME_RATE_COMPATIBILITY_DEFAULT); } if (want != typing) { typing = want; main.post(() -> keyboard(want)); } }
         private void keyboard(boolean on) {
             InputMethodManager m = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
             if (on) { requestFocus(); m.restartInput(this); m.showSoftInput(this, 0); } else { m.hideSoftInputFromWindow(getWindowToken(), 0); whole(); }

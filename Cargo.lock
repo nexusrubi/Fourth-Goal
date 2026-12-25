@@ -890,13 +890,15 @@ dependencies = [
 
 [[package]]
 name = "fourth-goal"
-version = "1.0.27"
+version = "1.0.28"
 dependencies = [
+ "arboard",
  "base64",
  "dirs",
  "eframe",
  "egui",
  "egui_glow",
+ "flate2",
  "gilrs",
  "glam",
  "image",

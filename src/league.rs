@@ -9,24 +9,24 @@ pub const PAINT: [&str; 36] = ["FFFFFF", "D9DCE0", "A5ACB4", "6B7178", "2B2E34",
 pub fn paint(i: usize) -> Rgb { teams::own(i).unwrap_or_else(|| teams::hex(PAINT[i.min(35)])) }
 /// The parts of a uniform he can color, home then away.
 pub const PARTS: [&str; 8] = ["Jersey", "Numbers", "Number edge", "Sleeve stripe", "Second stripe", "Pants", "Pants stripe", "Socks"];
-/// A team someone made. It takes the place of one of the 32 while it is in the league.
+/// A team someone made. Everyone can be played in an exhibition; one that is `on` also takes the place of one of the 32 in careers and franchises.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Own { pub city: String, pub name: String, pub ab: String, pub place: String, /** Whose spot it takes. */ pub slot: usize, pub on: bool, pub shell: usize, pub mask: usize, pub band: Option<usize>, pub kits: [[usize; 8]; 2], /** How the stripes on the sleeves and pants are cut, home and away. */ pub cuts: [[usize; 2]; 2], /** Alternate, rivalry, color rush and whiteout. */ pub more: Vec<[usize; 8]>, pub more_cuts: [[usize; 2]; 4], /** The pattern in each of the six jerseys. */ pub weaves: [usize; 6], pub flip: bool,
-    /** Pictures he brought in, as PNG in base64: everywhere, on the helmet, and at midfield. */ pub pics: [String; 3], /** Used where there is no picture: one of the 32. */ pub mark: usize, /** Built like this team's stadium. */ pub like: usize, pub seats: usize, pub turf: bool, pub men: Vec<Player> }
+    /** Pictures he brought in, as PNG in base64: everywhere, on the helmet, and at midfield. */ pub pics: [String; 3], /** Used where there is no picture: one of the 32. */ pub mark: usize, /** Built like this team's stadium. */ pub like: usize, pub seats: usize, pub turf: bool, pub men: Vec<Player>, /** Who was on it before everyone was swapped, to go back to. */ pub old: Vec<Player> }
 impl Default for Own { fn default() -> Own { Own::new(0, 1) } }
 impl Own {
     pub fn new(slot: usize, seed: u32) -> Own {
-        let mut o = Own { city: "Legend City".into(), name: "Kings".into(), ab: "LGC".into(), place: "Legend Field".into(), slot, on: true, shell: 5, mask: 7, band: None, kits: [[5, 7, 0, 7, 0, 7, 5, 5], [0, 5, 7, 7, 5, 5, 7, 5]], cuts: [[0, 1]; 2], more: vec![], more_cuts: [[2, 1], [5, 4], [3, 4], [4, 4]], weaves: [0, 0, 0, 5, 0, 0], flip: false, pics: Default::default(), mark: slot, like: slot, seats: 5, turf: true, men: vec![] };
+        let mut o = Own { city: "Legend City".into(), name: "Kings".into(), ab: "LGC".into(), place: "Legend Field".into(), slot, on: false, shell: 5, mask: 7, band: None, kits: [[5, 7, 0, 7, 0, 7, 5, 5], [0, 5, 7, 7, 5, 5, 7, 5]], cuts: [[0, 1]; 2], more: vec![], more_cuts: [[2, 1], [5, 4], [3, 4], [4, 4]], weaves: [0, 0, 0, 5, 0, 0], flip: false, pics: Default::default(), mark: slot, like: slot, seats: 5, turf: true, men: vec![], old: vec![] };
         if let Some(l) = roster::base().get(slot) { o.men = l.iter().enumerate().map(|(i, p)| { let (first, last) = named(seed.wrapping_add(i as u32 * 131)); let mut p = Player { first, last, tone: String::new(), ..p.clone() }; p.years = p.years.min(12); p }).collect(); } o
     }
     /// A copy of a team everyone can pick in Exhibition: its men, colors and stadium, to change as he likes.
     pub fn copy(slot: usize) -> Own {
-        let b = &base()[slot]; let c = |c: Rgb| teams::OWN + c.iter().fold(0usize, |a, x| a << 8 | (x.clamp(0.0, 1.0) * 255.0).round() as usize); let kit = |k: &Kit| [k.jersey, k.num, k.edge, k.sleeve[0], k.sleeve[1], k.pants, k.stripe, k.socks].map(c); let more: Vec<&Kit> = b.more.iter().map(|w| &w.kit).collect();
-        Own { city: b.city.clone(), name: b.name.clone(), ab: b.ab.clone(), place: b.place.clone(), shell: c(b.shell), mask: c(b.mask), band: b.band.map(c), kits: [kit(&b.home), kit(&b.away)], cuts: [b.home.cut, b.away.cut], more: more.iter().map(|k| kit(k)).collect(), more_cuts: std::array::from_fn(|i| more[i].cut), weaves: std::array::from_fn(|i| match i { 0 => b.home.weave, 1 => b.away.weave, i => more[i - 2].weave }), flip: b.flip, seats: c(b.seats), turf: b.turf, men: Own::squad(slot), ..Own::new(slot, 1) }
+        let b = teams::known(slot); let c = |c: Rgb| teams::OWN + c.iter().fold(0usize, |a, x| a << 8 | (x.clamp(0.0, 1.0) * 255.0).round() as usize); let kit = |k: &Kit| [k.jersey, k.num, k.edge, k.sleeve[0], k.sleeve[1], k.pants, k.stripe, k.socks].map(c); let more: Vec<&Kit> = b.more.iter().map(|w| &w.kit).collect();
+        Own { city: b.city.clone(), name: b.name.clone(), ab: b.ab.clone(), place: b.place.clone(), shell: c(b.shell), mask: c(b.mask), band: b.band.map(c), kits: [kit(&b.home), kit(&b.away)], cuts: [b.home.cut, b.away.cut], more: more.iter().map(|k| kit(k)).collect(), more_cuts: std::array::from_fn(|i| more[i].cut), weaves: std::array::from_fn(|i| match i { 0 => b.home.weave, 1 => b.away.weave, i => more[i - 2].weave }), flip: b.flip, seats: c(b.seats), turf: b.turf, men: Own::squad(slot), mark: slot, like: b.like, on: false, ..Own::new(slot % 32, 1) }
     }
     /// That team's own men.
-    pub fn squad(slot: usize) -> Vec<Player> { roster::base().get(slot).map_or(vec![], |l| l.iter().map(|p| Player { own: None, ..p.clone() }).collect()) }
+    pub fn squad(slot: usize) -> Vec<Player> { roster::known(slot).iter().map(|p| Player { own: None, ..p.clone() }).collect() }
     /// The other outfits, made from his home colors until he changes them.
     pub fn rest(&self) -> Vec<[usize; 8]> { if self.more.len() == 4 { return self.more.clone(); } let h = self.kits[0]; let far = |a: usize, b: usize| paint(a).iter().zip(paint(b)).map(|(x, y)| (x - y).abs()).sum::<f32>() > 0.8; let (a, b) = (h[0], if far(h[3], h[0]) { h[3] } else if far(h[1], h[0]) { h[1] } else { h[4] }); let n = if far(0, b) { 0 } else { 5 }; let dark = if far(5, a) { 5 } else { 29 }; let c = if far(a, dark) { a } else { b };
         vec![[b, if far(a, b) { a } else { n }, n, a, n, a, a, b], [dark, c, dark, c, dark, c, c, c], [a, b, a, b, b, a, b, a], [0, if far(a, 0) { a } else { b }, 1, 1, 0, 0, 1, 0]] }
@@ -34,8 +34,8 @@ impl Own {
     pub fn full(&self) -> String { format!("{} {}", self.city, self.name) }
     pub fn team(&self) -> Team {
         let b = &base()[self.slot]; let l = &base()[self.like.min(31)]; let k = |k: usize| { let (c, cuts) = self.outfit(k); let c = c.map(paint); Kit { jersey: c[0], num: c[1], edge: c[2], sleeve: [c[3], c[4]], pants: c[5], stripe: c[6], socks: c[7], cut: cuts.map(|c| c.min(5)), weave: self.weaves[k].min(8) } }; let worn = |i: usize| Worn { kit: k(i), shell: if i == 5 { [1.0; 3] } else { paint(self.shell) }, band: if i == 5 { None } else { self.band.map(paint) }, mask: paint(self.mask) };
-        let pic = |i: usize| (!self.pics[i].is_empty()).then(|| base64::engine::general_purpose::STANDARD.decode(&self.pics[i]).ok()).flatten().map(|v| &*v.leak()); let main = pic(0);
-        Team { ab: self.ab.clone(), city: self.city.clone(), name: self.name.clone(), conf: b.conf, div: b.div, shell: paint(self.shell), band: self.band.map(paint), mask: paint(self.mask), home: k(0), away: k(1), more: [worn(2), worn(3), worn(4), worn(5)], flip: self.flip, place: self.place.clone(), roof: l.roof, board: l.board, turf: self.turf, decks: l.decks, seats: paint(self.seats), rate: rate_of(&self.men), pics: [main, pic(1).or(main), pic(2).or(main)], mark: self.mark.min(31), like: self.like.min(31), site: l.site.clone(), art: [0; 3], own: true }
+        let pic = |i: usize| (!self.pics[i].is_empty()).then(|| base64::engine::general_purpose::STANDARD.decode(&self.pics[i]).ok()).flatten().map(kept); let main = pic(0);
+        Team { ab: self.ab.clone(), city: self.city.clone(), name: self.name.clone(), conf: b.conf, div: b.div, shell: paint(self.shell), band: self.band.map(paint), mask: paint(self.mask), home: k(0), away: k(1), more: [worn(2), worn(3), worn(4), worn(5)], flip: self.flip, place: self.place.clone(), roof: l.roof, board: l.board, turf: self.turf, decks: l.decks, seats: paint(self.seats), rate: rate_of(&self.men), pics: [main, pic(1).or(main), pic(2).or(main)], mark: self.mark.min(teams::count() - 1), like: self.like.min(31), site: l.site.clone(), art: teams::known(self.mark).art, own: true, kind: 0 }
     }
 }
 /// A name from everyone's first and last names, shuffled.
@@ -45,11 +45,49 @@ pub fn strength(l: &[Player]) -> f32 {
     let mut s = 0.0; let mut w = 0.0; for (pos, n, k) in [("QB", 1, 5.0), ("RB", 1, 1.0), ("WR", 3, 1.1), ("TE", 1, 1.0), ("LT", 1, 1.0), ("LG", 1, 0.7), ("C", 1, 0.7), ("RG", 1, 0.7), ("RT", 1, 1.0), ("DE", 2, 1.4), ("DT", 2, 0.9), ("LB", 3, 0.8), ("CB", 3, 1.1), ("S", 2, 0.9)] { let mut o: Vec<u32> = l.iter().filter(|p| p.pos == pos).map(|p| p.ovr.max(45)).collect(); o.sort_by(|a, b| b.cmp(a)); for i in 0..n { s += o.get(i).copied().unwrap_or(50) as f32 * k; w += k; } } s / w }
 /// The same on the scale the 32 are rated on. Fitted to them.
 pub fn rate_of(l: &[Player]) -> f32 { static F: [std::sync::OnceLock<(f32, f32, f32)>; 2] = [const { std::sync::OnceLock::new() }; 2]; let (mx, my, k) = *F[teams::college() as usize].get_or_init(|| { let x: Vec<f32> = roster::base().iter().map(|t| strength(t)).collect(); let y: Vec<f32> = base().iter().map(|t| t.rate).collect(); let m = |v: &[f32]| v.iter().sum::<f32>() / v.len() as f32; let (mx, my) = (m(&x), m(&y)); let d = |v: &[f32], m: f32| (v.iter().map(|a| (a - m).powi(2)).sum::<f32>() / v.len() as f32).sqrt(); (mx, my, d(&y, my) / d(&x, mx).max(0.01)) }); my + (strength(l) - mx) * k }
-/// Puts the teams he made in their spots, and a franchise's men on every team. Called whenever either changes.
-pub fn apply(owns: &[Own], f: Option<&Franchise>) {
-    let mut t: Vec<Team> = base().to_vec(); let mut m: Vec<Vec<Player>> = roster::base().to_vec(); for o in owns.iter().filter(|o| o.on && !o.men.is_empty()) { let s = o.slot.min(31); t[s] = o.team(); m[s] = o.men.iter().map(|p| Player { team: s, ..p.clone() }).collect(); }
-    if let Some(f) = f { for i in 0..32 { let l = f.squad(i, owns); if l.len() > 21 { t[i].rate = rate_of(&l); m[i] = l; } } } for l in &mut m { l.sort_by_key(|p| std::cmp::Reverse(p.ovr)); }
+/// A picture for good. The same one is only kept once.
+fn kept(v: Vec<u8>) -> &'static [u8] { static K: std::sync::Mutex<Vec<&'static [u8]>> = std::sync::Mutex::new(vec![]); let mut k = K.lock().unwrap(); if let Some(o) = k.iter().find(|o| **o == v) { return o; } let v: &'static [u8] = v.leak(); k.push(v); v }
+/// Puts the league together: the 32, the other teams that come with the game, then every team he made. In a season the ones that take a spot are in it, and a franchise's men are on every team. Called whenever any of it changes.
+pub fn apply(owns: &[Own], f: Option<&Franchise>, season: bool) {
+    let mut t: Vec<Team> = base().iter().chain(teams::more()).cloned().collect(); let mut m = roster::stock().to_vec();
+    for o in owns { let k = t.len(); let team = o.team(); let men = |s: usize| roster::ranked(o.men.iter().map(|p| Player { team: s, ..p.clone() }).collect()); if season && o.on && !o.men.is_empty() { let s = o.slot.min(31); t[s] = team.clone(); m[s] = men(s); } t.push(team); m.push(men(k)); }
+    if let Some(f) = f { for i in 0..32 { let l = f.squad(i, owns); if l.len() > 21 { t[i].rate = rate_of(&l); m[i] = roster::ranked(l); } } }
     teams::put(t); roster::put(m);
+}
+/// Where the team he made with this number is in the league.
+pub fn place(k: usize) -> usize { teams::count() + k }
+/// Every man that comes with the game, and a number that changes when they do.
+fn stock() -> (Vec<&'static Player>, u32) { let l: Vec<&Player> = roster::pro().iter().chain(roster::base()).chain(roster::more()).flatten().collect(); let mut h = l.len() as u32; for p in &l { for b in p.last.bytes().chain(p.rates.iter().copied()) { h = (h ^ b as u32).wrapping_mul(16777619); } } (l, h) }
+/// A team as text, to send to someone: everything in it, packed small. A man who comes with the game is only his number and what was changed.
+pub fn pack(o: &Own) -> String {
+    use std::io::Write; use serde_json::{json, Value}; let (all, mark) = stock(); let mut v = json!(Own { men: vec![], old: vec![], ..o.clone() });
+    let men: Vec<Value> = o.men.iter().map(|m| { let near = (0..all.len()).filter(|i| all[*i].rates == m.rates && all[*i].pos == m.pos).min_by_key(|i| (all[*i].last != m.last) as u32 * 4 + (all[*i].first != m.first) as u32 * 4 + (all[*i].tone != m.tone) as u32 * 2 + (all[*i].num != m.num) as u32 + (all[*i].pounds != m.pounds) as u32); let mut w = json!(Player { team: 0, ..m.clone() }); if let Some(i) = near { let b = json!(Player { team: 0, ..all[i].clone() }); let w = w.as_object_mut().unwrap(); w.retain(|k, x| b.get(k) != Some(x)); w.insert("i".into(), json!(i)); } w }).collect();
+    v["men"] = json!(men); v["stock"] = json!(mark); v["college"] = json!(teams::college()); let mut z = flate2::write::ZlibEncoder::new(vec![], flate2::Compression::best()); let _ = z.write_all(&serde_json::to_vec(&v).unwrap_or_default()); format!("FG1:{}!", base64::engine::general_purpose::STANDARD.encode(z.finish().unwrap_or_default()))
+}
+/// And back. Anything can be in there, so everything in it is checked and cut to size.
+pub fn unpack(s: &str) -> Option<Own> {
+    use std::io::Read; let s: String = s.chars().filter(|c| !c.is_whitespace() && *c != '`').collect(); let at = s.find("FG1:")? + 4; let s = &s[at..at + s[at..].find('!')?]; if s.len() > 12_000_000 { return None; }
+    let b = base64::engine::general_purpose::STANDARD.decode(s).ok()?; let mut v = vec![]; flate2::read::ZlibDecoder::new(&b[..]).take(40_000_000).read_to_end(&mut v).ok()?; let mut v: serde_json::Value = serde_json::from_slice(&v).ok()?; let (all, mark) = stock(); let same = v.get("stock").and_then(|x| x.as_u64()) == Some(mark as u64) && v.get("college").and_then(|x| x.as_bool()) == Some(teams::college());
+    if let Some(l) = v.get_mut("men").and_then(|x| x.as_array_mut()) { l.truncate(75); for m in l.iter_mut() { if let Some(i) = m.get("i").and_then(|x| x.as_u64()) { let mut b = serde_json::to_value(if same { *all.get(i as usize)? } else { return None }).ok()?; let (b2, m2) = (b.as_object_mut()?, m.as_object()?); for (k, x) in m2 { if k != "i" { b2.insert(k.clone(), x.clone()); } } *m = b; } } }
+    let mut o: Own = serde_json::from_value(v).ok()?; o.old.clear();
+    let cut = |s: &mut String, n: usize| *s = s.chars().filter(|c| !c.is_control()).take(n).collect(); cut(&mut o.city, 18); cut(&mut o.name, 18); cut(&mut o.ab, 4); cut(&mut o.place, 34); if o.name.is_empty() { o.name = "Team".into(); }
+    let col = |c: &mut usize| if *c >= 36 && !(teams::OWN..teams::OWN * 2).contains(c) { *c = 5; }; col(&mut o.shell); col(&mut o.mask); col(&mut o.seats); if let Some(c) = &mut o.band { col(c); } for c in o.kits.iter_mut().chain(&mut o.more).flatten() { col(c); } if o.more.len() != 4 { o.more.clear(); }
+    for c in o.cuts.iter_mut().chain(&mut o.more_cuts) { *c = [c[0].min(5), c[1].min(6)]; } for w in &mut o.weaves { *w = (*w).min(8); } o.slot = o.slot.min(31); o.like = o.like.min(31); o.mark = o.mark.min(teams::count() - 1); o.on = false;
+    for p in &mut o.pics { if !p.is_empty() && base64::engine::general_purpose::STANDARD.decode(&p).ok().and_then(|b| image::load_from_memory(&b).ok()).is_none_or(|i| i.width() > 2048 || i.height() > 2048) { p.clear(); } }
+    o.men.truncate(75); for m in &mut o.men { cut(&mut m.first, 24); cut(&mut m.last, 24); if m.last.is_empty() { m.last = "Player".into(); } if !SPOTS.contains(&m.pos.as_str()) { m.pos = "WR".into(); } if !(m.tone.len() == 6 && m.tone.bytes().all(|b| b.is_ascii_hexdigit())) { m.tone.clear(); } m.num = m.num.min(99); m.inches = m.inches.clamp(64, 84); m.pounds = m.pounds.clamp(140, 400); m.years = m.years.min(30); if m.ovr > 0 || !m.rates.is_empty() { m.ovr = m.ovr.clamp(40, 99); m.rates.resize(STATS.len() + RATES.len(), 50); } for r in &mut m.rates { *r = (*r).clamp(20, 99); } if let Some(l) = &m.own { if !l.sound() { m.own = None; } } }
+    let whole = o.men.len() >= 40 && NEED.iter().all(|(p, _)| *p == "LS" || o.men.iter().any(|m| m.pos == *p)); if !whole { o.men = Own::new(o.slot, 7).men; } Some(o)
+}
+/// Text going to and coming from the clipboard. The page, or the phone's shell, does the carrying.
+pub mod board {
+    use std::sync::Mutex; static OUT: Mutex<Option<String>> = Mutex::new(None); static IN: Mutex<Option<String>> = Mutex::new(None); static ASK: Mutex<bool> = Mutex::new(false);
+    pub fn copy(s: String) { *OUT.lock().unwrap() = Some(s); } pub fn out() -> Option<String> { OUT.lock().unwrap().take() }
+    pub fn ask() { *ASK.lock().unwrap() = true; } pub fn wanted() -> bool { std::mem::take(&mut *ASK.lock().unwrap()) }
+    /// Carries it on a computer and in a browser. Phones do it from their shell.
+    #[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
+    pub fn carry() { thread_local! { static C: std::cell::RefCell<Option<arboard::Clipboard>> = const { std::cell::RefCell::new(None) }; } let (o, w) = (out(), wanted()); if o.is_none() && !w { return; } C.with_borrow_mut(|c| { if c.is_none() { *c = arboard::Clipboard::new().ok(); } if let (Some(c), Some(s)) = (c.as_mut(), o) { let _ = c.set_text(s); } if w { give(c.as_mut().and_then(|c| c.get_text().ok()).unwrap_or_default()); } }); }
+    #[cfg(target_arch = "wasm32")] pub fn carry() { if let Some(s) = out() { crate::web::fgCopy(&s); } if wanted() { crate::web::fgPaste(); } }
+    #[cfg(any(target_os = "android", target_os = "ios"))] pub fn carry() {}
+    pub fn give(s: String) { *IN.lock().unwrap() = Some(s); } pub fn take() -> Option<String> { IN.lock().unwrap().take() }
 }
 /// His overall after a rating changed: what matters where he plays moves it.
 fn worth(p: &Player) -> f32 { let b = p.best(); let mut s = 0.0; let mut w = 0.0; for (i, n) in b.iter().enumerate() { let k = 10.0 - i as f32 * 0.8; s += p.rate(n).unwrap_or(50) as f32 * k; w += k; } s / w }
@@ -90,7 +128,7 @@ impl Franchise {
     fn young(&mut self) -> Man { let seed = (self.roll() * 1.6e7) as u32; Man { id: 0, seed, grow: 0, age: if teams::college() { 18 } else { 21 + (seed % 3) as u8 }, pay: 9, left: 4 } }
     /// The whole of him: name, size and ratings as they are now.
     pub fn who(&self, m: &Man, owns: &[Own]) -> Player {
-        let mut p = if m.id == 0 { rookie(m.seed) } else { let own = m.id >= 1_000_000; let k = m.id % 1_000_000 - !own as u32; let (t, i) = ((k / 1000) as usize, (k % 1000) as usize); let q = if own { owns.iter().find(|o| o.slot == t).and_then(|o| o.men.get(i)) } else { roster::base().get(t).and_then(|l| l.get(i)) }; q.cloned().unwrap_or_else(|| rookie(m.seed)) };
+        let mut p = if m.id == 0 { rookie(m.seed) } else { let own = m.id >= 1_000_000; let k = m.id % 1_000_000 - !own as u32; let (t, i) = ((k / 1000) as usize, (k % 1000) as usize); let q = if own { owns.iter().find(|o| o.slot == t && o.on).or_else(|| owns.iter().find(|o| o.slot == t)).and_then(|o| o.men.get(i)) } else { roster::base().get(t).and_then(|l| l.get(i)) }; q.cloned().unwrap_or_else(|| rookie(m.seed)) };
         if m.grow != 0 { let v = (p.ovr as i32 + m.grow as i32).clamp(40, 99) as u32; set_ovr(&mut p, v); } p.years = (m.age as u32).saturating_sub(teams::word(22, 18)); p
     }
     pub fn squad(&self, t: usize, owns: &[Own]) -> Vec<Player> { self.men[t].iter().map(|m| Player { team: t, ..self.who(m, owns) }).collect() }
@@ -182,4 +220,18 @@ pub mod album { use std::sync::{atomic::{AtomicBool, Ordering::Relaxed}, Mutex};
     #[test] fn trades_are_fair() { let mut f = Franchise::new(8, 5, &[]); let v = |f: &Franchise, t: usize| { let mut l: Vec<usize> = (0..f.men[t].len()).collect(); l.sort_by(|a, b| f.value(&f.men[t][*b], &[]).total_cmp(&f.value(&f.men[t][*a], &[]))); l }; let (a, b) = (v(&f, 8), v(&f, 3)); assert!(f.trade(3, &[*a.last().unwrap()], &[b[0]], &[]).is_err()); let n = f.men[8].len(); assert!(f.trade(3, &[a[0]], &[*b.last().unwrap()], &[]).is_ok()); assert_eq!(f.men[8].len(), n); }
     #[test] fn a_picture_becomes_a_logo() { let mut i = image::RgbImage::from_pixel(300, 200, image::Rgb([255, 255, 255])); for y in 60..140 { for x in 100..220 { i.put_pixel(x, y, image::Rgb([200, 20, 30])); } } let mut v = std::io::Cursor::new(vec![]); i.write_to(&mut v, image::ImageFormat::Png).unwrap(); let s = clean(&v.into_inner()).unwrap(); let b = base64::engine::general_purpose::STANDARD.decode(s).unwrap(); let o = image::load_from_memory(&b).unwrap().to_rgba8(); assert_eq!(o.dimensions(), (256, 256)); assert!(o.get_pixel(128, 128)[3] == 255 && o.get_pixel(128, 4)[3] == 0 && o.get_pixel(3, 128)[0] > 180); assert!(clean(b"no picture").is_none()); }
     #[test] fn my_team_joins() { let mut o = Own::new(4, 77); o.name = "Testers".into(); let t = o.team(); assert_eq!(t.full(), "Legend City Testers"); assert!((rate_of(&o.men) - base()[4].rate).abs() < 14.0); let mut p = o.men[0].clone(); let was = p.ovr; set_ovr(&mut p, 99); assert!(p.ovr == 99 && was < 99); let s = serde_json::to_string(&o).unwrap(); let b: Own = serde_json::from_str(&s).unwrap(); assert_eq!(b.men.len(), o.men.len()); let _ = Look::default(); }
+    #[test] fn his_teams_are_added() {
+        for c in [false, true] { teams::set_college(c); let n = teams::count(); assert_eq!(n, if c { 120 } else { 32 }); let owns: Vec<Own> = (0..40).map(|i| Own { on: i == 3, name: format!("Kings {i}"), slot: 5, ..Own::new(5, i) }).collect();
+            apply(&owns, None, false); assert_eq!(all().len(), n + 40); assert_eq!(roster::everyone().len(), n + 40); for i in 0..32 { assert_eq!(all()[i].name, base()[i].name); } for k in 0..40 { assert_eq!(all()[place(k)].name, owns[k].name); assert!(roster::everyone()[place(k)].len() > 40); }
+            for i in 0..n { assert!(roster::everyone()[i].len() > 40, "{i}"); assert!(!teams::logo(i, 0).is_empty(), "{i}"); assert!(image::load_from_memory(teams::logo(i, 1)).is_ok(), "{i}"); assert!(roster::at(i, "QB", 0).is_some()); }
+            apply(&owns, None, true); assert_eq!(all()[5].name, "Kings 3"); assert_eq!(all()[6].name, base()[6].name); } teams::set_college(false); apply(&[], None, false);
+    }
+    #[test] fn codes_go_and_come_back() {
+        for c in [false, true] { teams::set_college(c); for t in [2, teams::count() - 1] { let mut o = Own::copy(t); o.men[3].first = "Test".into(); o.men[4].rates[2] = 77; o.men[5].num = 88; o.old = o.men.clone(); let s = pack(&o); println!("{} letters", s.len()); assert!(s.len() < 5000); let b = unpack(&format!("here you go:\n{s}\nthanks")).unwrap(); let z = |l: &[Player]| l.iter().map(|m| Player { team: 0, ..m.clone() }).collect::<Vec<_>>(); for (x, y) in z(&b.men).iter().zip(z(&o.men)) { assert_eq!(*x, y); } assert_eq!(b.men.len(), o.men.len()); assert_eq!((b.kits, b.shell, &b.name), (o.kits, o.shell, &o.name)); assert!(b.old.is_empty());
+            // Cut off, or changed on the way.
+            for k in (0..s.len()).step_by(97) { assert!(unpack(&s[..k]).is_none()); let mut x = s.clone().into_bytes(); x[k] = b'A'; let _ = unpack(&String::from_utf8(x).unwrap()); } } }
+        let o = Own::new(3, 9); println!("made up: {} letters", pack(&o).len()); let z = |v: serde_json::Value| { use std::io::Write; let mut z = flate2::write::ZlibEncoder::new(vec![], Default::default()); z.write_all(v.to_string().as_bytes()).unwrap(); format!("FG1:{}!", base64::engine::general_purpose::STANDARD.encode(z.finish().unwrap())) }; teams::set_college(false);
+        let mut v = serde_json::json!(o); v["slot"] = 99999.into(); v["mark"] = 99999.into(); v["shell"] = (1u64 << 40).into(); v["city"] = "x".repeat(9000).into(); v["men"][0]["pos"] = "??".into(); v["men"][0]["rates"] = serde_json::json!([255]); v["men"][1]["own"] = serde_json::json!(Look { hair: 900, ..Default::default() }); let b = unpack(&z(v)).unwrap(); assert!(b.slot < 32 && b.mark < 32 && b.city.len() <= 18 && b.men[1].own.is_none()); let _ = b.team(); for m in &b.men { let _ = m.look(); }
+        assert!(unpack("hello").is_none() && unpack("FG1:").is_none() && unpack(&z(serde_json::json!([1, 2]))).is_none());
+    }
 }

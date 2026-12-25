@@ -9,7 +9,7 @@ pub type Rgb = [f32; 3];
 /// Every outfit a team has.
 pub const KITS: [&str; 6] = ["Home", "Away", "Alternate", "Rivalry", "Color Rush", "Whiteout"];
 pub const WEAVES: [&str; 9] = ["Plain", "Pinstripe", "Waves", "Camo", "Fade", "Chevrons", "Honeycomb", "Ice", "Claws"];
-#[derive(Clone)] pub struct Team { pub ab: String, pub city: String, pub name: String, pub conf: usize, pub div: usize, pub shell: Rgb, pub band: Option<Rgb>, pub mask: Rgb, pub home: Kit, pub away: Kit, /** The other outfits, from Alternate on. */ pub more: [Worn; 4], pub flip: bool, pub place: String, pub roof: Roof, pub board: Board, pub turf: bool, pub decks: usize, pub seats: Rgb, pub rate: f32, /** Pictures of his own for a team someone made: everywhere, helmet, midfield. */ pub pics: [Option<&'static [u8]>; 3], /** Whose logo it has without pictures, and whose stadium it is built like. */ pub mark: usize, pub like: usize, /** Whose stadium that is: what `places` knows it by. */ pub site: String, /** Which drawing of a college logo goes in each of the three spots: 0 the plain one, 1 the one for dark colors. */ pub art: [usize; 3], /** Made by him. */ pub own: bool }
+#[derive(Clone)] pub struct Team { pub ab: String, pub city: String, pub name: String, pub conf: usize, pub div: usize, pub shell: Rgb, pub band: Option<Rgb>, pub mask: Rgb, pub home: Kit, pub away: Kit, /** The other outfits, from Alternate on. */ pub more: [Worn; 4], pub flip: bool, pub place: String, pub roof: Roof, pub board: Board, pub turf: bool, pub decks: usize, pub seats: Rgb, pub rate: f32, /** Pictures of his own for a team someone made: everywhere, helmet, midfield. */ pub pics: [Option<&'static [u8]>; 3], /** Whose logo it has without pictures, and whose stadium it is built like. */ pub mark: usize, pub like: usize, /** Whose stadium that is: what `places` knows it by. */ pub site: String, /** Which drawing of a college logo goes in each of the three spots: 0 the plain one, 1 the one for dark colors. */ pub art: [usize; 3], /** Made by him. */ pub own: bool, /** 0 one of the 32, 1 another college, 2 a high school. */ pub kind: u8 }
 pub const SLEEVES: [&str; 6] = ["Two bands", "Blocks", "Three bands", "One wide", "Dipped", "None"];
 pub const LEGS: [&str; 7] = ["Single", "Five stripe", "Seven stripe", "Double", "Piped", "None", "Classic"];
 fn apart(a: Rgb, b: Rgb) -> f32 { a.iter().zip(b).map(|(a, b)| (a - b).abs()).sum() }
@@ -49,6 +49,14 @@ pub fn group(conf: usize, div: usize) -> String { if college() { [["SEC East", "
 /// The 32 of this league as they come.
 pub fn base() -> &'static [Team] { if college() { static L: OnceLock<Vec<Team>> = OnceLock::new(); L.get_or_init(|| read(include_str!("../assets/college.txt"), true)) } else { pro() } }
 pub fn pro() -> &'static [Team] { static L: OnceLock<Vec<Team>> = OnceLock::new(); L.get_or_init(|| read(include_str!("../assets/teams.txt"), false)) }
+/// Teams beyond the 32, for exhibitions: with college, more colleges and the high schools.
+pub fn more() -> &'static [Team] { if !college() { return &[]; } static L: OnceLock<Vec<Team>> = OnceLock::new(); L.get_or_init(|| { macro_rules! pics { ($($a:literal)* ; $($h:literal)*) => { [$(($a, &include_bytes!(concat!("../assets/more/", $a, "-n.png"))[..], &include_bytes!(concat!("../assets/more/", $a, "-d.png"))[..]),)* $(($h, &include_bytes!(concat!("../assets/more/", $h, "-n.png"))[..], &[][..]),)*] } }
+    let l = pics!("UNC" "NCST" "VT" "UVA" "LOU" "PITT" "GT" "DUKE" "SYR" "BC" "WAKE" "STAN" "CAL" "SMU" "UK" "VAN" "MIZ" "IOWA" "IU" "PUR" "MINN" "ILL" "MD" "RUTG" "NU" "UCLA" "WASH" "ARIZ" "ASU" "BAY" "WVU" "CIN" "UCF" "HOU" "KU" "BOIS" "MEM" "TULN" "ARMY" "NAVY" "AF" "APP" "LIB" "JMU" "WSU" "ORST" "SDSU" "FRES" "UNLV" "USF" "UTSA" "ECU" "MRSH" "TOL" "NDSU" "JKST" ; "BUFD" "ALLN" "IMG" "CCHS" "GORM" "BOSC" "MATD" "GRAY" "CHAN" "CORN" "DUNC" "NSHR" "SLC" "DESO" "WLAK" "STA" "AHS" "CHMA" "DLS" "SCAN" "BERG" "DBP" "SJP" "MASS" "EDS" "STX" "HOOV" "THOM" "LAKE" "VALD" "CARR" "KATY");
+    let b = base(); let mut t = read(include_str!("../assets/more.txt"), true); for (i, t) in t.iter_mut().enumerate() { let p = l.iter().find(|p| p.0 == t.ab).unwrap(); t.pics = t.art.map(|k| Some(if k == 1 { p.2 } else { p.1 })); let like = i * 7 % 32; t.like = like; t.site = b[like].site.clone(); t.mark = 32 + i; t.kind = if p.2.is_empty() { 2 } else { 1 }; } t }) }
+/// Everyone who comes with the game.
+pub fn known(i: usize) -> &'static Team { base().get(i).or_else(|| more().get(i.wrapping_sub(32))).unwrap_or(&base()[0]) }
+/// How many come with the game. The ones he made follow.
+pub fn count() -> usize { 32 + more().len() }
 fn read(s: &str, school: bool) -> Vec<Team> {
     s.lines().filter(|l| !l.starts_with('#') && !l.is_empty()).enumerate().map(|(at, l)| {
         let f: Vec<&str> = l.split('|').collect(); assert_eq!(f.len(), if school { 35 } else { 30 }, "{l}"); let cuts = if school { let (a, b) = f[30].split_once(',').unwrap(); [a.parse().unwrap(), b.parse().unwrap()] } else { [0, 6] }; let site = if school { format!("c:{}", f[0]) } else { f[0].to_string() }; let art = if school { let b = f[31].as_bytes(); [0, 1, 2].map(|i| (b[i] == b'd') as usize) } else { [0; 3] };
@@ -56,7 +64,7 @@ fn read(s: &str, school: bool) -> Vec<Team> {
         let home = Kit { jersey: hex(f[7]), num: hex(f[8]), edge: hex(f[9]), sleeve: [hex(f[10]), hex(f[11])], pants: hex(f[12]), stripe: hex(f[13]), socks: hex(f[14]), cut: cuts, weave: 0 };
         let away = Kit { jersey: hex("F4F5F6"), num: hex(f[15]), edge: hex(f[16]), sleeve: [hex(f[17]), hex(f[18])], pants: hex(f[19]), stripe: hex(f[20]), socks: hex(f[21]), cut: cuts, weave: 0 };
         Team { ab: f[0].into(), city: f[1].into(), name: f[2].into(), conf: (c == "National") as usize, div: DIVS.iter().position(|x| *x == d).unwrap(), shell: hex(f[4]), band: (f[5] != "-").then(|| hex(f[5])), mask: hex(f[6]), more: extras(if school { f[32..].to_vec() } else { include_str!("../assets/kits.txt").lines().find(|l| l.split('|').next() == Some(f[0])).unwrap().split('|').skip(1).collect() }, &home, hex(f[4]), hex(f[6])), home, away, flip: f[22] == "y", place: f[23].into(),
-            roof: match f[24] { "dome" => Roof::Dome, "glass" => Roof::Glass, "ring" => Roof::Ring, "canopy" => Roof::Canopy, _ => Roof::Open }, board: match f[25] { "corner" => Board::Corner, "hung" => Board::Hung, "halo" => Board::Halo, _ => Board::Ends }, turf: f[26] == "turf", decks: f[27].parse().unwrap(), seats: hex(f[28]), rate: f[29].parse().unwrap(), pics: [None; 3], mark: at, like: at, site, art, own: false }
+            roof: match f[24] { "dome" => Roof::Dome, "glass" => Roof::Glass, "ring" => Roof::Ring, "canopy" => Roof::Canopy, _ => Roof::Open }, board: match f[25] { "corner" => Board::Corner, "hung" => Board::Hung, "halo" => Board::Halo, _ => Board::Ends }, turf: f[26] == "turf", decks: f[27].parse().unwrap(), seats: hex(f[28]), rate: f[29].parse().unwrap(), pics: [None; 3], mark: at, like: at, site, art, own: false, kind: 0 }
     }).collect()
 }
 /// Alternate, rivalry and color rush as written in assets/kits.txt, and everything in white.
@@ -78,7 +86,7 @@ pub fn for_week(teams: [usize; 2], week: u32) -> [usize; 2] {
     let home = if near && r < 9 { 3 } else if r == 11 || r == 12 { 4 } else if (13..16).contains(&r) { 2 } else if r == 16 { 5 } else { 0 }; settle(teams, [if home == 4 { 4 } else if home == 5 { 0 } else { 1 }, home], 1)
 }
 /// By its letters. In college a pro team's letters give whoever has the same number.
-pub fn by(ab: &str) -> usize { base().iter().chain(pro()).position(|t| t.ab == ab).unwrap_or(0) % 32 }
+pub fn by(ab: &str) -> usize { if let Some(k) = more().iter().position(|t| t.ab == ab) { return 32 + k; } base().iter().chain(pro()).position(|t| t.ab == ab).unwrap_or(0) % 32 }
 impl Team {
     pub fn worn(&self, k: usize) -> Worn { match k { 0 | 1 => Worn { kit: if k == 0 { self.home } else { self.away }, shell: self.shell, band: self.band, mask: self.mask }, _ => self.more[(k - 2).min(3)] } }
     pub fn full(&self) -> String { format!("{} {}", self.city, self.name) }
@@ -89,8 +97,9 @@ impl Team {
 /// `spot` is 0 for menus and scores, 1 for the helmet, 2 for midfield.
 pub fn logo(i: usize, spot: usize) -> &'static [u8] {
     let t = &all()[i]; if let Some(p) = t.pics[spot] { return p; }
-    if college() { let t = &base()[t.mark]; macro_rules! c { ($($a:literal)*) => { match (t.ab.as_str(), t.art[spot]) { $(($a, 0) => include_bytes!(concat!("../assets/college/", $a, "-n.png")), ($a, _) => include_bytes!(concat!("../assets/college/", $a, "-d.png")),)* _ => &[] } } } return c!("UGA" "FLA" "TENN" "SC" "TEX" "OU" "TAMU" "ARK" "ALA" "AUB" "LSU" "MISS" "CLEM" "FSU" "MIA" "ND" "OSU" "MICH" "PSU" "MSU" "ORE" "USC" "WIS" "NEB" "COLO" "UTAH" "KSU" "ISU" "TTU" "OKST" "TCU" "BYU"); }
-    macro_rules! l { ($($a:literal)*) => { match base()[t.mark].ab.as_str() { $($a => include_bytes!(concat!("../assets/logos/", $a, ".png")),)* _ => &[] } } }
+    let t = known(t.mark); if let Some(p) = t.pics[spot] { return p; }
+    if college() { macro_rules! c { ($($a:literal)*) => { match (t.ab.as_str(), t.art[spot]) { $(($a, 0) => include_bytes!(concat!("../assets/college/", $a, "-n.png")), ($a, _) => include_bytes!(concat!("../assets/college/", $a, "-d.png")),)* _ => &[] } } } return c!("UGA" "FLA" "TENN" "SC" "TEX" "OU" "TAMU" "ARK" "ALA" "AUB" "LSU" "MISS" "CLEM" "FSU" "MIA" "ND" "OSU" "MICH" "PSU" "MSU" "ORE" "USC" "WIS" "NEB" "COLO" "UTAH" "KSU" "ISU" "TTU" "OKST" "TCU" "BYU"); }
+    macro_rules! l { ($($a:literal)*) => { match t.ab.as_str() { $($a => include_bytes!(concat!("../assets/logos/", $a, ".png")),)* _ => &[] } } }
     l!("ARI" "ATL" "BAL" "BUF" "CAR" "CHI" "CIN" "CLE" "DAL" "DEN" "DET" "GB" "HOU" "IND" "JAX" "KC" "LA" "LAX" "LV" "MIA" "MIN" "NE" "NO" "NYM" "NYR" "PHI" "PIT" "SEA" "SF" "TB" "TEN" "WAS")
 }
 #[cfg(test)] mod t { use super::*;

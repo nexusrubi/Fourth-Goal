@@ -113,6 +113,9 @@ mod android {
     #[no_mangle] pub extern "system" fn Java_app_fourthgoal_game_Core_given(_: JNIEnv, _: JClass, ok: jboolean) { crate::clip::given(ok != 0); }
     #[no_mangle] pub extern "system" fn Java_app_fourthgoal_game_Core_pad(mut env: JNIEnv, _: JClass, name: JString, v: jni::objects::JFloatArray) { let n: String = env.get_string(&name).map(|s| s.into()).unwrap_or_default(); let mut a = [0.0f32; 20]; if env.get_float_array_region(&v, 0, &mut a).is_ok() { crate::pad::set(&n, [a[0], a[1], a[2], a[3]], &a[4..]); } }
     #[no_mangle] pub extern "system" fn Java_app_fourthgoal_game_Core_album(_: JNIEnv, _: JClass) -> jboolean { crate::league::album::wanted() as u8 }
+    #[no_mangle] pub extern "system" fn Java_app_fourthgoal_game_Core_copied(env: JNIEnv, _: JClass) -> jni::sys::jstring { crate::league::board::out().and_then(|p| env.new_string(p).ok()).map_or(std::ptr::null_mut(), |s| s.into_raw()) }
+    #[no_mangle] pub extern "system" fn Java_app_fourthgoal_game_Core_paste(_: JNIEnv, _: JClass) -> jboolean { crate::league::board::wanted() as u8 }
+    #[no_mangle] pub extern "system" fn Java_app_fourthgoal_game_Core_pasted(mut env: JNIEnv, _: JClass, s: JString) { let s: String = env.get_string(&s).map(|s| s.into()).unwrap_or_default(); crate::league::board::give(s); }
     #[no_mangle] pub extern "system" fn Java_app_fourthgoal_game_Core_image(env: JNIEnv, _: JClass, b: jni::objects::JByteArray) { if let Ok(b) = env.convert_byte_array(&b) { crate::league::album::give(b); } }
 }
 #[cfg(target_os = "ios")]
@@ -135,5 +138,10 @@ mod ios {
     /// Four stick values and sixteen buttons, in the order of `pad::ALL`.
     #[no_mangle] pub unsafe extern "C" fn fg_pad(name: *const c_char, s: *const f32, b: *const f32) { crate::pad::set(&CStr::from_ptr(name).to_string_lossy(), *(s as *const [f32; 4]), std::slice::from_raw_parts(b, 16)); }
     #[no_mangle] pub extern "C" fn fg_album() -> bool { crate::league::album::wanted() }
+    /// Text to put on the clipboard, or null. Give it back to `fg_free`.
+    #[no_mangle] pub extern "C" fn fg_copied() -> *mut c_char { crate::league::board::out().and_then(|s| CString::new(s).ok()).map_or(std::ptr::null_mut(), |s| s.into_raw()) }
+    #[no_mangle] pub unsafe extern "C" fn fg_free(s: *mut c_char) { if !s.is_null() { drop(CString::from_raw(s)); } }
+    #[no_mangle] pub extern "C" fn fg_paste() -> bool { crate::league::board::wanted() }
+    #[no_mangle] pub unsafe extern "C" fn fg_pasted(s: *const c_char) { if !s.is_null() { crate::league::board::give(CStr::from_ptr(s).to_string_lossy().into_owned()); } }
     #[no_mangle] pub unsafe extern "C" fn fg_image(b: *const u8, n: usize) { if !b.is_null() { crate::league::album::give(std::slice::from_raw_parts(b, n).to_vec()); } }
 }

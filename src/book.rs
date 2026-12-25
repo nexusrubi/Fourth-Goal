@@ -113,6 +113,8 @@ pub const COVERS: [(&str, &str, Cover); 8] = [("Cover 2", "Two deep, safe agains
 #[derive(Clone, Copy, Debug)]
 pub struct Skill { pub top: f32, pub quick: f32, pub strong: f32, pub arm: f32, pub hands: f32, pub cover: f32, pub tackle: f32, pub power: f32, pub elude: f32 }
 impl Skill {
+    /// Better or worse at everything, for how hard the game is.
+    pub fn lift(&mut self, d: f32) { self.top += d * 2.6; for (v, k) in [(&mut self.quick, 0.7), (&mut self.strong, 0.8), (&mut self.arm, 1.0), (&mut self.hands, 0.8), (&mut self.cover, 1.0), (&mut self.tackle, 1.0), (&mut self.power, 0.7), (&mut self.elude, 1.0)] { *v = (*v + d * k).clamp(0.05, 0.995); } }
     /// Straight from his ratings.
     pub fn of(p: &Player) -> Skill {
         let Some(v) = (p.rates.len() >= 34).then(|| |n: &str| p.rate(n).unwrap_or(30) as f32) else { return Skill::guess(p) };

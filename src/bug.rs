@@ -1,7 +1,7 @@
-//! The score at the bottom of the screen, in seven television styles. Every one is drawn at the size of its design and scaled.
+//! The score at the bottom of the screen, in eight television styles. Every one is drawn at the size of its design and scaled.
 use crate::{teams::all, ui::*};
 use egui::{epaint::{Mesh, Vertex}, *};
-pub const STYLES: [&str; 7] = ["Sunday Night", "Sunday Night Classic", "Curve", "Thursday Night", "Slant", "Box", "Monday Night"];
+pub const STYLES: [&str; 8] = ["Sunday Night", "Sunday Night Classic", "Curve", "Thursday Night", "Slant", "Box", "Monday Night", "Sunday Afternoon"];
 /// The state of a game, the visitors first.
 #[derive(Clone, Debug)]
 pub struct Score { pub team: [usize; 2], pub pts: [u32; 2], /** Timeouts left. */ pub outs: [u32; 2], pub record: [String; 2], pub quarter: u32, pub clock: f32, pub play: f32, pub down: u32, pub to_go: u32, pub goal: bool, /** Who has the ball. */ pub ball: usize }
@@ -38,7 +38,7 @@ fn pig(p: &Pen, x: f32, y: f32, s: f32) { let (c, k) = (0.72f32, 0.69f32); let q
 /// Draws it with its bottom middle at `at`, `wide` across. Returns how tall it came out.
 pub fn draw(p: &Painter, at: Pos2, wide: f32, style: usize, s: &Score, logo: [&TextureHandle; 2], mark: Option<&TextureHandle>, a: f32) -> f32 {
     let t = s.team.map(|i| &all()[i]); let c = t.map(|t| rgb(t.main())); let c2 = t.map(|t| rgb(t.second())); let w = Color32::WHITE; let ink = Color32::from_rgb(14, 17, 27); let hush = Color32::from_rgb(200, 206, 218);
-    let (dw, dh) = [(800.0, 116.0), (800.0, 116.0), (606.0, 72.0), (1860.0, 194.0), (1860.0, 332.0), (1860.0, 272.0), (1840.0, 196.0)][style.min(6)]; let k = wide / dw; let pen = Pen { p, o: at - vec2(wide * 0.5, dh * k), k, a }; let p = &pen; let tag = |i: usize| t[i].ab.clone();
+    let (dw, dh) = [(800.0, 116.0), (800.0, 116.0), (606.0, 72.0), (1860.0, 194.0), (1860.0, 332.0), (1860.0, 272.0), (1840.0, 196.0), (1160.0, 250.0)][style.min(7)]; let k = wide / dw; let pen = Pen { p, o: at - vec2(wide * 0.5, dh * k), k, a }; let p = &pen; let tag = |i: usize| t[i].ab.clone();
     match style {
         0 | 1 => { // the round clock
             let arch = style == 0; let (top, bot) = (if arch { 27.0 } else { 25.0 }, 82.0);
@@ -75,6 +75,14 @@ pub fn draw(p: &Painter, at: Pos2, wide: f32, style: usize, s: &Score, logo: [&T
         5 => { p.fill(&round(0.0, 0.0, 1860.0, 270.0, 18.0), |_, _| Color32::from_rgb(3, 3, 5));
             for i in 0..2 { let x = if i == 0 { 0.0 } else { 1264.0 }; let b = c[i]; p.fill(&round(x, 0.0, x + 596.0, 270.0, 18.0), |qx, _| { let k = if i == 0 { (qx - x) / 596.0 } else { 1.0 - (qx - x) / 596.0 }; mix(b, dark(b, 0.34), k) }); let (lx, sx) = if i == 0 { (160.0, 452.0) } else { (1700.0, 1408.0) }; p.logo(&rect(lx - 130.0, 10.0, lx + 130.0, 260.0), logo[i], (lx, 132.0), 236.0); p.mid(sx, 134.0, s.pts[i], "heavy", 186.0, w); p.outs(sx - 86.0, 221.0, s.outs[i], 49.0, 13.0, 11.0, 0.0); if s.ball == i { pig(p, if i == 0 { 306.0 } else { 1554.0 }, 214.0, 32.0); } }
             let b = dark(c[s.ball], 0.38); p.fill(&round(602.0, 3.0, 1258.0, 117.0, 16.0), |_, _| b); p.mid(930.0, 60.0, s.downs(), "heavy", 82.0, w); p.mid(722.0, 193.0, nth(s.quarter), "heavy", 78.0, hush); p.fill(&rect(844.0, 142.0, 850.0, 238.0), |_, _| hush); p.mid(998.0, 193.0, s.time(), "heavy", 88.0, hush); p.fill(&round(1134.0, 136.0, 1250.0, 256.0, 14.0), |_, _| Color32::from_rgb(82, 82, 86)); p.fill(&round(1141.0, 143.0, 1243.0, 249.0, 10.0), |_, y| mix(Color32::from_rgb(44, 44, 48), Color32::from_rgb(8, 8, 10), (y - 143.0) / 70.0)); p.mid(1192.0, 196.0, s.wait(""), "heavy", 58.0, w); }
+        7 => { // Nothing behind it: logos, big numbers, the clock between them, and the down in a tab over whoever has the ball.
+            let f = |i: usize, x: f32| if i == 0 { x } else { 1160.0 - x }; let ink = Color32::from_rgb(6, 8, 12);
+            // A shadow, so white numbers show on white lines too.
+            for (g, al) in [(0.0, 0.16), (26.0, 0.16), (52.0, 0.14)] { p.fill(&round(30.0 + g, 62.0 + g * 0.5, 1130.0 - g, 252.0 - g * 0.3, 60.0 - g * 0.5), |_, _| fade(ink, al)); }
+            let bold = |x: f32, y: f32, s: String, z: f32, o: f32| { for (dx, dy) in [(1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0), (0.0, 1.6)] { p.mid(x + dx * o, y + dy * o, &s, "heavy", z, fade(ink, 0.55)); } p.mid(x, y, &s, "heavy", z, w); };
+            for i in 0..2 { let x = f(i, 138.0); p.logo(&rect(x - 138.0, 30.0, x + 138.0, 250.0), logo[i], (x, 146.0), 268.0); bold(f(i, 382.0), 130.0, s.pts[i].to_string(), 148.0, 4.0); p.outs(f(i, 392.0) - 56.0, 212.0, s.outs[i], 32.0, 8.0, 11.0, 0.0); if !s.record[i].is_empty() { p.mid(f(i, 300.0), 217.0, &s.record[i], "heavy", 27.0, w); } }
+            bold(580.0, if s.quarter == 0 { 140.0 } else { 118.0 }, if s.quarter == 0 { "FINAL".into() } else { s.time() }, 66.0, 2.5); if s.quarter > 0 { bold(580.0, 178.0, nth(s.quarter).to_uppercase(), 42.0, 2.0); }
+            if s.quarter > 0 { let b = c[s.ball]; let b = if lum(b) < 0.10 { lite(c2[s.ball], 0.05) } else { b }; let ink = if lum(b) > 0.62 { Color32::from_rgb(14, 17, 27) } else { w }; let (a, z) = if s.ball == 0 { (52.0, 490.0) } else { (670.0, 1108.0) }; p.fill(&round(a, 0.0, z, 62.0, 8.0), |_, y| mix(lite(b, 0.10), dark(b, 0.16), y / 62.0)); p.text(a + 26.0, 31.0, Align2::LEFT_CENTER, s.downs().to_uppercase(), "heavy", 46.0, ink); p.text(z - 24.0, 31.0, Align2::RIGHT_CENTER, s.wait(":"), "heavy", 40.0, ink); } }
         _ => { let e = round(2.0, 2.0, 1838.0, 192.0, 22.0); let g = [0, 1].map(|i| { let a = c[i]; if lum(a) < 0.16 { lite(c2[i], 0.2) } else { lite(a, 0.12) } }); p.fill(&e, |_, _| Color32::from_rgb(2, 2, 4));
             for i in 0..2 { let f = |x: f32| if i == 0 { x } else { 1840.0 - x }; let b = g[i]; for (d, al) in [(26.0, 0.05), (18.0, 0.08), (11.0, 0.14), (5.0, 0.30)] { let e: Vec<_> = rect(-d + 22.0, 2.0 - d * 0.35, 760.0, 192.0 + d * 0.35).into_iter().map(|q| (f(q.0), q.1)).collect(); let _ = &e; p.fill(&rect(f(14.0).min(f(700.0)), 8.0, f(14.0).max(f(700.0)), 8.0 + d), |_, y| fade(b, al * (1.0 - (y - 8.0) / d))); p.fill(&rect(f(14.0).min(f(700.0)), 186.0 - d, f(14.0).max(f(700.0)), 186.0), |_, y| fade(b, al * (1.0 - (186.0 - y) / d))); }
                 for (r, al) in [(150.0, 0.05), (128.0, 0.08), (108.0, 0.12)] { p.fill(&oval(f(195.0), 98.0, r).into_iter().map(|q| (q.0, q.1.clamp(8.0, 186.0))).collect::<Vec<_>>(), |_, _| fade(b, al)); } p.logo(&rect(f(60.0).min(f(330.0)), 9.0, f(60.0).max(f(330.0)), 185.0), logo[i], (f(195.0), 98.0), 236.0);

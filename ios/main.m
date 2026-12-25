@@ -25,6 +25,10 @@ bool fg_clip(char *to, size_t room);
 void fg_given(bool ok);
 void fg_pad(const char *name, const float *sticks, const float *buttons);
 bool fg_album(void);
+char *fg_copied(void);
+void fg_free(char *);
+bool fg_paste(void);
+void fg_pasted(const char *);
 void fg_image(const uint8_t *b, size_t n);
 
 @interface Screen : GLKView <UIKeyInput>
@@ -157,6 +161,10 @@ void fg_image(const uint8_t *b, size_t n);
     [self pads];
     BOOL want = fg_frame();
     if (fg_album()) dispatch_async(dispatch_get_main_queue(), ^{ [self album]; });
+    // Team codes. The phone asks him before anything is read from the clipboard.
+    char *copy = fg_copied();
+    if (copy) { UIPasteboard.generalPasteboard.string = [NSString stringWithUTF8String:copy]; fg_free(copy); }
+    if (fg_paste()) dispatch_async(dispatch_get_main_queue(), ^{ NSString *s = UIPasteboard.generalPasteboard.string; fg_pasted(s ? s.UTF8String : ""); });
     // A saved replay goes to the photo library. The phone asks him the first time.
     char clip[1024];
     if (fg_clip(clip, sizeof clip)) {

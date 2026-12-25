@@ -91,6 +91,11 @@ mod kicking {
         let rig = Rig::load(); for (m, at) in [(Must::Kickoff, 35.0), (Must::Punt, 30.0), (Must::Punt, 58.0), (Must::Point, 85.0), (Must::Field, 65.0)] { let l = many(&rig, m, at, 20); let ran: Vec<f32> = l.iter().filter(|x| x.0.contains("return") || x.0.starts_with("Touchdown")).map(|x| x.2).collect(); let good = l.iter().filter(|x| x.0.ends_with(" good") && !x.0.ends_with("no good")).count(); let far = ran.iter().sum::<f32>() / ran.len().max(1) as f32; println!("kick plays {m:?} from {at}: returned {} for {far:.1}, good {good} of {}", ran.len(), l.len());
             match m { Must::Kickoff => assert!(ran.len() > 12 && (13.0..32.0).contains(&far)), Must::Point => assert!(good >= 16), Must::Field => assert!((9..20).contains(&good)), Must::Punt if at < 40.0 => assert!(ran.len() > 6 && (5.0..18.0).contains(&far)), _ => {} } }
     }
+    /// The other side gets better with every step up, and his own a little worse.
+    #[test] fn harder_is_harder() {
+        let rig = Rig::load(); let run = |h: usize| -> (i32, i32) { let l = std::sync::Mutex::new((0, 0)); std::thread::scope(|s| { for t in 0..4u64 { let (rig, l) = (&rig, &l); s.spawn(move || for k in 0..4u64 { let mut g = Game::new([(k * 5 + t) as usize % 32, (k * 11 + t * 3 + 7) as usize % 32], 1, 90.0, 40 + k * 17 + t * 101, rig); g.hard = h; g.alone(rig, 70); let mut l = l.lock().unwrap(); l.0 += g.pts[1] as i32; l.1 += g.pts[0] as i32; }); } }); l.into_inner().unwrap() };
+        let (a, b) = (run(0), run(3)); println!("rookie {a:?} legend {b:?}"); assert!(a.0 - a.1 > b.0 - b.1 + 40);
+    }
     /// A kick lined up by hand: straight goes through, wide and short do not.
     #[test] fn two_taps() {
         let rig = Rig::load(); for (aim, pow, want) in [(0.0, 0.92, true), (0.12, 0.92, false), (0.0, 0.25, false)] { let mut g = Game::new([10, 11], 1, 180.0, 5, &rig); g.has = 1; g.at = 72.0; g.must = Some(Must::Field); g.pick_plays(None); g.line_up(&rig); for _ in 0..60 { g.tick(&rig, 1.0 / 60.0); }
@@ -125,7 +130,7 @@ mod t {
     }
     /// No leg through a belly, no arm bent where arms don't go.
     #[test] fn joints_and_bodies_hold() {
-        let rig = Rig::load(); if std::env::var("LIKE_APP").is_ok() { crate::league::apply(&[], None); } let mut ok = true; for k in 0..10 { let mut g = Game::new([10, 11], 1, 180.0, 5 + k as u64, &rig); let (a, b) = if k == 5 { g.stage_snag(&rig); (17, 6) } else if k == 6 { g.stage_flip(&rig); (6, 17) } else { g.stage_drill(&rig, [Tackle::Wrap, Tackle::HipDrop, Tackle::Drag, Tackle::Ankle, Tackle::Stick, Tackle::Wrap, Tackle::Wrap, Tackle::Lift, Tackle::Suplex, Tackle::Toss][k]); (10, 16) };
+        let rig = Rig::load(); if std::env::var("LIKE_APP").is_ok() { crate::league::apply(&[], None, true); } let mut ok = true; for k in 0..10 { let mut g = Game::new([10, 11], 1, 180.0, 5 + k as u64, &rig); let (a, b) = if k == 5 { g.stage_snag(&rig); (17, 6) } else if k == 6 { g.stage_flip(&rig); (6, 17) } else { g.stage_drill(&rig, [Tackle::Wrap, Tackle::HipDrop, Tackle::Drag, Tackle::Ankle, Tackle::Stick, Tackle::Wrap, Tackle::Wrap, Tackle::Lift, Tackle::Suplex, Tackle::Toss][k]); (10, 16) };
             let mut knees = vec![]; let (mut deep, mut far, mut n, mut bad) = ((0.0f32, 0, 0.0), (0.0f32, 0, 0.0), 0, 0); for _ in 0..330 { g.tick_drill(&rig, 1.0 / 60.0); for i in [a, b] { if let Some(d) = &g.guys[i].anim.doll { if d.t < 0.12 { continue; } if k == 5 && i == a { if let Some(x) = d.body.knee() { knees.push(x as i32); } } n += 1; let (x, y, p, j) = d.body.wrong(); if x > 0.04 || y > 12.0 { bad += 1; if std::env::var("SAY").is_ok() { println!("  {k} man {i} t {:.2} joint {j} by {y:.0} deep {x:.2} hips {:.2} up {}", d.t, d.p[0].z, d.up.is_some()); } } if x > deep.0 { deep = (x, p, d.t); } if y > far.0 { far = (y, j, d.t); } } } }
             println!("drill {k}: {n} frames, {bad} bad, deepest {deep:.3?}, most past a joint {far:.1?} knees {knees:?}"); ok &= n > 60 && bad * 50 <= n; } assert!(ok);
     }

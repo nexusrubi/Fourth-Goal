@@ -9,6 +9,8 @@ extern "C" {
     fn fgClip(on: bool) -> bool;
     fn fgDrop();
     fn fgAlbum();
+    pub fn fgCopy(s: &str);
+    pub fn fgPaste();
 }
 fn store() -> Option<web_sys::Storage> { web_sys::window()?.local_storage().ok()? }
 pub fn kept() -> Option<String> { store()?.get_item("fourth-goal").ok()? }
@@ -29,6 +31,8 @@ pub fn album() { fgAlbum(); }
 #[wasm_bindgen] pub fn fg_hertz(n: u32) { crate::screen::set(n); }
 /// A picture he chose.
 #[wasm_bindgen] pub fn fg_image(b: Vec<u8>) { crate::league::album::give(b); }
+/// What was on the clipboard.
+#[wasm_bindgen] pub fn fg_paste(s: String) { crate::league::board::give(s); }
 /// Sound for the page to play, left and right in turn.
 #[wasm_bindgen] pub fn fg_sound(n: usize) -> Vec<f32> { crate::sound::pull(n) }
 /// What a gamepad is doing now. An empty name means it was pulled out.

@@ -22,4 +22,9 @@ final class Core {
     /** True once when the game wants a picture from the phone. */
     static native boolean album();
     static native void image(byte[] b);
+    /** Text for the clipboard, or null. */
+    static native String copied();
+    /** True once when the game wants what is on the clipboard. */
+    static native boolean paste();
+    static native void pasted(String s);
 }
