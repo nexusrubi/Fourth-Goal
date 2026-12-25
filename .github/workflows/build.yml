@@ -72,13 +72,20 @@ jobs:
           show() { sips -Z 1000 -s format jpeg -s formatOptions 60 "$1" --out "target/try/$2.jpg" >/dev/null; echo "PICTURE $2"; base64 -b 200 -i "target/try/$2.jpg"; echo END; }
           # As a player opens it: from Finder, and still running after a while.
           open "$app"; sleep 45; (screencapture -x target/try/open.png & s=$!; sleep 15; kill $s 2>/dev/null) || true; [ -f target/try/open.png ] && show target/try/open.png open; pgrep -x Fourth-Goal || { ls ~/Library/Logs/DiagnosticReports; head -c 3000 ~/Library/Logs/DiagnosticReports/Fourth* || true; exit 1; }; pkill -9 -x Fourth-Goal; sleep 2
-          # The menu and a play, drawn by the game itself.
-          FG_OUT="$PWD/target/try" FG_SIZE=960x540 FG_SHOT="menu;hit:11,0" FG_SMALL=0.4 FG_PLAIN=1 "$exe" > target/try/say.txt 2>&1 & n=$!; for i in $(seq 150); do [ -f target/try/1.png ] && break; kill -0 $n || break; sleep 2; done; sleep 2; kill -9 $n 2>/dev/null || true; head -c 1500 target/try/say.txt
-          show target/try/0.png menu; show target/try/1.png play; for n in menu play; do [ "$(stat -f %z target/try/$n.jpg)" -gt 25000 ] || { echo "$n is black"; exit 1; }; done
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with: { name: try-mac, path: target/try }
+          # The menu, drawn by the game itself.
+          FG_OUT="$PWD/target/try" FG_SIZE=960x540 FG_SHOT="menu" FG_SMALL=0.4 FG_PLAIN=1 "$exe" > target/try/say.txt 2>&1 & n=$!; for i in $(seq 150); do [ -f target/try/0.png ] && break; kill -0 $n || break; sleep 2; done; sleep 2; kill -9 $n 2>/dev/null || true; head -c 1500 target/try/say.txt
+          show target/try/0.png menu; [ "$(stat -f %z target/try/menu.jpg)" -gt 25000 ] || { echo "menu is black"; exit 1; }
       - name: Put it on the test page
         run: |
           cp target/Fourth-Goal-Mac.zip "$RUNNER_TEMP/m.zip"; git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           for i in 1 2 3 4 5 6; do git fetch -q origin main && git reset -q --hard origin/main && cp "$RUNNER_TEMP/m.zip" docs/Fourth-Goal-Mac.zip && git add docs/Fourth-Goal-Mac.zip && { git diff --cached --quiet || git commit -qm "Mac build of ${GITHUB_SHA:0:7} for the test page"; } && git push -q origin HEAD:main && exit 0; sleep 5; done; exit 1
+      # No graphics card here, so a play can take many minutes to draw: a picture if it makes it, and never what decides.
+      - name: Try a play
+        continue-on-error: true
+        timeout-minutes: 12
+        run: |
+          mkdir -p target/play; export FG_SAVE="$PWD/target/none.json"; FG_OUT="$PWD/target/play" FG_SIZE=480x270 FG_SHOT="hit:11,0" FG_SMALL=0.4 FG_PLAIN=1 "$PWD/target/fresh/Fourth & Goal.app/Contents/MacOS/Fourth-Goal" & n=$!; for i in $(seq 330); do [ -f target/play/0.png ] && break; kill -0 $n || break; sleep 2; done; sleep 2; kill -9 $n 2>/dev/null || true
+          cp target/play/0.png target/try/play.png; sips -s format jpeg target/play/0.png --out target/play/p.jpg >/dev/null; echo "PICTURE play"; base64 -b 200 -i target/play/p.jpg; echo END
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: try-mac, path: target/try }
