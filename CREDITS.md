@@ -4,3 +4,4 @@
 - Announcer by chfox1, CC BY-NC 4.0. Crowd by Quistard, CC BY 3.0. Kick by dersuperanton, CC BY 4.0. All from freesound.org
 - Music by coolrealistic and RokZRooM, CC0
 - Saving replays as video uses OpenH264, Copyright (c) 2013 Cisco Systems, BSD 2-Clause
+- Head from the MakeHuman base mesh, CC0 (makehumancommunity.org)

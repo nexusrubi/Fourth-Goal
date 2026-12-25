@@ -127,6 +127,8 @@ impl Body {
         self.feet = [Foot::Air; 2];
     }
     /// How fast his weight moves over the ground.
+    /// Weight behind him may move him along, but not send him off faster than anyone arrived.
+    pub fn ease(&mut self, most: f32) { let v = flat(self.mean().1); let s = v.length(); if s > most { let off = v * (1.0 - most / s); for l in &mut self.l { l.v -= off; } } }
     pub fn pace(&self) -> f32 { flat(self.mean().1).length() }
     /// How long he has been on the ground.
     pub fn lain(&self) -> f32 { self.down }

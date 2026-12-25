@@ -5,7 +5,7 @@ const W: Color32 = Color32::WHITE;
 /// Which button does this.
 pub fn key(a: Act) -> B { match a {
     Act::Snap => B::South, Act::Away => B::LB, Act::Juke(d) => if d < 0.0 { B::LB } else { B::RB }, Act::Spin => B::East, Act::Stiff => B::South, Act::Truck => B::North, Act::Dive => B::West, Act::Hit => B::RT, Act::Tackle => B::South, Act::Switch => B::East,
-    Act::Catch(Grab::High) => B::North, Act::Catch(Grab::Safe) => B::South, Act::Catch(Grab::Run) => B::West, Act::Call => B::North, Act::Kick => B::South, Act::Throw(k, _) => [B::West, B::South, B::East, B::North, B::RB][(k.max(6) - 6).min(4)] } }
+    Act::Catch(Grab::High) => B::North, Act::Catch(Grab::Safe) => B::South, Act::Catch(Grab::Run) => B::West, Act::Call => B::North, Act::Kick => B::South, Act::Fair => B::North, Act::Throw(k, _) => [B::West, B::South, B::East, B::North, B::RB][(k.max(6) - 6).min(4)] } }
 /// One button as it is printed on the pad: letters in color for one make, shapes for the other.
 pub fn glyph(p: &Painter, c: Pos2, s: f32, b: B, k: Kind, a: f32) {
     let dark = fade(Color32::from_rgb(20, 22, 30), a); let ring = |col: Color32| p.circle(c, s, dark, Stroke::new(s * 0.11, fade(col, a))); let f = s * 0.46;

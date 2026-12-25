@@ -11,6 +11,7 @@ pub mod grip;
 pub mod hud;
 pub mod league;
 pub mod live;
+pub mod kicks;
 pub mod look;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mobile;

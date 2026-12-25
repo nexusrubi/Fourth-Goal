@@ -12,17 +12,17 @@ pub const PARTS: [&str; 8] = ["Jersey", "Numbers", "Number edge", "Sleeve stripe
 /// A team someone made. It takes the place of one of the 32 while it is in the league.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Own { pub city: String, pub name: String, pub ab: String, pub place: String, /** Whose spot it takes. */ pub slot: usize, pub on: bool, pub shell: usize, pub mask: usize, pub band: Option<usize>, pub kits: [[usize; 8]; 2], pub flip: bool,
+pub struct Own { pub city: String, pub name: String, pub ab: String, pub place: String, /** Whose spot it takes. */ pub slot: usize, pub on: bool, pub shell: usize, pub mask: usize, pub band: Option<usize>, pub kits: [[usize; 8]; 2], /** How the stripes on the sleeves and pants are cut, home and away. */ pub cuts: [[usize; 2]; 2], pub flip: bool,
     /** Pictures he brought in, as PNG in base64: everywhere, on the helmet, and at midfield. */ pub pics: [String; 3], /** Used where there is no picture: one of the 32. */ pub mark: usize, /** Built like this team's stadium. */ pub like: usize, pub seats: usize, pub turf: bool, pub men: Vec<Player> }
 impl Default for Own { fn default() -> Own { Own::new(0, 1) } }
 impl Own {
     pub fn new(slot: usize, seed: u32) -> Own {
-        let mut o = Own { city: "Legend City".into(), name: "Kings".into(), ab: "LGC".into(), place: "Legend Field".into(), slot, on: true, shell: 5, mask: 7, band: None, kits: [[5, 7, 0, 7, 0, 7, 5, 5], [0, 5, 7, 7, 5, 5, 7, 5]], flip: false, pics: Default::default(), mark: slot, like: slot, seats: 5, turf: true, men: vec![] };
+        let mut o = Own { city: "Legend City".into(), name: "Kings".into(), ab: "LGC".into(), place: "Legend Field".into(), slot, on: true, shell: 5, mask: 7, band: None, kits: [[5, 7, 0, 7, 0, 7, 5, 5], [0, 5, 7, 7, 5, 5, 7, 5]], cuts: [[0, 1]; 2], flip: false, pics: Default::default(), mark: slot, like: slot, seats: 5, turf: true, men: vec![] };
         if let Some(l) = roster::base().get(slot) { o.men = l.iter().enumerate().map(|(i, p)| { let (first, last) = named(seed.wrapping_add(i as u32 * 131)); let mut p = Player { first, last, tone: String::new(), ..p.clone() }; p.years = p.years.min(12); p }).collect(); } o
     }
     pub fn full(&self) -> String { format!("{} {}", self.city, self.name) }
     pub fn team(&self) -> Team {
-        let b = &base()[self.slot]; let l = &base()[self.like.min(31)]; let k = |k: usize| { let c = self.kits[k].map(paint); Kit { jersey: c[0], num: c[1], edge: c[2], sleeve: [c[3], c[4]], pants: c[5], stripe: c[6], socks: c[7] } };
+        let b = &base()[self.slot]; let l = &base()[self.like.min(31)]; let k = |k: usize| { let c = self.kits[k].map(paint); Kit { jersey: c[0], num: c[1], edge: c[2], sleeve: [c[3], c[4]], pants: c[5], stripe: c[6], socks: c[7], cut: self.cuts[k].map(|c| c.min(5)) } };
         let pic = |i: usize| (!self.pics[i].is_empty()).then(|| base64::engine::general_purpose::STANDARD.decode(&self.pics[i]).ok()).flatten().map(|v| &*v.leak()); let main = pic(0);
         Team { ab: self.ab.clone(), city: self.city.clone(), name: self.name.clone(), conf: b.conf, div: b.div, shell: paint(self.shell), band: self.band.map(paint), mask: paint(self.mask), home: k(0), away: k(1), flip: self.flip, place: self.place.clone(), roof: l.roof, board: l.board, turf: self.turf, decks: l.decks, seats: paint(self.seats), rate: rate_of(&self.men), pics: [main, pic(1).or(main), pic(2).or(main)], mark: self.mark.min(31), like: self.like.min(31), own: true }
     }

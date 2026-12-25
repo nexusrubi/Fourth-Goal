@@ -65,7 +65,13 @@ void main(){ int part=int(round(aN.w*127.)); vPart=part; vR=aP; vec3 n=normalize
  if(part==6) p+=n*(.006+.004*max(uBuff,0.)); if(part==8) p+=n*.0035; if(part==3&&p.z>.46) p-=n*.006*smoothstep(.46,.50,p.z); if(part==10||part==11){ p.z-=.013; p+=n*.004; } if(part==11) p.y-=.075*uHeft; if(part==21){ p.y-=.05*uHeft; }
  mat4 m=bone(aJ.x)*aW.x; if(aW.y>0.)m+=bone(aJ.y)*aW.y; if(aW.z>0.)m+=bone(aJ.z)*aW.z; if(aW.w>0.)m+=bone(aJ.w)*aW.w;
  vec4 w=m*vec4(p,1.); vW=w.xyz; vN=mat3(m)*n; vX=normalize(m[0].xyz); vZ=normalize(m[2].xyz); gl_Position=uVP*vec4(w.xyz,1.); }";
+/// Players in flat colours, for test machines without a graphics chip: they take minutes over the real one.
+const MAN_PLAIN: &str = "
+in vec3 vR; in vec3 vRN; in vec3 vW; in vec3 vN; in vec2 vU; flat in int vPart; in float vA; in vec3 vX; in vec3 vZ; out vec4 o; uniform vec4 uCol[32];
+void main(){ vec3 c=vPart==0?uCol[0].rgb:vPart==2?uCol[5].rgb:vPart==3?uCol[8].rgb:vPart==15?uCol[10].rgb:uCol[15].rgb; o=vec4(c*(.45+.55*max(dot(normalize(vN),vec3(-.4,-.5,.77)),0.)),1.); }";
 const MAN_F: &str = "
+#define EX .0293
+#define EZ 1.8189
 in vec3 vR; in vec3 vRN; in vec3 vW; in vec3 vN; in vec2 vU; flat in int vPart; in float vA; in vec3 vX; in vec3 vZ; uniform int uOpen; out vec4 o;
 uniform vec4 uCol[32]; uniform sampler2D uAtlas; uniform sampler2D uHead; uniform sampler2D uLogo; uniform int uNum; uniform int uName[14]; uniform int uLen; uniform float uFlip; uniform float uFine; uniform float uBump; uniform float uBuffF;
 float hash(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
@@ -97,7 +103,14 @@ void main(){
  if(vPart==0){ c=uCol[0].rgb; r=.93;
    // along the sleeve: 0 at the shoulder, up toward the cuff
    float arm=vU.x*.3; float sleeve=smoothstep(.012,.022,arm);
-   if(sleeve>0.){ c=mix(c,uCol[3].rgb,line(arm,.052,.072)*sleeve); c=mix(c,uCol[4].rgb,line(arm,.077,.087)*sleeve); c=mix(c,uCol[3].rgb,line(arm,.092,.110)*sleeve); }
+   if(sleeve>0.){ int cut=int(uCol[3].a+.5); vec3 a1=uCol[3].rgb,a2=uCol[4].rgb; float ro=vU.y;
+     if(cut==0){ c=mix(c,a1,line(arm,.052,.072)*sleeve); c=mix(c,a2,line(arm,.077,.087)*sleeve); c=mix(c,a1,line(arm,.092,.110)*sleeve); }
+     else if(cut==1){ // a thick band between two rows of sewn blocks
+       vec3 bk=uCol[9].rgb; float rows=line(arm,.030,.042)+line(arm,.074,.086); float k=atan(p.y-.012,p.z-1.55+(ax-.17)*.55)*15.; float gap=smoothstep(.055,.055+fwidth(k)*.8+1e-4,.5-abs(fract(k)-.5)); c=mix(c,uCol[0].rgb,line(arm,.026,.112)*sleeve);
+       c=mix(c,bk*(1.-.10*step(.5,fract(arm*900.))*near),rows*gap*sleeve); c=mix(c,a1,line(arm,.047,.069)*sleeve); float th=line(arm,.0478,.0488)+line(arm,.0672,.0682); c*=1.-.30*th*near*step(.4,fract(k*6.)); }
+     else if(cut==2){ for(int i=0;i<3;i++){ float q=.038+float(i)*.019; c=mix(c,i==1?a2:a1,line(arm,q,q+.012)*sleeve); } }
+     else if(cut==3){ c=mix(c,a2,line(arm,.042,.088)*sleeve); c=mix(c,a1,line(arm,.049,.081)*sleeve); }
+     else if(cut==4){ c=mix(c,a1,smoothstep(.070,.0705,arm)*sleeve); c=mix(c,a2,line(arm,.064,.0705)*sleeve); } }
    if(ax<.19){ bool front=vRN.y<0.; vec2 q; float h; if(front){ q=vec2(p.x,p.z-1.375); h=.225; } else { q=vec2(-p.x,p.z-1.345); h=.27; }
      // Viewed from the front his left is on the right.
      vec2 g=number(q/h,.70); c=mix(c,uCol[2].rgb,g.y); c=mix(c,uCol[1].rgb,g.x); num=max(g.x,g.y); r=mix(r,.62,num); float ed=g.x*(1.-g.x)*4.; c*=1.-.28*ed*near; vec2 tw=q*vec2(900.,900.); c*=1.-.07*near*uFine*num*step(.5,fract((tw.x+tw.y)*.35)); vec2 gu=vec2(dFdx(g.y),dFdy(g.y)); float rim=smoothstep(.05,.45,g.y)*(1.-smoothstep(.55,.95,g.y)); c*=1.-.30*rim*near; n=normalize(n+(cross(dFdy(vW),n)*gu.x+cross(n,dFdx(vW))*gu.y)*rim*30.*near);
@@ -116,10 +129,18 @@ void main(){
    
    BUMP(shirt) ao=mix(1.,clamp(.62+cav*48.,0.,1.),.62); float sw=smoothstep(.45,.8,noise(p.xz*9.))*exp(-pow((ax-.17)/.05,2.))*exp(-pow((p.z-1.40)/.07,2.)); c*=1.-.22*sw; }
  else if(vPart==1||vPart==8){ c=uCol[3].rgb; r=.8; float rib=sin((vPart==1?atan(p.y,p.x)*120.:p.y*900.)); c*=1.-.10*rib*near; }
- else if(vPart==2){ c=uCol[5].rgb; r=.42; float out1=smoothstep(.6,.85,vRN.x*s); float t=atan(vRN.y,vRN.x*s); float la=atan(p.y+.006-.030*smoothstep(.75,.55,p.z),ax-mix(.146,.118,smoothstep(.6,1.05,p.z))); float st=line(la,-.27,.27); c=mix(c,uCol[6].rgb,st);
+ else if(vPart==2){ c=uCol[5].rgb; r=.42; float out1=smoothstep(.6,.85,vRN.x*s); float t=atan(vRN.y,vRN.x*s); float la=atan(p.y+.006-.030*smoothstep(.75,.55,p.z),ax-mix(.146,.118,smoothstep(.6,1.05,p.z))); float st=0.; { int cut=int(uCol[5].a+.5); float x=abs(la)/.36; vec3 m1=uCol[6].rgb,m2=uCol[30].rgb,m3=uCol[31].rgb; float w=fwidth(x)*.7+1e-5;
+     #define UPTO(E) (1.-smoothstep(E-w,E+w,x))
+     if(cut==0){ st=UPTO(.75); c=mix(c,m1,st); }
+     else if(cut==1){ st=UPTO(.98); c=mix(c,m2,st); c=mix(c,m3,UPTO(.74)); c=mix(c,m1,UPTO(.55)); }
+     else if(cut==2){ st=UPTO(1.05); c=mix(c,m3,st); c=mix(c,m2,UPTO(.86)); c=mix(c,m3,UPTO(.66)); c=mix(c,m1,UPTO(.44)); }
+     else if(cut==3){ st=UPTO(.80); c=mix(c,m1,st-UPTO(.28)); }
+     else if(cut==4){ st=UPTO(1.05); c=mix(c,m2,st); c=mix(c,m1,UPTO(.88)); }
+     // Open mesh round the back of the legs
+     float ms=(1.-st)*smoothstep(-.25,.05,vRN.y)*step(p.z,1.0); if(ms>0.){ float hh=knit(p,vRN,150.)*ms; c*=1.-.42*hh; DENT(-hh*.0012,1.) } }
    float wv=knit(p,vRN,300.); c*=1.-.20*wv*uFine; DENT(-wv*.0008,1.2) vec2 tw=vec2((p.x+p.y+p.z)*620.,0.); c*=1.-.07*near*step(.5,fract(tw.x));
    // Sewn edges beside the stripe, a seam down the inside, the fly, and the hem over the knee
-   float sm=max(sewn((abs(la)-.33)*.09,p.z)*step(p.z,1.07),max(sewn(p.y-.012,p.z)*step(vRN.x*s,-.6),sewn(p.x-.004,p.z)*step(vRN.y,0.)*step(.955,p.z)))*near; c*=1.-.34*sm; DENT(-sm*.0015,1.) float hem=line(p.z,.522,.524)+line(p.z,.530,.532); c*=1.-.35*hem*near;
+   float sm=max(sewn((abs(la)-.40)*.09,p.z)*step(p.z,1.07),max(sewn(p.y-.012,p.z)*step(vRN.x*s,-.6),sewn(p.x-.004,p.z)*step(vRN.y,0.)*step(.955,p.z)))*near; c*=1.-.34*sm; DENT(-sm*.0015,1.) float hem=line(p.z,.522,.524)+line(p.z,.530,.532); c*=1.-.35*hem*near;
    float knee=1.-smoothstep(.035,.085,length(vec2((ax-.150)*.9,(p.z-.62)*.8))); if(vRN.y<0.) tilt(n,vec3(0.,0.,(p.z-.62)*1.0*knee)); 
    BUMP(pant) }
  else if(vPart==3){ c=uCol[8].rgb; r=.8; if(p.z>.40&&uCol[25].a>0.) c=uCol[25].rgb; { float ra=atan(p.y-.02,ax-mix(.187,.170,smoothstep(.15,.40,p.z)))*22.; float rb=.5+.5*sin(ra*1.)*(1.-smoothstep(.4,1.6,fwidth(ra))); c*=1.-.16*near*rb; DENT(rb*.0010,near) } c=mix(c,vec3(.93),step(p.z,.225)); }
@@ -132,8 +153,16 @@ void main(){
      else if(k==4){ c=mix(c,g2,smoothstep(.62,.76,ax)); }
      else if(k==5){ r=.16; m=.95; c=mix(c,vec3(.95),.15); c=mix(c,g2,rib); }
      else if(k==6){ vec2 h=vec2(p.x*s*42.,p.y*42.); vec2 f=fract(h)-.5; float pd=smoothstep(.42,.30,max(abs(f.x),abs(f.y))); c=mix(g2,c,pd); tilt(n,vec3(f.x,f.y,0.)*pd*1.1*step(ax,.74)); r=.4; }
-     else if(k==7){ float bolt=abs(p.y+.004+.012*sign(sin(ax*140.))); c=mix(c,g2,step(bolt,.007)); } } } else if(vPart==5||vPart==7){ bool skin=true; vec3 sk=uCol[15].rgb; vec3 base=vec3(.522,.337,.255); vec3 t=vPart==7?texture(uHead,vec2(vU.x,1.-vU.y)).rgb:base; vec3 d=t/base; if(vPart==7&&uCol[15].a<.5){ vec2 e=vU; float bar=step(.345,1.-e.y)*0.; if(e.y<.39&&e.y>.345&&((e.x>.11&&e.x<.21)||(e.x>.29&&e.x<.39))) d=vec3(1.); }
-   float keep=vPart==7?smoothstep(.75,.35,min(d.r,min(d.g,d.b)))+smoothstep(1.4,1.9,d.b):0.; c=mix(sk*mix(vec3(1.),d,.85),t,clamp(keep,0.,1.)); r=.46;
+     else if(k==7){ float bolt=abs(p.y+.004+.012*sign(sin(ax*140.))); c=mix(c,g2,step(bolt,.007)); } } } else if(vPart==5||vPart==7){ bool skin=true; vec3 sk=uCol[15].rgb; c=sk; r=.46; vec3 fur=mix(vec3(.050,.034,.025),uCol[24].rgb,.16*uCol[24].a);
+   if(vPart==7&&vU.x>.99&&vU.y>.99){ // his eyes: the white, the iris with its rays and dark rim, the pupil, and the lid's shadow
+     vec2 e=vec2(p.x-s*EX,p.z-EZ); float d=length(e), a=atan(e.y,e.x), w=max(fwidth(d),.0002); vec3 wh=mix(vec3(.86,.83,.80),vec3(.74,.56,.50),smoothstep(.006,.015,d)*(.6+.4*noise(e*900.)));
+     vec3 ir=uCol[29].rgb*(.65+.9*smoothstep(.0052,.0026,d)*(.55+.45*noise(vec2(a*9.,d*300.)))); ir*=1.-.72*smoothstep(.0046,.0060,d); c=mix(ir,wh,smoothstep(.0060-w,.0062+w,d)); c=mix(vec3(.012),c,smoothstep(.0024-w,.0024+w,d)); c*=mix(1.,.34,smoothstep(.0030,.0085,e.y)); r=.10; skin=false; }
+   else if(vPart==7){ vec3 t=texture(uHead,vec2(vU.x,1.-vU.y)).rgb; float tone=t.r*2.; c=sk*mix(vec3(tone),vec3(1.+(tone-1.)*.7,tone,1.+(tone-1.)*1.15),.8); float up=smoothstep(EZ-.020,EZ-.017,p.z)*smoothstep(-.066,-.07,p.y);
+     c=mix(c,mix(c*vec3(.84,.68,.67),vec3(.46,.27,.25),.18),t.b*.75); r=mix(.48,.36,t.b); float h=mix(t.g*uCol[29].a,t.g,up); c=mix(c,fur,clamp(h*.92,0.,.94)); r=mix(r,.7,h);
+     // blood under the skin: nose, cheeks and ears
+     float bl=exp(-dot(vec2(ax-.040,p.z-EZ+.030),vec2(ax-.040,p.z-EZ+.030))*2600.)*.6+exp(-pow((p.z-1.777)/.011,2.)-pow(ax/.017,2.))*.8*step(p.y,-.12)+smoothstep(.076,.084,ax)*.7*step(1.75,p.z); c*=mix(vec3(1.),vec3(1.07,.90,.88),bl*.8);
+     if(uCol[15].a>.5&&p.y<-.05){ vec2 q=vec2(ax-.0315,p.z-(EZ-.0225)+.10*(ax-.0315)); q+=(vec2(noise(p.xz*700.),noise(p.zx*700.+7.))-.5)*.0022; float k=length(max(abs(q)-vec2(.0125,.0021),0.))-.0016; float ink=smoothstep(.0009,-.0006,k)*(.86+.14*noise(p.xz*1500.)); c=mix(c,vec3(.022),ink); r=mix(r,.6,ink); }
+     float po=noise(p.xz*vec2(1700.,1500.)+p.y*900.); tilt(n,vec3(po-.5,0.,noise(p.zx*1600.+3.)-.5)*.10*near); }
    if(vPart==5){ vec4 sl=p.x>0.?uCol[16]:uCol[17]; float st=(ax-.18)*.838-(p.z-1.58)*.546; int sk2=int(sl.a+.5); bool on=sk2>0&&!(sk2==2&&st>.235)&&!(sk2==3&&st<.300); if(on){ vec3 b2=uCol[28].rgb; c=sl.rgb; float ang=atan((p.z-1.58)*.838+(ax-.18)*.546,p.y);
      if(sk2==4) c=mix(c,b2,step(.5,fract(st*14.))); else if(sk2==5){ float f=noise(vec2(st*42.,ang*3.)); c=mix(c,b2,step(.50,f)); c=mix(c,sl.rgb*.45,step(.64,noise(vec2(st*36.+5.,ang*2.7)))); }
      else if(sk2==6) c=mix(c,b2,smoothstep(.10,.50,st)); else if(sk2==7){ vec2 h=vec2(st*46.,ang*3.2); h.x+=.5*step(.5,fract(h.y*.5)); vec2 f=fract(h)-.5; float pd=smoothstep(.46,.30,length(f))*smoothstep(.16,.19,st)*smoothstep(.40,.37,st); c=mix(c,mix(c,b2,.35),pd); n=normalize(n+vN*pd*.4+vX*f.x*pd*.5); }
@@ -336,7 +365,7 @@ impl Gfx {
         let st = tex(SH, SH, glow::DEPTH_COMPONENT24, glow::DEPTH_COMPONENT, glow::UNSIGNED_INT, glow::LINEAR)?; gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_COMPARE_MODE, glow::COMPARE_REF_TO_TEXTURE as i32); gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_COMPARE_FUNC, glow::LEQUAL as i32);
         let was = crate::gfx::screen(gl);
         let sf = gl.create_framebuffer()?; gl.bind_framebuffer(glow::FRAMEBUFFER, Some(sf)); gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::DEPTH_ATTACHMENT, glow::TEXTURE_2D, Some(st), 0); gl.draw_buffers(&[glow::NONE]); gl.read_buffer(glow::NONE); gl.bind_framebuffer(glow::FRAMEBUFFER, was);
-        let g = Gfx { men: prog(gl, MAN_V, MAN_F)?, sun: prog(gl, MAN_V, SUN_F)?, world: prog(gl, WORLD_V, WORLD_F)?, sky: prog(gl, FULL_V, SKY_F)?, ball: prog(gl, BALL_V, BALL_F)?, blit: prog(gl, FULL_V, BLIT_F)?, ring: prog(gl, RING_V, RING_F)?, lods, helms, few, at: Default::default(), bones, atlas: image(gl, include_bytes!("../assets/atlas.png")).ok_or("atlas")?, head: image(gl, include_bytes!("../assets/head.jpg")).ok_or("head")?, turn: 0, logos: vec![None; 96], place: None, balls: world_mesh(gl, &b)?, empty: gl.create_vertex_array()?, shadow: (sf, st), target: None, rig };
+        let g = Gfx { men: prog(gl, MAN_V, if std::env::var("FG_PLAIN").is_ok() { MAN_PLAIN } else { MAN_F })?, sun: prog(gl, MAN_V, SUN_F)?, world: prog(gl, WORLD_V, WORLD_F)?, sky: prog(gl, FULL_V, SKY_F)?, ball: prog(gl, BALL_V, BALL_F)?, blit: prog(gl, FULL_V, BLIT_F)?, ring: prog(gl, RING_V, RING_F)?, lods, helms, few, at: Default::default(), bones, atlas: image(gl, include_bytes!("../assets/atlas.png")).ok_or("atlas")?, head: image(gl, include_bytes!("../assets/head.jpg")).ok_or("head")?, turn: 0, logos: vec![None; 96], place: None, balls: world_mesh(gl, &b)?, empty: gl.create_vertex_array()?, shadow: (sf, st), target: None, rig };
         gl.bind_vertex_array(None); Ok(g)
     } }
     unsafe fn size(&mut self, gl: &glow::Context, w: i32, h: i32, most: i32) -> Result<(), String> {

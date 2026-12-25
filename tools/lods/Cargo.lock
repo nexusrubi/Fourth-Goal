@@ -899,7 +899,7 @@ dependencies = [
 
 [[package]]
 name = "fourth-goal"
-version = "1.0.9"
+version = "1.0.12"
 dependencies = [
  "base64",
  "dirs",

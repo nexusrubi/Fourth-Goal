@@ -1,7 +1,7 @@
 //! The playbook, and how good each man is.
 use crate::roster::Player;
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Kind { Pass, /** How far right of the ball the hole is, in yards. */ Run(f32), Punt, Kick }
+pub enum Kind { Pass, /** How far right of the ball the hole is, in yards. */ Run(f32), Punt, Kick, Kickoff }
 /// Spots and routes are in yards from the ball: right, then upfield. In order: left receiver, right receiver, slot, tight end, back.
 pub struct Play { pub name: &'static str, pub kind: Kind, pub gun: bool, pub set: [(f32, f32); 5], pub go: [&'static [(f32, f32)]; 5] }
 const SPREAD: [(f32, f32); 5] = [(-19.0, -0.6), (19.0, -0.6), (-9.0, -1.4), (4.9, -0.6), (1.9, -5.2)];
@@ -21,8 +21,8 @@ pub const PLAYS: [Play; 12] = [
     Play { name: "Counter", kind: Kind::Run(-3.6), gun: false, set: EYE, go: [&[], &[], &[], &[], &[]] },
     Play { name: "Power", kind: Kind::Run(3.4), gun: false, set: EYE, go: [&[], &[], &[], &[], &[]] },
 ];
-pub static PUNT: Play = Play { name: "Punt", kind: Kind::Punt, gun: true, set: SPREAD, go: [&[], &[], &[], &[], &[]] };
-pub static KICK: Play = Play { name: "Field Goal", kind: Kind::Kick, gun: true, set: [(-5.2, -0.6), (5.2, -0.6), (-6.4, -1.4), (4.0, -0.6), (6.4, -1.4)], go: [&[], &[], &[], &[], &[]] };
+pub const PUNT: Play = Play { name: "Punt", kind: Kind::Punt, gun: true, set: SPREAD, go: [&[], &[], &[], &[], &[]] };
+pub const KICK: Play = Play { name: "Field Goal", kind: Kind::Kick, gun: true, set: [(-5.2, -0.6), (5.2, -0.6), (-6.4, -1.4), (4.0, -0.6), (6.4, -1.4)], go: [&[], &[], &[], &[], &[]] };
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Cover { Two, Three, Man, Blitz, Goal }
 pub const COVERS: [(&str, &str, Cover); 5] = [("Cover 2", "Two deep, safe against the deep ball", Cover::Two), ("Cover 3", "Three deep, balanced", Cover::Three), ("Man", "Everyone takes a man", Cover::Man), ("Blitz", "Send the house at the quarterback", Cover::Blitz), ("Goal Line", "Stack the box and stop the run", Cover::Goal)];

@@ -36,7 +36,7 @@ jobs:
           xcrun simctl boot "$id"; xcrun simctl bootstatus "$id" -b
           xcrun simctl install "$id" target/sim/FourthGoal.app
           # No graphics chip here, so the 3D picture is drawn small.
-          export SIMCTL_CHILD_FG_TELL=1 SIMCTL_CHILD_FG_SMALL=0.2
+          export SIMCTL_CHILD_FG_TELL=1 SIMCTL_CHILD_FG_SMALL=0.2 SIMCTL_CHILD_FG_PLAIN=1
           xcrun simctl launch --stdout="$PWD/target/try/out.txt" --stderr="$PWD/target/try/err.txt" "$id" $app
           pic() { xcrun simctl io "$id" screenshot "target/try/$1.png"; sips -Z 1000 -s format jpeg -s formatOptions 60 "target/try/$1.png" --out "target/try/$1.jpg" >/dev/null; echo "PICTURE $1"; base64 -b 200 -i "target/try/$1.jpg"; echo END; }
           say() { xcrun simctl spawn "$id" notifyutil -p "app.fourthgoal.try.$1"; sleep "$2"; }
@@ -66,14 +66,14 @@ jobs:
         with: { path: "~/.cargo/registry\ntarget/*/release", key: "${{ runner.os }}-${{ github.job }}-${{ hashFiles('Cargo.lock') }}" }
       - run: mac/build.sh
       - name: Try it
-        timeout-minutes: 7
+        timeout-minutes: 10
         run: |
           mkdir -p target/try target/fresh; ditto -x -k target/Fourth-Goal-Mac.zip target/fresh; export FG_SAVE="$PWD/target/none.json"; app="$PWD/target/fresh/Fourth & Goal.app"; exe="$app/Contents/MacOS/Fourth-Goal"
           show() { sips -Z 1000 -s format jpeg -s formatOptions 60 "$1" --out "target/try/$2.jpg" >/dev/null; echo "PICTURE $2"; base64 -b 200 -i "target/try/$2.jpg"; echo END; }
           # As a player opens it: from Finder, and still running after a while.
           open "$app"; sleep 45; (screencapture -x target/try/open.png & s=$!; sleep 15; kill $s 2>/dev/null) || true; [ -f target/try/open.png ] && show target/try/open.png open; pgrep -x Fourth-Goal || { ls ~/Library/Logs/DiagnosticReports; head -c 3000 ~/Library/Logs/DiagnosticReports/Fourth* || true; exit 1; }; pkill -9 -x Fourth-Goal; sleep 2
           # The menu and a play, drawn by the game itself.
-          FG_OUT="$PWD/target/try" FG_SIZE=960x540 FG_SHOT="menu;hit:11,0" FG_SMALL=0.5 "$exe" > target/try/say.txt 2>&1 & n=$!; for i in $(seq 90); do [ -f target/try/1.png ] && break; kill -0 $n || break; sleep 2; done; sleep 2; kill -9 $n 2>/dev/null || true; head -c 1500 target/try/say.txt
+          FG_OUT="$PWD/target/try" FG_SIZE=960x540 FG_SHOT="menu;hit:11,0" FG_SMALL=0.4 FG_PLAIN=1 "$exe" > target/try/say.txt 2>&1 & n=$!; for i in $(seq 150); do [ -f target/try/1.png ] && break; kill -0 $n || break; sleep 2; done; sleep 2; kill -9 $n 2>/dev/null || true; head -c 1500 target/try/say.txt
           show target/try/0.png menu; show target/try/1.png play; for n in menu play; do [ "$(stat -f %z target/try/$n.jpg)" -gt 25000 ] || { echo "$n is black"; exit 1; }; done
       - uses: actions/upload-artifact@v4
         if: always()

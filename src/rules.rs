@@ -1,13 +1,15 @@
 //! Whistles, downs, points and the clock.
-use crate::{body::*, book::*, play::*, stadium::YD};
+use crate::{body::*, book::*, kicks::Must, play::*, stadium::YD};
 impl Game {
     pub fn note_catch(&mut self, i: usize) { let g = &self.guys[i]; if g.me { match g.who.pos.as_str() { "RB" => self.stat[3] += 1, _ => self.stat[0] += 1 } self.worth += 3.0; } if self.guys[5].me && self.guys[5].off { self.stat[0] += 1; self.worth += 1.0; } }
     /// The play is over. `y` is where the ball was, or nothing for an incomplete pass.
     pub fn whistle(&mut self, y: Option<f32>, inc: bool) {
-        if self.phase != Phase::Live { return; } self.phase = Phase::Dead(0.0); self.ev.push(Ev::Whistle); let hold = self.holder(); let kept = hold.is_none_or(|h| self.guys[h].off); let at = y.map_or(self.at, |y| (y / YD + 50.0).clamp(0.0, 100.0)); let from = self.at; let yards = (at - from).round() as i32; self.stop = inc;
+        if self.phase != Phase::Live { return; } let was = self.must.take(); if self.special() && inc { if was == Some(Must::Point) { self.must = was; self.kicked(false); } else { self.rest(35.0, "Touchback"); } return; } self.phase = Phase::Dead(0.0); self.ev.push(Ev::Whistle); let hold = self.holder(); let kept = hold.is_none_or(|h| self.guys[h].off); let at = y.map_or(self.at, |y| (y / YD + 50.0).clamp(0.0, 100.0)); let from = self.at; let yards = (at - from).round() as i32; self.stop = inc;
         if inc { self.down += 1; self.say = "Incomplete".into(); }
+        else if let (Some(b), false) = (self.boot, kept) { let far = ((b.from - y.unwrap_or(b.from)) / YD).round().max(0.0) as i32; let spot = if at >= 100.0 { 20.0 } else { (100.0 - at).max(1.0) }; self.say = if at >= 100.0 { "Touchback".into() } else { format!("{}, {far} yard return", hold.map_or(String::new(), |h| self.guys[h].who.last.clone())) }; if let Some(i) = self.down_by { self.ev.push(Ev::Tackle(i)); } if let Some(h) = hold { if self.guys[h].me { self.worth += far as f32 * 0.15; } } self.next = Some((1 - self.has, spot, true)); self.stop = true; self.end_down(); return; }
+        else if self.boot.is_some_and(|b| b.held) { self.ev.push(Ev::Over); self.say = "Kicking team recovers".into(); self.next = Some((self.has, at.clamp(1.0, 99.0), true)); self.stop = true; self.end_down(); return; }
         else if !kept { self.ev.push(Ev::Over); let spot = (100.0 - at).max(1.0); let spot = if at >= 100.0 { 20.0 } else { spot }; self.say = match hold { Some(h) if self.thrown && !self.caught => format!("Intercepted by {}", self.guys[h].who.last), _ => "Turnover".into() }; self.next = Some((1 - self.has, spot, true)); self.stop = true; self.end_down(); return; }
-        else if at <= 0.0 { self.ev.push(Ev::Safety); self.pts[1 - self.has] += 2; self.say = "Safety".into(); self.next = Some((1 - self.has, 45.0, true)); self.stop = true; self.end_down(); return; }
+        else if at <= 0.0 { self.ev.push(Ev::Safety); self.pts[1 - self.has] += 2; self.say = "Safety".into(); self.must = Some(Must::Kickoff); self.next = Some((self.has, 20.0, true)); self.stop = true; self.end_down(); return; }
         else {
             let sack = hold == Some(5) && self.play.kind == Kind::Pass && !self.caught && at < from; if let Some(i) = self.down_by { self.ev.push(if sack { Ev::Sack(i) } else { Ev::Tackle(i) }); if self.guys[i].me && !self.guys[i].off { self.stat[0] += 1; self.worth += 1.5; let p = self.guys[i].who.pos.clone(); if at < from && matches!(p.as_str(), "DE" | "LB") { self.stat[1] += 1; self.worth += 2.0; if sack { self.stat[2] += 1; self.worth += 5.0; } } } }
             self.book(yards); self.at = at.clamp(0.5, 99.5); self.gain -= at - from; let first = self.gain <= 0.0; if first { self.down = 1; self.gain = 10f32.min(100.0 - self.at); } else { self.down += 1; }
@@ -17,11 +19,10 @@ impl Game {
     /// Yards for the man being played.
     fn book(&mut self, yards: i32) { let y = yards.max(0) as u32; if let Some(h) = self.holder() { let g = &self.guys[h]; if g.me && g.off { match g.who.pos.as_str() { "RB" if self.caught => self.stat[4] += y, "RB" => { self.stat[0] += 1; self.stat[1] += y; } "WR" | "TE" => { self.stat[2] += y; self.stat[4] = self.stat[4].max(y); } _ => {} } self.worth += y as f32 * 0.22; } } if self.caught && self.guys[5].me { self.stat[2] += y; self.worth += y as f32 * 0.14; } }
     pub fn score_td(&mut self, h: usize) {
-        let off = self.guys[h].off; let side = if off { self.has } else { 1 - self.has }; self.phase = Phase::Dead(0.0); self.ev.push(Ev::Touchdown); self.stop = true; if off { let y = (100.0 - self.at).round() as i32; self.book(y); } if self.guys[h].me { let k = match self.guys[h].who.pos.as_str() { "RB" => 2, "CB" | "S" => 4, _ => 3 }; self.stat[k] += 1; self.worth += 10.0; } if self.caught && off && self.guys[5].me { self.stat[3] += 1; self.worth += 7.0; }
-        let xp = self.dice() < 0.95; self.pts[side] += 6 + xp as u32; self.say = format!("Touchdown {}", self.guys[h].who.last); self.next = Some((1 - side, 35.0, true)); self.end_down();
+        let off = self.guys[h].off; let side = if off { self.has } else { 1 - self.has }; self.must = None; self.phase = Phase::Dead(0.0); self.ev.push(Ev::Touchdown); self.stop = true; if off { let y = (100.0 - self.at).round() as i32; self.book(y); } if self.guys[h].me { let k = match self.guys[h].who.pos.as_str() { "RB" => 2, "CB" | "S" => 4, _ => 3 }; self.stat[k] += 1; self.worth += 10.0; } if self.caught && off && self.guys[5].me { self.stat[3] += 1; self.worth += 7.0; }
+        let xp = self.dice() < 0.95; self.pts[side] += 6; let lead = self.pts[side] as i32 - self.pts[1 - side] as i32; let kick = side == self.mine && self.steal.is_none() && !self.moss && !(self.quarter >= 5 || self.quarter == 4 && self.clock <= 0.0 && lead > 0); if !kick { self.pts[side] += xp as u32; } self.say = format!("Touchdown {}", self.guys[h].who.last); self.must = Some(if kick { Must::Point } else { Must::Kickoff }); self.next = Some((side, if kick { 85.0 } else { 35.0 }, true)); self.end_down();
     }
-    pub fn kicked(&mut self, good: bool) { if self.phase != Phase::Live { return; } self.phase = Phase::Dead(0.0); self.ev.push(Ev::Good(good)); self.stop = true; let far = (100.0 - self.at + 17.0).round(); if good { self.pts[self.has] += 3; } self.say = format!("{far} yard field goal is {}", if good { "good" } else { "no good" }); self.next = Some((1 - self.has, if good { 35.0 } else { (100.0 - self.at + 7.0).clamp(20.0, 99.0) }, true)); self.end_down(); }
-    pub fn punted(&mut self, y: f32) { if self.phase != Phase::Live { return; } self.phase = Phase::Dead(0.0); let at = y / YD + 50.0; let far = (at - self.at).round(); self.say = format!("{far} yard punt"); self.stop = true; self.next = Some((1 - self.has, if at >= 99.0 { 20.0 } else { (100.0 - at).max(2.0) }, true)); self.end_down(); }
+    pub fn kicked(&mut self, good: bool) { if self.phase != Phase::Live { return; } let point = self.must.take() == Some(Must::Point); self.phase = Phase::Dead(0.0); self.ev.push(Ev::Good(good)); self.stop = true; if point { self.pts[self.has] += good as u32; self.say = format!("Extra point is {}", if good { "good" } else { "no good" }); self.must = Some(Must::Kickoff); self.next = Some((self.has, 35.0, true)); self.end_down(); return; } let far = (100.0 - self.at + 17.0).round(); if good { self.pts[self.has] += 3; } self.say = format!("{far} yard field goal is {}", if good { "good" } else { "no good" }); if good { self.must = Some(Must::Kickoff); } self.next = Some(if good { (self.has, 35.0, true) } else { (1 - self.has, (100.0 - self.at + 7.0).clamp(20.0, 99.0), true) }); self.end_down(); }
     fn end_down(&mut self) { if self.clock <= 0.0 { self.clock = 0.0; } }
     /// On to the next one, once everyone has seen how this one ended.
     pub fn advance(&mut self) {
@@ -30,26 +31,28 @@ impl Game {
         if !self.stop { let run = if self.quarter % 2 == 0 && self.clock < 60.0 { 6.0 } else { 17.0 }; self.clock = (self.clock - run).max(0.0); }
         self.play_clock = 25.0; let tied = self.pts[0] == self.pts[1];
         if self.quarter >= 5 && !tied { self.finish(); return; }
-        if self.clock <= 0.0 {
+        if self.clock <= 0.0 && self.must != Some(Must::Point) {
             self.ev.push(Ev::Quarter(self.quarter)); if self.quarter >= 4 && !tied { self.finish(); return; }
-            self.quarter += 1; self.clock = self.length; if self.quarter == 3 || self.quarter >= 5 { self.has = if self.quarter == 3 { 1 - self.first_ball() } else { (self.dice() < 0.5) as usize }; self.at = 35.0; self.down = 1; self.gain = 10.0; self.outs = [3; 2]; }
+            self.quarter += 1; self.clock = self.length; if self.quarter == 3 || self.quarter >= 5 { self.has = if self.quarter == 3 { self.first_ball() } else { (self.dice() < 0.5) as usize }; self.at = 35.0; self.must = Some(Must::Kickoff); self.down = 1; self.gain = 10.0; self.outs = [3; 2]; }
         }
     }
     fn first_ball(&self) -> usize { self.opened }
     fn finish(&mut self) { self.phase = Phase::Over; self.ev.push(Ev::Final); }
     /// A whole possession at once, for when the man being played is on the bench.
     pub fn skip_drive(&mut self) -> String {
-        let side = self.has; let name = &crate::teams::all()[self.teams[side]].name.clone(); let d = crate::teams::all()[self.teams[side]].rate - crate::teams::all()[self.teams[1 - side]].rate; let r = self.dice() - d * 0.008 - (self.at - 35.0) * 0.006; self.stop = true; let used = (self.length * (0.18 + self.dice() * 0.35)).min(self.clock); self.clock -= used;
-        let (s, at) = if r < 0.24 { self.pts[side] += 7; (format!("{name} score a touchdown"), 35.0) } else if r < 0.42 { self.pts[side] += 3; (format!("{name} kick a field goal"), 35.0) } else if r < 0.54 { (format!("{name} turn it over"), 30.0 + self.dice() * 35.0) } else { (format!("{name} punt"), 15.0 + self.dice() * 22.0) }; self.next = Some((1 - side, at, true)); self.advance(); s
+        let side = self.has; let name = &crate::teams::all()[self.teams[side]].name.clone(); let d = crate::teams::all()[self.teams[side]].rate - crate::teams::all()[self.teams[1 - side]].rate; let r = self.dice() - d * 0.008 - (self.at - 35.0) * 0.006; self.stop = true; let used = (self.length * (0.18 + self.dice() * 0.35)).min(self.clock); self.clock -= used; self.must = None; let mine = side == self.mine; let xp = self.dice() < 0.95; let q = self.dice();
+        // His own side's kicks, and any punt, he gets to play.
+        let (s, to, at) = if r < 0.24 { self.pts[side] += 6; self.must = Some(if mine { Must::Point } else { self.pts[side] += xp as u32; Must::Kickoff }); (format!("{name} score a touchdown"), side, if mine { 85.0 } else { 35.0 }) } else if r < 0.42 { if mine { self.must = Some(Must::Field); (format!("{name} line up for a field goal"), side, 64.0 + q * 24.0) } else { self.pts[side] += 3; self.must = Some(Must::Kickoff); (format!("{name} kick a field goal"), side, 35.0) } } else if r < 0.54 { (format!("{name} turn it over"), 1 - side, 30.0 + q * 35.0) } else { self.must = Some(Must::Punt); (format!("{name} have to punt"), side, 24.0 + q * 26.0) };
+        let last = matches!(self.must, Some(Must::Punt | Must::Field)); if last { self.clock = self.clock.max(6.0); } self.next = Some((to, at, true)); self.advance(); if last { self.down = 4; self.gain = 7.0; } s
     }
     /// Playing as one man, whether he is out there now.
-    pub fn on_field(&self) -> bool { self.solo.is_none() || self.guys.iter().any(|g| g.me) }
+    pub fn on_field(&self) -> bool { self.solo.is_none() || self.special() || self.guys.iter().any(|g| g.me) }
     /// Everything that happens while he is on the bench, all at once, up to his next snap. Says what he missed.
     pub fn to_me(&mut self, rig: &Rig) -> Vec<String> {
         let mut said = vec![]; let Some(m) = &self.solo else { return said }; let off = matches!(m.pos.as_str(), "QB" | "RB" | "WR" | "TE");
         for _ in 0..40 {
             if self.phase == Phase::Over { break; }
-            if self.on_offense() != off { let s = self.skip_drive(); said.push(s); continue; }
+            if self.must.is_none() && self.on_offense() != off { let s = self.skip_drive(); said.push(s); continue; }
             self.pick_plays(None); self.line_up(rig); if self.on_field() { break; }
             // A kick, or a grouping he has no part in: it plays out without him.
             self.auto = true; self.snap(); let mut k = 0; while self.phase == Phase::Live && k < 500 { self.tick(rig, 1.0 / 30.0); k += 1; } if self.phase == Phase::Live { self.whistle(None, true); } self.auto = false; self.ev.clear(); said.push(self.say.clone()); self.advance();
@@ -59,7 +62,29 @@ impl Game {
     pub fn grade(&self) -> u32 { (54.0 + self.worth * 1.05).clamp(40.0, 99.0) as u32 }
     /// Plays by itself until it is over, without drawing, for checking.
     pub fn alone(&mut self, rig: &Rig, most: usize) -> usize {
-        self.auto = true; let mut n = 0; while self.phase != Phase::Over && n < most { self.pick_plays(None); self.line_up(rig); self.snap(); let mut k = 0; while self.phase == Phase::Live && k < 1800 { self.tick(rig, 1.0 / 60.0); k += 1; } if self.phase == Phase::Live { self.whistle(None, true); } self.advance(); n += 1; } n
+        if self.quarter == 1 && self.clock == self.length && self.pts == [0; 2] { self.open(); } self.auto = true; let mut n = 0; while self.phase != Phase::Over && n < most { self.pick_plays(None); self.line_up(rig); self.snap(); let mut k = 0; while self.phase == Phase::Live && k < 1800 { self.tick(rig, 1.0 / 60.0); k += 1; } if self.phase == Phase::Live { self.whistle(None, true); } self.advance(); n += 1; } n
+    }
+}
+#[cfg(test)]
+mod kicking {
+    use super::*;
+    /// Kicks of one kind, started here, and how each one ended.
+    fn many(rig: &Rig, m: Must, at: f32, n: u64) -> Vec<(String, f32, f32)> { (0..n).map(|k| { let mut g = Game::new([(k % 32) as usize, ((k * 7 + 3) % 32) as usize], 1, 180.0, 900 + k * 31, rig); g.auto = true; g.has = (k % 2) as usize; g.at = at; g.must = Some(m); g.pick_plays(None); g.line_up(rig); g.snap(); let mut t = 0; while g.phase == Phase::Live && t < 1800 { g.tick(rig, 1.0 / 60.0); t += 1; } assert!(t < 1800, "{m:?} {k} never ended: {:?} {:?}", g.ball, g.boot); let back = g.boot.filter(|b| b.held && g.next.is_some()).map_or(-1.0, |b| (b.from / YD) - (50.0 - g.next.unwrap().1)); (g.say.clone(), g.next.map_or(-1.0, |n| n.1), back) }).collect() }
+    #[test] fn kicks_play_out() {
+        let rig = Rig::load(); for (m, at) in [(Must::Kickoff, 35.0), (Must::Punt, 30.0), (Must::Punt, 58.0), (Must::Point, 85.0), (Must::Field, 65.0)] { let l = many(&rig, m, at, 20); let ran: Vec<f32> = l.iter().filter(|x| x.0.contains("return") || x.0.starts_with("Touchdown")).map(|x| x.2).collect(); let good = l.iter().filter(|x| x.0.ends_with(" good") && !x.0.ends_with("no good")).count(); let far = ran.iter().sum::<f32>() / ran.len().max(1) as f32; println!("kick plays {m:?} from {at}: returned {} for {far:.1}, good {good} of {}", ran.len(), l.len());
+            match m { Must::Kickoff => assert!(ran.len() > 12 && (13.0..32.0).contains(&far)), Must::Point => assert!(good >= 16), Must::Field => assert!((9..20).contains(&good)), Must::Punt if at < 40.0 => assert!(ran.len() > 6 && (5.0..18.0).contains(&far)), _ => {} } }
+    }
+    /// A kick lined up by hand: straight goes through, wide and short do not.
+    #[test] fn two_taps() {
+        let rig = Rig::load(); for (aim, pow, want) in [(0.0, 0.92, true), (0.12, 0.92, false), (0.0, 0.25, false)] { let mut g = Game::new([10, 11], 1, 180.0, 5, &rig); g.has = 1; g.at = 72.0; g.must = Some(Must::Field); g.pick_plays(None); g.line_up(&rig); for _ in 0..60 { g.tick(&rig, 1.0 / 60.0); }
+            let near = |g: &Game, x: f32, p: bool| ((if p { g.power_now() } else { g.aim_now() }) - x).abs() < 0.02; let mut n = 0; while !near(&g, aim, false) { g.tick(&rig, 1.0 / 60.0); n += 1; assert!(n < 900); } g.act(Act::Kick); assert_eq!(g.phase, Phase::Set); for _ in 0..12 { g.tick(&rig, 1.0 / 60.0); } while !near(&g, pow, true) { g.tick(&rig, 1.0 / 60.0); n += 1; assert!(n < 1800); } g.act(Act::Kick); assert_eq!(g.phase, Phase::Live); while g.phase == Phase::Live { g.tick(&rig, 1.0 / 60.0); n += 1; assert!(n < 3000); }
+            assert_eq!(g.pts[1], if want { 3 } else { 0 }, "aim {aim} power {pow}: {}", g.say); }
+    }
+    /// Whole games as one man at each position, taking every kick by hand: nothing gets stuck, and there are kicks to play.
+    #[test] fn one_man_kicks() {
+        let rig = Rig::load(); std::thread::scope(|s| { for pos in ["QB", "WR", "CB", "DE"] { let rig = &rig; s.spawn(move || { let mut g = Game::new([10, 11], 1, 180.0, 77, rig); let me = crate::roster::everyone()[11].iter().find(|p| p.pos == pos).unwrap().clone(); g.solo_look = me.look(); g.solo = Some(me); g.open(); g.pick_plays(None); g.line_up(rig); g.to_me(rig); let mut kinds = std::collections::BTreeMap::new(); let mut n = 0;
+            while g.phase != Phase::Over { n += 1; assert!(n < 260, "{pos} never ends"); *kinds.entry(format!("{} {}", g.play.name, if g.special() { if g.my_kick() { "mine" } else { "theirs" } } else { "" })).or_insert(0) += 1; assert!(g.on_field(), "{pos} on the bench for {}", g.play.name); let mut t = 0; while g.phase == Phase::Set { g.tick(rig, 1.0 / 60.0); t += 1; if t > 40 { g.act(Act::Snap); } assert!(t < 400, "{pos} {} never starts", g.play.name); } let mut k = 0; g.stick = glam::vec2(0.0, if g.special() && !g.on_offense() { -1.0 } else { 0.0 }); while g.phase == Phase::Live { if k > 40 && g.guys[g.ctl].job == Job::Quarter && k % 90 == 0 { g.act(Act::Throw(6 + (k / 90) % 5, false)); } g.tick(rig, 1.0 / 30.0); k += 1; if k > 900 { println!("{pos} long play {} {:?}", g.play.name, g.ball); g.whistle(None, true); } } g.advance(); g.to_me(rig); }
+            println!("kick games {pos}: {:?} {kinds:?}", g.pts); assert!(kinds.keys().any(|k| k.starts_with("Kickoff"))); }); } });
     }
 }
 #[cfg(test)]
@@ -103,7 +128,7 @@ mod t {
     #[test] fn only_his_own_snaps() {
         let rig = std::sync::Arc::new(Rig::load()); let l: Vec<_> = [0usize, 1, 2, 3, 4, 5, 6, 7].map(|pos| { let rig = rig.clone(); std::thread::spawn(move || {
             let mut g = Game::new([10, 11], 1, 60.0, 11 + pos as u64, &rig); let name = crate::career::POS[pos].0; g.solo = Some(crate::roster::Player { team: 11, pos: name.into(), depth: 1, num: 1, first: "A".into(), last: "Tester".into(), inches: 73, pounds: 205, years: 4, pick: 8, tone: Default::default(), ovr: 0, rates: vec![], own: None });
-            let (mut n, mut asked, mut to_him, mut went, mut got) = (0, 0, 0, 0, 0); g.to_me(&rig); while g.phase != Phase::Over && n < 60 { assert!(g.guys[g.ctl].me, "{name} is not in it"); assert_eq!(g.on_offense(), pos < 4); g.act(Act::Snap); let mut k = 0; let mut tried = false;
+            let (mut n, mut asked, mut to_him, mut went, mut got) = (0, 0, 0, 0, 0); g.to_me(&rig); while g.phase != Phase::Over && n < 90 { if g.special() { /* Kicks are his to play whatever his position. Here they play themselves. */ g.auto = true; g.snap(); let mut k = 0; while g.phase == Phase::Live && k < 900 { g.tick(&rig, 1.0 / 60.0); k += 1; } g.auto = false; g.ev.clear(); g.advance(); g.to_me(&rig); n += 1; continue; } assert!(g.guys[g.ctl].me, "{name} is not in it"); assert_eq!(g.on_offense(), pos < 4); g.act(Act::Snap); let mut k = 0; let mut tried = false;
                 while g.phase == Phase::Live && k < 900 { let c = g.ctl; if pos == 0 && k == 100 { g.act(Act::Throw(7, false)); } if pos == 0 && g.holder() == Some(5) && k > 160 { g.stick = glam::vec2(0.0, 1.0); } else { g.stick = glam::Vec2::ZERO; } if g.can_call() && k > 50 { g.act(Act::Call); asked += 1; } if g.can_catch() && !tried { tried = true; went += 1; g.act(Act::Catch([Grab::High, Grab::Safe, Grab::Run][n % 3])); assert!(g.grab_as.is_some()); } g.tick(&rig, 1.0 / 60.0); for e in std::mem::take(&mut g.ev) { match e { Ev::Throw(_) if g.plan.is_some_and(|q| q.0 == c) => to_him += 1, Ev::Catch(i, _) if i == c => got += 1, _ => {} } } k += 1; }
                 if g.phase == Phase::Live { g.whistle(None, true); } g.advance(); g.to_me(&rig); n += 1; }
             (format!("{name}: {n} snaps, asked {asked}, thrown to {to_him}, went for {went}, caught {got}, {:?}", g.pts), g.phase == Phase::Over, pos, to_him, got) }) }).into_iter().collect();
