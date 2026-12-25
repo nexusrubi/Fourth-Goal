@@ -7,6 +7,7 @@ extern "C" {
     /// Where the song is, in seconds, or less than nothing.
     pub fn fgAt() -> f32;
     fn fgClip(on: bool) -> bool;
+    fn fgDrop();
     fn fgAlbum();
 }
 fn store() -> Option<web_sys::Storage> { web_sys::window()?.local_storage().ok()? }
@@ -14,6 +15,7 @@ pub fn kept() -> Option<String> { store()?.get_item("fourth-goal").ok()? }
 pub fn keep(s: &str) { if let Some(k) = store() { let _ = k.set_item("fourth-goal", s); } }
 pub fn clip_on() -> bool { fgClip(true) }
 pub fn clip_off() { fgClip(false); }
+pub fn clip_drop() { fgDrop(); }
 /// The browser unpacks songs itself. Gives the next one's number as it starts.
 thread_local! { static AT: std::cell::Cell<usize> = const { std::cell::Cell::new(usize::MAX) }; static NEXT: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) }; }
 /// Plays this one as soon as it can.

@@ -3,8 +3,34 @@ use std::sync::{Arc, Mutex};
 /// Pictures a second in a clip, and its size.
 pub const FPS: u32 = 60;
 pub const SIZE: (i32, i32) = (1920, 1080);
+/// How a clip is made: its size, its pictures a second and how finely they are drawn.
+#[derive(Clone, Copy, PartialEq, Debug)] pub struct Cut { pub size: (i32, i32), pub fps: u32, pub fine: usize }
+impl Cut {
+    /// As good as this machine can do beside the game: by the quality it runs at, and how far its picture had to shrink already.
+    pub fn fit(fine: usize, shrunk: usize, rate: f32) -> Cut { let c = match (fine, shrunk) { (2, 0) => Cut { size: SIZE, fps: FPS, fine: 2 }, (1 | 2, 0 | 1) => Cut { size: SIZE, fps: FPS, fine: 1 }, _ => Cut { size: (1280, 720), fps: 30, fine: 1 } }; if rate < 40.0 { Cut { fps: 30, ..c } } else { c } }
+}
+/// How sharp the pictures are while they are on the screen as well: the replay has to run as smoothly as it did before.
+pub struct Sharp { pub now: f32, before: f32, t: f32, n: i32 }
+impl Sharp {
+    pub fn new(before: f32) -> Sharp { Sharp { now: 1.0, before, t: 0.0, n: -4 } }
+    pub fn step(&mut self, dt: f32) { self.n += 1; if self.n <= 0 { return; } self.t += dt; if self.t < 0.35 || self.n < 3 { return; } if (self.n as f32 / self.t) < self.before * 0.88 && self.now > 0.51 { self.now = (self.now - 0.17).max(0.5); self.n = -4; } else { self.n = 0; } self.t = 0.0; }
+}
+/// How many pictures of a clip may be drawn along with each frame of the game, so the game stays as quick as it is without. Now and then it draws none for a moment, to see how quick that is.
+pub struct Pace { many: f32, owed: f32, t: f32, n: u32, skip: u32, turn: u32, alone: f32 }
+impl Default for Pace { fn default() -> Pace { Pace { many: 0.34, owed: 0.0, t: 0.0, n: 0, skip: 2, turn: 0, alone: 0.0 } } }
+impl Pace {
+    pub fn step(&mut self, dt: f32) -> usize {
+        // What was drawn just before still weighs on the first frames.
+        if self.skip > 0 { self.skip -= 1; } else { self.t += dt; self.n += 1; }
+        if self.n >= 4 && self.t >= if self.turn % 7 == 0 { 0.16 } else { 0.30 } {
+            let rate = self.n as f32 / self.t; if self.turn % 7 == 0 { self.alone = rate; } else if rate < self.alone * 0.88 { self.many = (self.many * 0.6).max(0.03); } else if rate > self.alone * 0.95 { self.many = (self.many * 1.3).min(2.0); }
+            self.turn += 1; self.t = 0.0; self.n = 0; if self.turn % 7 <= 1 { self.skip = 2; }
+        }
+        if self.turn % 7 == 0 { return 0; } self.owed = (self.owed + self.many).min(2.0); let k = self.owed as usize; self.owed -= k as f32; k
+    }
+}
 #[derive(Clone, PartialEq, Debug)]
-pub enum State { Busy, /** Written; the phone still has to put it with the photos. */ Written, Saved, Files, Failed(String) }
+pub enum State { Busy, /** Written; the phone still has to put it with the photos. */ Written, Saved, Files, /** He stopped it. */ Dropped, Failed(String) }
 /// The last finished file, for the shell around the game to hand to the photo library.
 static READY: Mutex<Option<(String, Arc<Mutex<State>>)>> = Mutex::new(None);
 static GIVEN: Mutex<Option<Arc<Mutex<State>>>> = Mutex::new(None);
@@ -18,7 +44,10 @@ pub use web::Saver;
 mod web { use super::State; use std::sync::{Arc, Mutex};
     pub struct Saver { pub state: Arc<Mutex<State>> }
     impl Saver { pub fn new() -> Saver { let ok = crate::web::clip_on(); Saver { state: Arc::new(Mutex::new(if ok { State::Busy } else { State::Failed("this browser can't record".into()) })) } }
-        pub fn end(&self) { let mut s = self.state.lock().unwrap(); if *s == State::Busy { crate::web::clip_off(); *s = State::Saved; } } }
+        pub fn end(&self) { let mut s = self.state.lock().unwrap(); if *s == State::Busy { crate::web::clip_off(); *s = State::Saved; } }
+        pub fn open(&self) -> bool { false }
+        /// Stops it and throws away what there is.
+        pub fn drop_it(&self) { let mut s = self.state.lock().unwrap(); if *s == State::Busy { crate::web::clip_drop(); *s = State::Dropped; } } }
 }
 #[cfg(not(target_arch = "wasm32"))]
 pub use disk::{trial, write, Saver};
@@ -27,30 +56,35 @@ mod disk {
 use super::*; use egui_glow::glow::{self, HasContext}; use std::{collections::VecDeque, sync::{atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst}, mpsc::{channel, Sender}}};
 type Frame = (Vec<u8>, usize, usize);
 /// Pictures under way at any time: more would only fill the memory.
-const MOST: usize = 8;
+const MOST: usize = if cfg!(any(target_os = "android", target_os = "ios")) { 5 } else { 8 };
 #[derive(Default)]
 struct Room { fb: Option<(glow::Framebuffer, glow::Renderbuffer)>, spare: Vec<glow::Buffer>, /** Read out of the picture, but not here yet, and for how many frames. */ due: VecDeque<(glow::Buffer, u32)> }
-struct Way { tx: Mutex<Option<Sender<Frame>>>, busy: Arc<AtomicUsize>, last: AtomicBool, room: Mutex<Room> }
+struct Way { tx: Mutex<Option<Sender<Frame>>>, busy: Arc<AtomicUsize>, last: AtomicBool, quit: AtomicBool, cut: Cut, room: Mutex<Room> }
 pub struct Saver { way: Arc<Way>, pub state: Arc<Mutex<State>> }
 impl Saver {
-    pub fn new() -> Saver {
-        let (tx, rx) = channel::<Frame>(); let state = Arc::new(Mutex::new(State::Busy)); let s = state.clone(); let busy = Arc::new(AtomicUsize::new(0)); let b = busy.clone();
+    pub fn new(cut: Cut) -> Saver {
+        let (tx, rx) = channel::<Frame>(); let state = Arc::new(Mutex::new(State::Busy)); let s = state.clone(); let busy = Arc::new(AtomicUsize::new(0)); let b = busy.clone(); let way = Arc::new(Way { tx: Mutex::new(Some(tx)), busy, last: AtomicBool::new(false), quit: AtomicBool::new(false), cut, room: Default::default() }); let w = way.clone();
         std::thread::spawn(move || {
-            humble(); let r = write(rx.into_iter().map(|f: Frame| { b.fetch_sub(1, SeqCst); f })).and_then(|b| { let p = place()?; std::fs::write(&p, b).map_err(|e| e.to_string())?; Ok(p) });
-            match r { Ok(p) => { if cfg!(any(target_os = "android", target_os = "ios")) { *s.lock().unwrap() = State::Written; *READY.lock().unwrap() = Some((p, s)); } else { *s.lock().unwrap() = State::Saved; } } Err(e) => *s.lock().unwrap() = State::Failed(e) }
+            humble(); let r = write(rx.into_iter().map(|f: Frame| { b.fetch_sub(1, SeqCst); f }).take_while(|_| !w.quit.load(SeqCst)), cut.fps); if w.quit.load(SeqCst) { return; } let r = r.and_then(|b| { let p = place()?; std::fs::write(&p, b).map_err(|e| e.to_string())?; Ok(p) });
+            if w.quit.load(SeqCst) { if let Ok(p) = &r { let _ = std::fs::remove_file(p); } return; } match r { Ok(p) => { if cfg!(any(target_os = "android", target_os = "ios")) { *s.lock().unwrap() = State::Written; *READY.lock().unwrap() = Some((p, s)); } else { *s.lock().unwrap() = State::Saved; } } Err(e) => *s.lock().unwrap() = State::Failed(e) }
         });
-        Saver { way: Arc::new(Way { tx: Mutex::new(Some(tx)), busy, last: AtomicBool::new(false), room: Default::default() }), state }
+        Saver { way, state }
     }
     /// Whether another picture may be drawn now.
     pub fn room(&self, more: usize) -> bool { self.way.busy.load(SeqCst) + more < MOST }
     pub fn lens(&self) -> Lens { self.way.busy.load(SeqCst); Lens(self.way.clone()) }
+    pub fn cut(&self) -> Cut { self.way.cut }
+    /// Stops it and throws away what there is.
+    pub fn drop_it(&self) { let mut s = self.state.lock().unwrap(); if *s == State::Busy { self.way.quit.store(true, SeqCst); self.way.last.store(true, SeqCst); *s = State::Dropped; } }
+    /// Whether the graphics card still holds something of it.
+    pub fn open(&self) -> bool { self.way.tx.lock().unwrap().is_some() }
     /// The next picture is the last.
     pub fn last(&self) { self.way.last.store(true, SeqCst); }
 }
 /// The game comes first: this thread gets what it leaves over.
 fn humble() {
-    #[cfg(windows)] unsafe { use windows_sys::Win32::System::Threading::*; SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL); }
-    #[cfg(any(target_os = "macos", target_os = "ios"))] unsafe { extern "C" { fn pthread_set_qos_class_self_np(q: u32, r: i32) -> i32; } pthread_set_qos_class_self_np(0x19, 0); }
+    #[cfg(windows)] unsafe { use windows_sys::Win32::System::Threading::*; SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_LOWEST); }
+    #[cfg(any(target_os = "macos", target_os = "ios"))] unsafe { extern "C" { fn pthread_set_qos_class_self_np(q: u32, r: i32) -> i32; } pthread_set_qos_class_self_np(0x11, 0); }
 }
 /// Draws a picture off the screen and sends it to be written. Reading it back waits until the graphics card is done with it, so nothing stands still for it.
 pub struct Lens(Arc<Way>);
@@ -58,7 +92,7 @@ pub struct Lens(Arc<Way>);
 pub type Onto = ([i32; 4], Option<glow::Framebuffer>);
 impl Lens {
     pub unsafe fn take(&self, gl: &glow::Context, g: &mut crate::gfx::Gfx, s: &[crate::gfx::Shot], onto: Option<Onto>) {
-        let (w, h) = SIZE; let long = (w * h * 4) as usize; let mut m = self.0.room.lock().unwrap(); if s.is_empty() && m.due.is_empty() && !self.0.last.load(SeqCst) { return; }
+        let (w, h) = self.0.cut.size; let long = (w * h * 4) as usize; let mut m = self.0.room.lock().unwrap(); if s.is_empty() && m.due.is_empty() && !self.0.last.load(SeqCst) { return; }
         let read = gl.get_parameter_framebuffer(glow::READ_FRAMEBUFFER_BINDING); let draw = gl.get_parameter_framebuffer(glow::DRAW_FRAMEBUFFER_BINDING); let cut = gl.is_enabled(glow::SCISSOR_TEST);
         for d in &mut m.due { d.1 += 1; }
         for s in s {
@@ -69,10 +103,11 @@ impl Lens {
         }
         // The same picture on the screen, so nothing has to be drawn twice.
         if let (Some(([x, y, ow, oh], to)), Some((fb, _))) = (onto, m.fb) { let k = (ow as f32 / w as f32).max(oh as f32 / h as f32); let (cw, ch) = ((ow as f32 / k) as i32, (oh as f32 / k) as i32); let (cx, cy) = ((w - cw) / 2, (h - ch) / 2); gl.disable(glow::SCISSOR_TEST); gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(fb)); gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, to); gl.blit_framebuffer(cx, cy, cx + cw, cy + ch, x, y, x + ow, y + oh, glow::COLOR_BUFFER_BIT, glow::LINEAR); }
+        if self.0.quit.load(SeqCst) { while let Some((b, _)) = m.due.pop_front() { m.spare.push(b); } }
         // Each once it has had two frames to arrive.
         while m.due.front().is_some_and(|d| d.1 >= 2) { let (b, _) = m.due.pop_front().unwrap(); gl.bind_buffer(glow::PIXEL_PACK_BUFFER, Some(b)); let p = gl.map_buffer_range(glow::PIXEL_PACK_BUFFER, 0, long as i32, glow::MAP_READ_BIT); let px = (!p.is_null()).then(|| std::slice::from_raw_parts(p, long).to_vec()); if px.is_some() { gl.unmap_buffer(glow::PIXEL_PACK_BUFFER); } gl.bind_buffer(glow::PIXEL_PACK_BUFFER, None); m.spare.push(b);
             match (px, &*self.0.tx.lock().unwrap()) { (Some(px), Some(t)) => { let _ = t.send((px, w as usize, h as usize)); } _ => { self.0.busy.fetch_sub(1, SeqCst); } } }
-        if self.0.last.load(SeqCst) && m.due.is_empty() && self.0.tx.lock().unwrap().is_some() { self.0.tx.lock().unwrap().take(); for b in m.spare.drain(..) { gl.delete_buffer(b); } if let Some((fb, rb)) = m.fb.take() { gl.delete_framebuffer(fb); gl.delete_renderbuffer(rb); } }
+        if self.0.last.load(SeqCst) && m.due.is_empty() && self.0.tx.lock().unwrap().is_some() { self.0.tx.lock().unwrap().take(); for b in m.spare.drain(..) { gl.delete_buffer(b); } if let Some((fb, rb)) = m.fb.take() { gl.delete_framebuffer(fb); gl.delete_renderbuffer(rb); } g.cleared(gl); }
         gl.bind_framebuffer(glow::READ_FRAMEBUFFER, read); gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, draw); if cut { gl.enable(glow::SCISSOR_TEST); }
     }
 }
@@ -83,17 +118,17 @@ fn place() -> Result<String, String> {
         #[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))] { dirs::video_dir().or_else(dirs::home_dir).ok_or("No folder for videos")?.join("Fourth & Goal") } };
     std::fs::create_dir_all(&d).map_err(|e| e.to_string())?; Ok(d.join(format!("replay-{now}.mp4")).to_string_lossy().into())
 }
-/// 60 pictures a second in, each from its bottom row up, a whole MP4 file out. An iPhone or a Mac has a chip for it; elsewhere several cores share the work.
-pub fn write(l: impl Iterator<Item = Frame>) -> Result<Vec<u8>, String> {
+/// Pictures in, each from its bottom row up, a whole MP4 file out. An iPhone or a Mac has a chip for it; elsewhere several cores share the work.
+pub fn write(l: impl Iterator<Item = Frame>, fps: u32) -> Result<Vec<u8>, String> {
     let mut l = l.peekable(); let Some(&(_, w, h)) = l.peek() else { return Err("No pictures".into()) }; let l = l.filter(move |f| (f.1, f.2) == (w, h));
-    #[cfg(any(target_os = "macos", target_os = "ios"))] if let Some(c) = super::chip::Chip::new(w, h, FPS, 24_000_000) { let mut film = Film::default(); let mut n = 0; for (px, ..) in l { c.put(&px, n)?; n += 1; } for b in c.end()? { film.add(&b.0, b.1); } return film.done((w, h)); }
-    #[allow(unreachable_code)] share(l, w, h)
+    #[cfg(any(target_os = "macos", target_os = "ios"))] if let Some(c) = super::chip::Chip::new(w, h, fps, if h > 720 { 24_000_000 } else { 10_000_000 }) { let mut film = Film::default(); let mut n = 0; for (px, ..) in l { c.put(&px, n)?; n += 1; } for b in c.end()? { film.add(&b.0, b.1); } return film.done((w, h), fps); }
+    #[allow(unreachable_code)] share(l, w, h, fps)
 }
 /// A crowd going by in full HD, to see how many pictures a second it can pack.
 pub fn trial(n: usize) -> Result<(Vec<u8>, f32), String> {
     let (w, h) = (SIZE.0 as usize, SIZE.1 as usize); let wide = w + n * 2; let mut r = 7u32; let mut big = vec![0u8; wide * h * 4];
     for y in 0..h { for x in 0..wide { if x % 3 == 0 { r = r.wrapping_mul(1664525).wrapping_add(1013904223); } let v = if y > h * 2 / 3 { (r >> 24) as u8 / 2 } else { 60 + (r >> 29) as u8 + (x / 9 % 20) as u8 }; let i = (y * wide + x) * 4; big[i..i + 4].copy_from_slice(&[v, v.saturating_add(20), v / 2, 255]); } }
-    let t = web_time::Instant::now(); let b = write((0..n).map(|k| { let mut p = Vec::with_capacity(w * h * 4); for y in 0..h { let i = (y * wide + k * 2) * 4; p.extend_from_slice(&big[i..i + w * 4]); } (p, w, h) }))?; Ok((b, n as f32 / t.elapsed().as_secs_f32()))
+    let t = web_time::Instant::now(); let b = write((0..n).map(|k| { let mut p = Vec::with_capacity(w * h * 4); for y in 0..h { let i = (y * wide + k * 2) * 4; p.extend_from_slice(&big[i..i + w * 4]); } (p, w, h) }), FPS)?; Ok((b, n as f32 / t.elapsed().as_secs_f32()))
 }
 /// Coded pictures, one after the other.
 #[derive(Default)]
@@ -102,18 +137,18 @@ struct Film { data: Vec<u8>, sizes: Vec<u32>, keys: Vec<u32>, sps: Vec<u8>, pps:
 type Coded = (Vec<u8>, bool, Vec<u8>, Vec<u8>);
 impl Film {
     fn add(&mut self, b: &[u8], key: bool) { if b.is_empty() { return; } self.data.extend(b); self.sizes.push(b.len() as u32); if key { self.keys.push(self.sizes.len() as u32); } }
-    fn done(self, size: (usize, usize)) -> Result<Vec<u8>, String> { #[cfg(any(target_os = "macos", target_os = "ios"))] let (sps, pps) = if self.sps.is_empty() { super::chip::sets() } else { (self.sps, self.pps) }; #[cfg(not(any(target_os = "macos", target_os = "ios")))] let (sps, pps) = (self.sps, self.pps); if self.sizes.is_empty() || sps.len() < 4 { return Err("No pictures".into()); } Ok(mp4(&self.data, &self.sizes, &self.keys, &sps, &pps, size)) }
+    fn done(self, size: (usize, usize), fps: u32) -> Result<Vec<u8>, String> { #[cfg(any(target_os = "macos", target_os = "ios"))] let (sps, pps) = if self.sps.is_empty() { super::chip::sets() } else { (self.sps, self.pps) }; #[cfg(not(any(target_os = "macos", target_os = "ios")))] let (sps, pps) = (self.sps, self.pps); if self.sizes.is_empty() || sps.len() < 4 { return Err("No pictures".into()); } Ok(mp4(&self.data, &self.sizes, &self.keys, &sps, &pps, size, fps)) }
 }
 /// The clip in short stretches, each packed by itself on its own thread and starting with a whole picture.
-fn share(l: impl Iterator<Item = Frame>, w: usize, h: usize) -> Result<Vec<u8>, String> {
-    use std::sync::mpsc::{sync_channel, Receiver, SyncSender}; const RUN: usize = if cfg!(target_os = "android") { 10 } else { 15 }; let cores = std::thread::available_parallelism().map_or(2, |n| n.get()); let many = if cfg!(target_os = "android") { (cores / 2).clamp(1, 3) } else { (cores * 3 / 4).clamp(1, 6) };
+fn share(l: impl Iterator<Item = Frame>, w: usize, h: usize, fps: u32) -> Result<Vec<u8>, String> {
+    use std::sync::mpsc::{sync_channel, Receiver, SyncSender}; const RUN: usize = if cfg!(target_os = "android") { 10 } else { 15 }; let cores = std::thread::available_parallelism().map_or(2, |n| n.get()); let many = if cfg!(target_os = "android") { (cores / 3).clamp(1, 2) } else { (cores / 2).clamp(1, 4) };
     std::thread::scope(|s| {
-        let l2: Vec<(SyncSender<(Vec<u8>, bool)>, Receiver<Result<Coded, String>>)> = (0..many).map(|_| { let (tx, rx) = sync_channel::<(Vec<u8>, bool)>(RUN + 1); let (to, out) = channel(); s.spawn(move || { humble(); let r = (|| -> Result<(), String> { let mut enc = coder()?; for (px, first) in rx { if first { enc.force_intra_frame(); } let _ = to.send(Ok(code(&mut enc, &px, w, h)?)); } Ok(()) })(); if let Err(e) = r { let _ = to.send(Err(e)); } }); (tx, out) }).collect();
+        let l2: Vec<(SyncSender<(Vec<u8>, bool)>, Receiver<Result<Coded, String>>)> = (0..many).map(|_| { let (tx, rx) = sync_channel::<(Vec<u8>, bool)>(RUN + 1); let (to, out) = channel(); s.spawn(move || { humble(); let r = (|| -> Result<(), String> { let mut enc = coder(if h > 720 { 24_000_000 } else { 10_000_000 }, fps)?; for (px, first) in rx { if first { enc.force_intra_frame(); } let _ = to.send(Ok(code(&mut enc, &px, w, h)?)); } Ok(()) })(); if let Err(e) = r { let _ = to.send(Err(e)); } }); (tx, out) }).collect();
         let mut n = 0; for (px, ..) in l { let y = planes(&px, w, h); drop(px); if l2[n / RUN % many].0.send((y, n % RUN == 0)).is_err() { break; } n += 1; }
-        let (txs, outs): (Vec<_>, Vec<_>) = l2.into_iter().unzip(); drop(txs); let mut film = Film::default(); for k in 0..n { let (b, key, sps, pps) = outs[k / RUN % many].recv().map_err(|_| "It stopped halfway".to_string())??; film.add(&b, key); if !sps.is_empty() { film.sps = sps; film.pps = pps; } } film.done((w, h))
+        let (txs, outs): (Vec<_>, Vec<_>) = l2.into_iter().unzip(); drop(txs); let mut film = Film::default(); for k in 0..n { let (b, key, sps, pps) = outs[k / RUN % many].recv().map_err(|_| "It stopped halfway".to_string())??; film.add(&b, key); if !sps.is_empty() { film.sps = sps; film.pps = pps; } } film.done((w, h), fps)
     })
 }
-fn coder() -> Result<openh264::encoder::Encoder, String> { use openh264::{encoder::*, OpenH264API}; Encoder::with_api_config(OpenH264API::from_source(), EncoderConfig::new().bitrate(BitRate::from_bps(24_000_000)).qp(QpRange::new(20, 30)).max_frame_rate(FrameRate::from_hz(FPS as f32)).rate_control_mode(RateControlMode::Bitrate).complexity(Complexity::Low).num_threads(1).skip_frames(false).vui(VuiConfig::bt601())).map_err(|e| e.to_string()) }
+fn coder(bits: u32, fps: u32) -> Result<openh264::encoder::Encoder, String> { use openh264::{encoder::*, OpenH264API}; Encoder::with_api_config(OpenH264API::from_source(), EncoderConfig::new().bitrate(BitRate::from_bps(bits)).qp(QpRange::new(20, 30)).max_frame_rate(FrameRate::from_hz(fps as f32)).rate_control_mode(RateControlMode::Bitrate).complexity(Complexity::Low).num_threads(1).skip_frames(false).vui(VuiConfig::bt601())).map_err(|e| e.to_string()) }
 fn code(enc: &mut openh264::encoder::Encoder, y: &[u8], w: usize, h: usize) -> Result<Coded, String> {
     let (a, b) = y.split_at(w * h); let (b, c) = b.split_at(w * h / 4); let b = enc.encode(&openh264::formats::YUVSlices::new((a, b, c), (w, h), (w, w / 2, w / 2))).map_err(|e| e.to_string())?.to_vec();
     let mut o: Coded = (Vec::with_capacity(b.len() + 64), false, vec![], vec![]); for n in nals(&b) { match n[0] & 31 { 7 => o.2 = n.to_vec(), 8 => o.3 = n.to_vec(), k => { o.1 |= k == 5; o.0.extend((n.len() as u32).to_be_bytes()); o.0.extend(n); } } } Ok(o)
@@ -126,9 +161,9 @@ fn planes(px: &[u8], w: usize, h: usize) -> Vec<u8> {
 }
 /// The pieces between the start codes.
 fn nals(b: &[u8]) -> Vec<&[u8]> { let at: Vec<usize> = (0..b.len().saturating_sub(3)).filter(|&i| b[i..i + 3] == [0, 0, 1]).collect(); at.iter().enumerate().map(|(k, &i)| { let mut e = at.get(k + 1).copied().unwrap_or(b.len()); while e > i + 3 && b[e - 1] == 0 { e -= 1; } &b[i + 3..e] }).filter(|n| !n.is_empty()).collect() }
-fn mp4(data: &[u8], sizes: &[u32], keys: &[u32], sps: &[u8], pps: &[u8], (w, h): (usize, usize)) -> Vec<u8> {
+fn mp4(data: &[u8], sizes: &[u32], keys: &[u32], sps: &[u8], pps: &[u8], (w, h): (usize, usize), fps: u32) -> Vec<u8> {
     fn bx(k: &str, p: &[&[u8]]) -> Vec<u8> { let n: usize = p.iter().map(|x| x.len()).sum(); let mut o = ((n + 8) as u32).to_be_bytes().to_vec(); o.extend(k.as_bytes()); for x in p { o.extend(*x); } o }
-    let be = |l: &[u32]| l.iter().flat_map(|x| x.to_be_bytes()).collect::<Vec<u8>>(); let n = sizes.len() as u32; let each = 30000 / FPS; let long = n * each; let (w, h) = (w as u32, h as u32);
+    let be = |l: &[u32]| l.iter().flat_map(|x| x.to_be_bytes()).collect::<Vec<u8>>(); let n = sizes.len() as u32; let each = 30000 / fps; let long = n * each; let (w, h) = (w as u32, h as u32);
     let turn = be(&[0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x40000000]);
     let ftyp = bx("ftyp", &[b"isom", &be(&[512]), b"isomiso2avc1mp41"]); let first = ftyp.len() as u32 + 8;
     let avcc = bx("avcC", &[&[1, sps[1], sps[2], sps[3], 0xff, 0xe1], &(sps.len() as u16).to_be_bytes(), sps, &[1], &(pps.len() as u16).to_be_bytes(), pps]);
@@ -186,4 +221,18 @@ mod chip {
         pub fn end(self) -> Result<Vec<(Vec<u8>, bool)>, String> { unsafe { let e = VTCompressionSessionCompleteFrames(self.s, Time { value: 0, scale: 0, flags: 0, epoch: 0 }); let o = std::mem::take(&mut *self.out.lock().unwrap()); if e != 0 || o.bad != 0 { return Err(format!("video chip {}", if e != 0 { e } else { o.bad })); } Ok(o.l) } }
     }
     impl Drop for Chip { fn drop(&mut self) { unsafe { VTCompressionSessionInvalidate(self.s); CFRelease(self.s); } } }
+}
+
+#[cfg(test)]
+mod pace {
+    /// The game keeps its speed while a clip is made, on a quick machine and on a slow one, and the clip still gets done.
+    #[test] fn clips_leave_the_game_alone() {
+        // Milliseconds for a frame of the game, for a picture of the clip, and what the screen waits for.
+        for (own, film, screen) in [(4.0f32, 5.0f32, 8.33f32), (9.0, 12.0, 16.67), (15.0, 25.0, 16.67), (22.0, 60.0, 16.67), (30.0, 200.0, 16.67)] {
+            let mut p = super::Pace::default(); let (mut t, mut n, mut k, mut late) = (0.0f32, 0, 0, 0.0f32); let mut dt = 0.016;
+            // The graphics card is a frame behind.
+            while t < 40.0 { let l = p.step(dt); let cost = own + late; late = l as f32 * film; dt = (cost.max(screen) / 1000.0).max((cost / screen).ceil() * screen / 1000.0); t += dt; n += 1; k += l; }
+            let alone = 1000.0 / ((own / screen).ceil() * screen); let with = n as f32 / t; println!("alone {alone:.0}, with a clip {with:.0} frames a second, {:.1} pictures a second", k as f32 / t); assert!(with > alone * 0.80, "{with} of {alone}"); assert!(k as f32 / t > 0.5);
+        }
+    }
 }

@@ -21,6 +21,7 @@ impl Ease {
     /// How far it may go at each quality: High stays sharp whatever happens, recording the screen included.
     const LAST: [usize; 3] = [4, 2, 1];
     pub fn fit(&self) -> f32 { Self::FIT[self.step] }
+    pub fn shrunk(&self) -> usize { self.step }
     pub fn tick(&mut self, real: f32, goal: f32, fine: usize) {
         let last = Self::LAST[fine.min(2)]; if self.step > last { self.step = last; self.was = 0.0; }
         if !(0.0005..0.25).contains(&real) { return; } self.wait = (self.wait - real).max(0.0); self.shy = (self.shy - real).max(0.0); if self.wait > 0.0 { return; }
@@ -190,7 +191,8 @@ impl App {
             // One of those catches, played out unseen up to the booth's replay of it.
             "var" => { self.start_game([10, 11], 0, 1, false, 5); let rig = self.rig.clone(); if let Some(m) = &mut self.game { m.t = 100.0; m.called = true; let mut g = crate::review::close_one(v.split('/').next().unwrap().parse().unwrap(), &rig); let dt = 1.0 / 60.0 * crate::game::PACE[1]; while g.t <= 0.8 { g.tick(&rig, dt); } g.act(crate::play::Act::Snap); let mut late = 0; for _ in 0..1400 { g.ev.clear(); g.tick(&rig, dt); m.tape.roll(&g, &rig, dt); if g.review.is_some() { late += 1; if late > 95 { break; } } } if let Some(r) = g.review { let mut w = m.tape.booth(r); if let Some((_, l)) = v.split_once('/') { w.cue(l.parse().unwrap(), 99.0); } m.watch = Some(w); } else { eprintln!("no review: {}", g.say); } m.g = g; } }
             "booth" => { if let Some(m) = &mut self.game { let r = crate::review::Review { truth: false, call: true, score: false, y: 0.0, spot: vec3(-24.4, 53.63, 0.05), ago: 0.0, i: 6, since: 0.5, marks: [None; 3] }; m.g.review = Some(r); m.watch = Some(m.tape.booth(r)); } }
-            "keep" => { if let Some(m) = &mut self.game { m.watch = Some(m.tape.watch()); } self.keep_clip(); if let Some(j) = &mut self.clip { j.tied = true; } }
+            "drop" => { if let Some(j) = &mut self.clip { j.stop(); } }
+            "keep" => { if let Some(m) = &mut self.game { let mut w = m.tape.watch(); if let Ok(s) = v.parse() { w.short(s); } m.watch = Some(w); } self.keep_clip(); if let Some(j) = &mut self.clip { j.tied = true; } }
             "clip" => { if let Some(m) = &mut self.game { let mut w = m.tape.watch(); if let Ok(s) = v.parse() { w.short(s); } m.watch = Some(w); } self.keep_clip(); }
             "drips" => { let k: usize = v[2..].parse().unwrap(); let l = (0..5).map(|i| { let b = Look { body: 3, last: String::new(), sleeves: 3, visor: 0, bands: 0, num: i as u32 + 1, skin: [6, 4, 2, 5, 1][i], hang: true, ..Look::default() }; (match k { 0 => Look { glove_kind: i + 1, gloves: [0, 0, 5, 2, 11][i], glove_col2: [1, 1, 2, 10, 0][i], sleeves: 0, last: GLOVES[i + 1].into(), ..b }, 1 => Look { sleeve_kind: i, sleeve_col: [1, 2, 0, 0, 1][i], sleeve_col2: [0, 1, 1, 1, 2][i], last: SLEEVES[i].into(), ..b }, _ => Look { sleeve_kind: (i + 5).min(7), sleeve_col: [2, 1, 0, 1, 1][i], sleeve_col2: [0, 2, 1, 0, 0][i], glove_kind: [6, 7, 5, 3, 2][i], last: SLEEVES[(i + 5).min(7)].into(), ..b } }, false) }).take(if k == 2 { 3 } else { 5 }).collect(); self.line(by(&v[..2]), l, 0.72); self.screen = Screen::Uniforms; self.title = Some("hair"); }
             // The five helmets in a row: team, then "side", "back" or "masks".
@@ -246,8 +248,8 @@ impl App {
     pub fn glass(&self, r: Rect) -> Rect { let e = self.safe; Rect::from_min_max(r.min - vec2(e[0], e[1]), r.max + vec2(e[2], e[3])) }
     /// One picture of a clip: drawn out of sight in full HD at the best quality, whatever the game runs at. Without one it only fetches those drawn before.
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn film(&self, on: &egui::Painter, r: Rect, s: Vec<Shot>, to: &crate::clip::Saver, show: bool) {
-        let (g, rig, to) = (self.gfx.clone(), self.rig.clone(), to.lens()); let s: Vec<Shot> = s.into_iter().map(|s| Shot { fine: 2, scale: 1.0, film: true, ..s }).collect();
+    pub fn film(&self, on: &egui::Painter, r: Rect, s: Vec<Shot>, to: &crate::clip::Saver, sharp: f32, show: bool) {
+        let s: Vec<Shot> = s.into_iter().map(|s| Shot { fine: to.cut().fine, scale: sharp, film: true, ..s }).collect(); let (g, rig, to) = (self.gfx.clone(), self.rig.clone(), to.lens());
         on.add(egui::PaintCallback { rect: r, callback: Arc::new(egui_glow::CallbackFn::new(move |i, p| {
             let mut g = g.lock().unwrap(); let gl = p.gl(); if g.is_none() { match Gfx::new(gl, rig.clone()) { Ok(x) => *g = Some(x), Err(e) => { eprintln!("Graphics: {e}"); return; } } }
             let v = i.viewport_in_pixels(); let onto = show.then(|| ([v.left_px, v.from_bottom_px, v.width_px, v.height_px], p.intermediate_fbo().or_else(|| unsafe { crate::gfx::screen(gl) })));

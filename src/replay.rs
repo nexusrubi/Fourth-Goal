@@ -49,7 +49,7 @@ impl Tape {
 #[derive(Clone, Copy)]
 struct About { teams: [usize; 2], pts: [u32; 2], open: bool, time: f32 }
 /// A clip on its way to a file: its own copy of the play, drawn a picture at a time between those of the game.
-pub struct Job { tape: Tape, w: Watch, about: About, pub to: crate::clip::Saver, since: f32, /** Every picture has been drawn. */ drawn: bool, /** How long the outcome has been up. */ told: f32, /** Its pictures are what he is looking at. */ pub tied: bool, /** Pictures drawn for each one on the screen. */ many: usize }
+pub struct Job { tape: Tape, w: Watch, about: About, pub to: crate::clip::Saver, pace: crate::clip::Pace, sharp: crate::clip::Sharp, /** Its pictures are what he is looking at. */ pub tied: bool, /** Every picture has been drawn. */ drawn: bool, /** How long the outcome has been up. */ told: f32 }
 impl Watch {
     /// Slowest right at the moment itself, and at full speed well away from it.
     fn rate(&self, key: f32) -> f32 { let d = (self.t - key).abs(); if self.slow { let far = ramp(d, 1.6, 2.8); 0.62 + 0.38 * far - 0.37 * (1.0 - (d / 0.55).min(1.0)) } else { 1.0 } }
@@ -79,10 +79,10 @@ impl App {
         // Slowest right at the moment itself.
         let near = 1.0 - ((w.t - key).abs() / 0.55).min(1.0); let rate = w.rate(key); let held = self.clip.as_ref().is_some_and(|j| j.tied); let busy = w.save.is_some() && !w.done; let rate = if w.booth.is_some() { [1.0, 0.45, 0.50 - 0.30 * near, 0.0][w.look] } else { rate }; let pace = if cfg!(target_arch = "wasm32") { dt.min(0.1) } else { 1.0 / crate::clip::FPS as f32 }; if busy { w.t += rate * pace; } else if !w.hold && !held { w.t += dt * rate; } if w.booth.is_some() && w.t >= w.to { w.t = w.to; w.stay += dt; if w.look < 3 && w.stay > [0.25, 0.35, 0.40][w.look] { let l = tape.long(); w.cue(w.look + 1, l); } } w.hold = false; let dt = if busy { pace } else { dt };
         let about = About { teams: m.g.teams, pts: m.g.pts, open: m.g.flip, time: m.t }; let shot = w.look_at(tape, &about, &self.rig, dt); let (eye, at, fov) = (shot.eye, shot.at, shot.fov); let g = &m.g;
-        // While he saves it, the pictures of the clip are the ones on the screen: as fast as they can be made.
-        #[cfg(not(target_arch = "wasm32"))] match self.clip.take() { Some(mut j) if j.tied => { let g = self.glass(r); if j.drawn { let s = j.w.look_at(&j.tape, &j.about, &self.rig, 0.0); self.scene(ui, r, s); } self.clip_step(ui.painter(), g, &mut j, dt); self.clip = Some(j); } j => { self.clip = j; self.scene(ui, r, shot); } }
+        // While he saves it, the pictures of the clip are the ones on the screen: one for each, so it runs like any replay.
+        #[cfg(not(target_arch = "wasm32"))] match self.clip.take() { Some(mut j) if j.tied => { let g = self.glass(r); if j.drawn { let s = j.w.look_at(&j.tape, &j.about, &self.rig, 0.0); self.scene(ui, r, s); } let real = ui.input(|i| i.unstable_dt).min(0.25); self.clip_step(ui.painter(), g, &mut j, real); self.clip = Some(j); } j => { self.clip = j; self.scene(ui, r, shot); } }
         // A browser records what is on the page, so that has to look its best.
-        #[cfg(target_arch = "wasm32")] self.scene(ui, r, Shot { film: busy, ..shot });
+        #[cfg(target_arch = "wasm32")] self.scene(ui, r, Shot { film: busy && self.save.fine() == 2 && self.ease.fit() == 1.0, ..shot });
         // His feet against the line, one after the other.
         if let (Some(b), 2..) = (w.booth, w.look) { let p = ui.painter().clone(); let g = self.glass(r); let turn = |v: Vec3| if tape.turned { vec3(-v.x, -v.y, v.z) } else { v }; let see = |v: Vec3| onto(turn(v), eye, at, fov, g); let f = b.spot; let side = f.x.abs() / HW > f.y.abs() / (GOAL + 10.0 * YD); /* The paint, and the edge of the shoe nearest to it. */ let e = 0.0; let shoe = |v: Vec3| { let k = crate::review::EDGE; if side { vec3(v.x + k * v.x.signum(), v.y, 0.02) } else { vec3(v.x, v.y + k * v.y.signum(), 0.02) } };
             let on = |v: Vec3| if side { vec3((HW - e) * v.x.signum(), v.y, 0.02) } else { vec3(v.x, (GOAL + 10.0 * YD - e) * v.y.signum(), 0.02) }; let far = if side { Vec3::Y } else { Vec3::X } * 2.0; if let (Some(x), Some(y)) = (see(on(f) - far), see(on(f) + far)) { p.line_segment([x, y], Stroke::new(3.0 * u, GOLD)); }
@@ -108,20 +108,23 @@ impl App {
             let done = hit || w.t >= w.to; if !done { m.watch = Some(w); } return done;
         }
         // The bar: drag it to any moment.
-        let saving = self.clip.is_some(); let mut ask = false;
+        let saving = self.clip.as_ref().is_some_and(|j| !j.say().1); let mut ask = false;
         let y = wide.bottom() - bar * 0.85; let mut done = w.t >= w.to && w.save.is_none() && !held; if done && w.stays { done = false; w.t = w.from; w.eye = None; }
         if held { let j = self.clip.as_mut().unwrap(); let (line, over) = j.say(); text(&p, pos2(r.left() + 40.0 * u, y), Align2::LEFT_CENTER, line, black(30.0 * u), if over { GOLD } else { Color32::WHITE });
-            let wd = if over { 140.0 } else { 236.0 }; let q = Rect::from_center_size(pos2(r.right() - (20.0 + wd * 0.5) * u, y), vec2(wd, 48.0) * u); if !over { let l = Rect::from_min_max(pos2(r.left() + 330.0 * u, y - 5.0 * u), pos2(q.left() - 30.0 * u, y + 5.0 * u)); p.rect_filled(l, 4.0 * u, Color32::from_rgb(30, 34, 46)); p.rect_filled(Rect::from_min_size(l.min, vec2(l.width() * j.part(), l.height())), 4.0 * u, RED); }
-            let (h, hit) = press(ui, q, "kept"); slab(&p, q, mix(if over { RED } else { Color32::from_rgb(30, 34, 46) }, if over { Color32::WHITE } else { RED }, if over { h * 0.2 } else { h })); text(&p, q.center(), Align2::CENTER_CENTER, if over { "OK" } else { "BACK TO GAME" }, black(24.0 * u), Color32::WHITE);
-            // Saved: back to the replay, from its start. Or he plays on, and it finishes by itself.
-            if over && (hit || j.told > 2.5) { self.clip = None; w.t = w.from; w.eye = None; w.stays = true; } else if hit { j.tied = false; done = true; } }
+            if !over { let l = Rect::from_min_max(pos2(r.left() + 330.0 * u, y - 5.0 * u), pos2(r.right() - 430.0 * u, y + 5.0 * u)); p.rect_filled(l, 4.0 * u, Color32::from_rgb(30, 34, 46)); p.rect_filled(Rect::from_min_size(l.min, vec2(l.width() * j.part(), l.height())), 4.0 * u, RED); }
+            let mut button = |k: &str, x: f32, wd: f32, red: bool| { let q = Rect::from_center_size(pos2(r.right() - x * u, y), vec2(wd, 48.0) * u); let (h, hit) = press(ui, q, ("kept", k)); slab(&p, q, if red { mix(RED, Color32::WHITE, h * 0.2) } else { mix(Color32::from_rgb(30, 34, 46), RED, h) }); text(&p, q.center(), Align2::CENTER_CENTER, k, black(24.0 * u), Color32::WHITE); hit };
+            // Saved: back to the replay, from its start. Or he plays on, and it finishes by itself. Or he stops it.
+            if over { if button("OK", 90.0, 140.0, true) || j.told > 2.0 { if j.to.open() { j.tied = false; } else { self.clip = None; } w.t = w.from; w.eye = None; w.stays = true; } }
+            else if button("CANCEL", 90.0, 140.0, true) { j.stop(); j.tied = false; w.t = w.from; w.eye = None; w.stays = true; }
+            else if button("BACK TO GAME", 292.0, 236.0, false) { j.tied = false; done = true; } }
         else if let Some(s) = &w.save { use crate::clip::State as S; let now = s.state.lock().unwrap().clone(); let part = ((w.t - w.from) / (w.to - w.from).max(0.1)).clamp(0.0, 1.0); let phone = cfg!(any(target_os = "android", target_os = "ios"));
-            let (line, over) = match now { S::Busy | S::Written => (format!("SAVING CLIP {}%", (part * 99.0) as u32), false), S::Saved => (if phone { "SAVED TO YOUR PHOTOS" } else { "CLIP SAVED TO YOUR VIDEOS" }.into(), true), S::Files => ("SAVED IN FILES, NOT PHOTOS: PHOTO ACCESS IS OFF".into(), true), S::Failed(e) => (format!("COULDN'T SAVE IT: {e}"), true) };
+            let (line, over) = match now { S::Busy | S::Written => (format!("SAVING CLIP {}%", (part * 99.0) as u32), false), S::Saved => (if phone { "SAVED TO YOUR PHOTOS" } else { "CLIP SAVED TO YOUR VIDEOS" }.into(), true), S::Files => ("SAVED IN FILES, NOT PHOTOS: PHOTO ACCESS IS OFF".into(), true), S::Dropped => ("CLIP CANCELLED".into(), true), S::Failed(e) => (format!("COULDN'T SAVE IT: {e}"), true) };
             text(&p, pos2(r.left() + 40.0 * u, y), Align2::LEFT_CENTER, line, black(30.0 * u), if over { GOLD } else { Color32::WHITE });
+            if !over { let q = Rect::from_center_size(pos2(r.right() - 90.0 * u, y), vec2(140.0, 48.0) * u); let (h, hit) = press(ui, q, "stop"); slab(&p, q, mix(RED, Color32::WHITE, h * 0.2)); text(&p, q.center(), Align2::CENTER_CENTER, "CANCEL", black(24.0 * u), Color32::WHITE); if hit { s.drop_it(); w.save = None; w.done = false; w.stays = true; w.t = w.from; w.eye = None; } }
             if over { let q = Rect::from_center_size(pos2(r.right() - 90.0 * u, y), vec2(140.0, 48.0) * u); let (h, hit) = press(ui, q, "kept"); slab(&p, q, mix(RED, Color32::WHITE, h * 0.2)); text(&p, q.center(), Align2::CENTER_CENTER, "OK", black(26.0 * u), Color32::WHITE); if hit || w.stays { w.save = None; w.done = false; w.stays = true; w.t = w.from; w.eye = None; } } }
         else if self.shot.is_none() || w.open < 0.0 {
             let dark = Color32::from_rgb(30, 34, 46); let b = |x: f32, wd: f32| Rect::from_center_size(pos2(r.right() - x * u, y), vec2(wd, 48.0) * u);
-            for (k, (q, n)) in [(b(74.0, 116.0), "SKIP"), (b(208.0, 136.0), VIEWS[w.view.min(3)]), (b(346.0, 124.0), if w.slow { "SLOW" } else { "FULL" }), (b(498.0, 164.0), if saving { "SAVING" } else { "SAVE CLIP" })].into_iter().enumerate() { let (h, hit) = press(ui, q, ("rp", k)); slab(&p, q, if k == 0 { mix(RED, Color32::WHITE, h * 0.2) } else { mix(dark, RED, h) }); text(&p, q.center(), Align2::CENTER_CENTER, n.to_uppercase(), black(24.0 * u), Color32::WHITE); if hit { match k { 0 => done = true, 1 => { w.view = (w.view + 1) % 4; w.eye = None; } 2 => w.slow ^= true, _ => { #[cfg(target_arch = "wasm32")] { (w.from, w.to) = m.tape.whole(key); w.save = Some(crate::clip::Saver::new()); w.done = false; w.t = w.from; w.eye = None; } #[cfg(not(target_arch = "wasm32"))] { ask = true; } done = false; } } } }
+            for (k, (q, n)) in [(b(74.0, 116.0), "SKIP"), (b(208.0, 136.0), VIEWS[w.view.min(3)]), (b(346.0, 124.0), if w.slow { "SLOW" } else { "FULL" }), (b(498.0, 164.0), if saving { "CANCEL" } else { "SAVE CLIP" })].into_iter().enumerate() { let (h, hit) = press(ui, q, ("rp", k)); slab(&p, q, if k == 0 { mix(RED, Color32::WHITE, h * 0.2) } else { mix(dark, RED, h) }); text(&p, q.center(), Align2::CENTER_CENTER, n.to_uppercase(), black(24.0 * u), Color32::WHITE); if hit { match k { 0 => done = true, 1 => { w.view = (w.view + 1) % 4; w.eye = None; } 2 => w.slow ^= true, _ => { #[cfg(target_arch = "wasm32")] { (w.from, w.to) = m.tape.whole(key); w.save = Some(crate::clip::Saver::new()); w.done = false; w.t = w.from; w.eye = None; } #[cfg(not(target_arch = "wasm32"))] { if saving { if let Some(j) = &mut self.clip { j.stop(); } } else { ask = true; } } done = false; } } } }
             let l = Rect::from_min_max(pos2(r.left() + 34.0 * u, y - 4.0 * u), pos2(r.right() - 606.0 * u, y + 4.0 * u)); let i = ui.interact(l.expand2(vec2(10.0, 22.0) * u), egui::Id::new("scrub"), Sense::click_and_drag()); let span = (w.to - w.from).max(0.1);
             if let (true, Some(q)) = (i.is_pointer_button_down_on() || i.dragged(), i.interact_pointer_pos()) { w.t = w.from + ((q.x - l.left()) / l.width()).clamp(0.0, 0.995) * span; w.hold = true; done = false; }
             let at = |t: f32| l.left() + ((t - w.from) / span).clamp(0.0, 1.0) * l.width(); p.rect_filled(l, 4.0 * u, dark); p.rect_filled(Rect::from_min_max(l.min, pos2(at(w.t), l.bottom())), 4.0 * u, RED); p.circle_filled(pos2(at(key), l.center().y), 6.0 * u, GOLD); p.circle(Pos2::new(at(w.t), l.center().y), 11.0 * u, Color32::WHITE, Stroke::NONE);
@@ -133,32 +136,36 @@ impl App {
     /// The replay that is up now, kept as a video from its start.
     #[cfg(not(target_arch = "wasm32"))]
     fn start_clip(&mut self, w: &Watch, tape: &Tape, about: About) {
-        let key = tape.key.map_or(w.to - 1.0, |k| k.0); let (from, to) = if w.cut { (w.from, w.to) } else { tape.whole(key) }; let w = Watch { t: from, from, to, eye: None, save: None, done: false, booth: None, open: 0.5, hold: false, foul: None, ..*w }; self.clip = Some(Box::new(Job { tape: tape.clone(), w, about, to: crate::clip::Saver::new(), since: 1.0, drawn: false, told: 0.0, tied: false, many: 1 }));
+        let key = tape.key.map_or(w.to - 1.0, |k| k.0); let (from, to) = if w.cut { (w.from, w.to) } else { tape.whole(key) }; let w = Watch { t: from, from, to, eye: None, save: None, done: false, booth: None, open: 0.5, hold: false, foul: None, ..*w }; self.clip = Some(Box::new(Job { tape: tape.clone(), w, about, to: crate::clip::Saver::new(crate::clip::Cut::fit(self.save.fine(), self.ease.shrunk(), self.rate.min(self.goal()))), pace: Default::default(), sharp: crate::clip::Sharp::new(self.rate.min(self.goal())), tied: false, drawn: false, told: 0.0 }));
     }
     pub fn keep_clip(&mut self) { #[cfg(not(target_arch = "wasm32"))] { let Some(m) = self.game.take() else { return }; if let Some(w) = &m.watch { let about = About { teams: m.g.teams, pts: m.g.pts, open: m.g.flip, time: m.t }; self.start_clip(w, &m.tape, about); } self.game = Some(m); } }
     /// The next pictures of a clip, as many as there is room for, and how it went.
     #[cfg(not(target_arch = "wasm32"))]
-    fn clip_step(&mut self, on: &egui::Painter, r: Rect, j: &mut Job, dt: f32) {
-        j.since += dt; if j.say().1 { j.told += dt; return; }
-        // Watched, it goes as fast as the machine can. Next to a game: often enough to be done soon, and seldom enough for the game to stay smooth.
-        let many = if self.shot.is_some() { 1 } else if j.tied { if dt > 1.0 / 24.0 { j.many = (j.many - 1).max(1); } else if dt < 1.0 / 40.0 { j.many = (j.many + 1).min(4); } j.many } else { let goal = self.goal().min(60.0); let gap = if self.rate < goal * 0.80 { 1.0 / 20.0 } else if self.rate < goal * 0.93 { 1.0 / 30.0 } else { 1.0 / 60.0 }; if j.since >= gap { 1 } else { 0 } };
-        let mut l = vec![]; let show = j.tied && !j.drawn; let pace = 1.0 / crate::clip::FPS as f32; let key = j.tape.key.map_or(j.w.to - 1.0, |k| k.0);
-        while l.len() < many && !j.drawn && j.to.room(l.len()) { j.since = 0.0; let rate = j.w.rate(key); j.w.t += rate * pace; j.w.open += pace; let (w, tape, about) = (&mut j.w, &j.tape, j.about); l.push(w.look_at(tape, &about, &self.rig, pace)); if j.w.t >= j.w.to { j.drawn = true; j.to.last(); } }
-        self.film(on, r, l, &j.to, show);
+    fn clip_step(&mut self, on: &egui::Painter, r: Rect, j: &mut Job, real: f32) {
+        if j.say().1 { j.told += real; if j.to.open() { self.film(on, r, vec![], &j.to, 1.0, false); } return; }
+        // Only what the game leaves over.
+        let many = if self.shot.is_some() { 1 } else if j.tied { j.sharp.step(real); 1 } else { j.pace.step(real) };
+        let mut l = vec![]; let show = j.tied && !j.drawn; let pace = 1.0 / j.to.cut().fps as f32; let key = j.tape.key.map_or(j.w.to - 1.0, |k| k.0);
+        while l.len() < many && !j.drawn && j.to.room(l.len()) { let rate = j.w.rate(key); j.w.t += rate * pace; j.w.open += pace; let (w, tape, about) = (&mut j.w, &j.tape, j.about); l.push(w.look_at(tape, &about, &self.rig, pace)); if j.w.t >= j.w.to { j.drawn = true; j.to.last(); } }
+        self.film(on, r, l, &j.to, j.sharp.now, show);
     }
     /// Keeps a clip going while he plays, and says how far it has come.
     pub fn clip_on(&mut self, ctx: &egui::Context) { #[cfg(not(target_arch = "wasm32"))] {
         let Some(mut j) = self.clip.take() else { return }; if j.tied { if self.screen == crate::app::Screen::Game && self.game.as_ref().is_some_and(|m| m.watch.is_some()) { self.clip = Some(j); return; } j.tied = false; } let dt = ctx.input(|i| i.unstable_dt).min(0.25);
         self.clip_step(&ctx.layer_painter(egui::LayerId::new(egui::Order::Background, "film".into())), ctx.screen_rect(), &mut j, dt); let (line, over) = j.say(); let part = j.part();
         let r = ctx.screen_rect(); let u = (r.height() / 720.0).min(r.width() / 1200.0);
-        let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, "clip".into())); let wide = line.len() as f32 * 11.0 + 34.0; let q = Rect::from_min_size(pos2(r.right() - self.safe[2] - (wide + 14.0) * u, r.top() + self.safe[1] + 62.0 * u), vec2(wide, 34.0) * u); slab(&p, q, fade(Color32::from_rgb(12, 15, 24), 0.88)); if !over { p.rect_filled(Rect::from_min_size(q.left_bottom() - vec2(0.0, 4.0 * u), vec2(q.width() * part, 4.0 * u)), 0.0, RED); } text(&p, q.center(), Align2::CENTER_CENTER, line, black(20.0 * u), if over { GOLD } else { Color32::WHITE });
-        if j.told < 4.0 { self.clip = Some(j); }
+        let wide = line.len() as f32 * 11.0 + 34.0; let far = if over { 0.0 } else { 128.0 }; let q = Rect::from_min_size(pos2(r.right() - self.safe[2] - (wide + far + 14.0) * u, r.top() + self.safe[1] + 58.0 * u), vec2(wide, 44.0) * u);
+        let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, "clip".into())); slab(&p, q, fade(Color32::from_rgb(12, 15, 24), 0.88)); if !over { p.rect_filled(Rect::from_min_size(q.left_bottom() - vec2(0.0, 5.0 * u), vec2(q.width() * part, 5.0 * u)), 0.0, RED); } text(&p, q.center(), Align2::CENTER_CENTER, line, black(20.0 * u), if over { GOLD } else { Color32::WHITE });
+        if !over { let q = Rect::from_min_size(q.right_top() + vec2(6.0 * u, 0.0), vec2(118.0, 44.0) * u); egui::Area::new("clip stop".into()).order(egui::Order::Foreground).fixed_pos(q.min).constrain(false).show(ctx, |ui| { let (h, hit) = press(ui, q, "stop"); slab(ui.painter(), q, mix(RED, Color32::WHITE, h * 0.2)); text(ui.painter(), q.center(), Align2::CENTER_CENTER, "CANCEL", black(22.0 * u), Color32::WHITE); if hit { j.stop(); } }); }
+        if j.told < 3.0 || j.to.open() { self.clip = Some(j); }
     } #[cfg(target_arch = "wasm32")] let _ = ctx; }
 }
 impl Job {
+    /// He doesn't want it after all.
+    pub fn stop(&mut self) { self.drawn = true; self.to.drop_it(); }
     fn part(&self) -> f32 { ((self.w.t - self.w.from) / (self.w.to - self.w.from).max(0.1)).clamp(0.0, 1.0) }
     /// How it is going, and whether it is over.
-    fn say(&self) -> (String, bool) { use crate::clip::State as S; let phone = cfg!(any(target_os = "android", target_os = "ios")); match self.to.state.lock().unwrap().clone() { S::Busy | S::Written => (format!("SAVING CLIP {}%", (self.part() * 99.0) as u32), false), S::Saved => (if phone { "SAVED TO YOUR PHOTOS" } else { "CLIP SAVED TO YOUR VIDEOS" }.into(), true), S::Files => ("SAVED IN FILES, NOT PHOTOS: PHOTO ACCESS IS OFF".into(), true), S::Failed(e) => (format!("COULDN'T SAVE THE CLIP: {}", e.to_uppercase()), true) } }
+    fn say(&self) -> (String, bool) { use crate::clip::State as S; let phone = cfg!(any(target_os = "android", target_os = "ios")); match self.to.state.lock().unwrap().clone() { S::Busy | S::Written => (format!("SAVING CLIP {}%", (self.part() * 99.0) as u32), false), S::Saved => (if phone { "SAVED TO YOUR PHOTOS" } else { "CLIP SAVED TO YOUR VIDEOS" }.into(), true), S::Files => ("SAVED IN FILES, NOT PHOTOS: PHOTO ACCESS IS OFF".into(), true), S::Dropped => ("CLIP CANCELLED".into(), true), S::Failed(e) => (format!("COULDN'T SAVE THE CLIP: {}", e.to_uppercase()), true) } }
 }
 
 #[cfg(test)]
