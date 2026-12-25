@@ -64,7 +64,7 @@ pub fn open() -> Shape {
 }
 pub fn build(t: &Team) -> Shape {
     let mut s = Shape::default();
-    let (main, second) = (t.main(), t.second()); let pl = crate::places::plan(&crate::teams::base()[t.like.min(31)].ab);
+    let (main, second) = (t.main(), t.second()); let pl = crate::places::plan(&t.site);
     // Field and what lies around it.
     let g = 82.0; let l = HL + 42.0;
     s.quad([vec3(-g, -l, 0.0), vec3(g, -l, 0.0), vec3(g, l, 0.0), vec3(-g, l, 0.0)], if t.turf { [0.0, 1.0, 0.0] } else { [0.0, 0.0, 0.0] }, [[0.0; 2]; 4], 1.0);
@@ -180,7 +180,7 @@ pub fn build(t: &Team) -> Shape {
     sideline(&mut s, t);
     crate::places::shell(&mut s, t, &tops, &|o| at(o).into_iter().map(|x| x.0).collect(), 2.4);
     crate::places::around(&mut s, t, &pl, out, z, [end[0].1, end[1].1], roof_z);
-    if t.like == crate::teams::by("DAL") { for y in [-24.0, 24.0] { for i in 0..24 { let q = |i: usize| { let a = i as f32 / 24.0 * PI; vec3(-a.cos() * (HW + out + 4.0), y, roof_z - 4.0 + a.sin() * 22.0) }; s.bar(q(i), q(i + 1), 1.1, [0.88, 0.89, 0.91], 0.0); } } }
+    if t.site == "DAL" { for y in [-24.0, 24.0] { for i in 0..24 { let q = |i: usize| { let a = i as f32 / 24.0 * PI; vec3(-a.cos() * (HW + out + 4.0), y, roof_z - 4.0 + a.sin() * 22.0) }; s.bar(q(i), q(i + 1), 1.1, [0.88, 0.89, 0.91], 0.0); } } }
     s
 }
 

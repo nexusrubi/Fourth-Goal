@@ -66,11 +66,13 @@ pub fn slate(week: u32, year: u32) -> Vec<(usize, usize)> { let r = ((week - 1 +
 pub fn next_for(team: usize, week: u32, year: u32, left: &[usize]) -> Option<(usize, bool)> { if week <= 17 { slate(week, year).into_iter().find_map(|(a, h)| if a == team { Some((h, false)) } else if h == team { Some((a, true)) } else { None }) } else { let i = left.iter().position(|t| *t == team)?; let o = left[i ^ 1]; (o != team).then_some((o, i % 2 == 0)) } }
 /// A final score, away then home, when the home team should win by `d`. Takes seven throws of the dice.
 pub fn points(d: f32, r: [f32; 7]) -> (u32, u32) { let one = |m: f32, r: &[f32]| { let x = (m + (r[0] + r[1] + r[2] - 1.5) * 15.0).max(0.0); [0, 3, 6, 7, 10, 13, 14, 16, 17, 20, 21, 23, 24, 27, 28, 30, 31, 34, 35, 38, 41, 42, 45, 48, 52].into_iter().min_by_key(|s| ((*s as f32 - x) * 10.0).abs() as i32).unwrap() }; let (x, y) = (one(22.5 - d * 0.5, &r[..3]), one(22.5 + d * 0.5, &r[3..6])); if x == y { if r[6] < 0.5 { (x + 3, y) } else { (x, y + 3) } } else { (x, y) } }
+/// What a week after the season is called.
+pub fn stage(week: u32) -> &'static str { if crate::teams::college() { return match week { 18 => "First round", 19 => "Quarterfinal", 20 => "Semifinal", _ => "National championship" }; } match week { 18 => "Wild card", 19 => "Divisional round", 20 => "Conference championship", _ => "The big game" } }
 /// Four division winners and three more from each half. The first gets a week off by meeting itself.
 pub fn seeds(table: &[[u32; 2]]) -> Vec<usize> { let best = |a: usize| table[a][0] as f32 * 100.0 + all()[a].rate; let mut o = vec![]; for c in 0..2 { let mut l: Vec<usize> = (0..32).filter(|i| all()[*i].conf == c).collect(); l.sort_by(|a, b| best(*b).total_cmp(&best(*a))); let mut w: Vec<usize> = (0..4).map(|d| *l.iter().find(|i| all()[**i].div == d).unwrap()).collect(); w.sort_by(|a, b| best(*b).total_cmp(&best(*a))); w.extend(l.iter().filter(|i| !w.contains(i)).take(3).copied().collect::<Vec<_>>()); for (a, b) in [(0, 0), (3, 4), (1, 6), (2, 5)] { o.push(w[a]); o.push(w[b]); } } o }
 impl Career {
     pub fn new(look: Look, build: Build, points: u32, seed: u64) -> Career {
-        let mut c = Career { look, build, team: 0, year: 2027, week: 1, age: 21, pick: 1, table: vec![[0; 2]; 32], games: vec![], years: vec![], points, xp: 0, seed: seed | 1, left: vec![], over: None, rest: 0 };
+        let mut c = Career { look, build, team: 0, year: 2027, week: 1, age: crate::teams::word(21, 18), pick: 1, table: vec![[0; 2]; 32], games: vec![], years: vec![], points, xp: 0, seed: seed | 1, left: vec![], over: None, rest: 0 };
         // The better he is, the sooner he goes. Teams pick worst first, and the ones thin at his position reach for him.
         let o = c.build.overall(&c.look) as f32; let at = ((80.0 - o) * 9.0 + 6.0 + c.dice() * 24.0 - 12.0).clamp(1.0, 224.0) as u32; c.pick = at;
         let mut l: Vec<usize> = (0..32).collect(); l.sort_by(|a, b| all()[*a].rate.total_cmp(&all()[*b].rate)); c.team = l[(at as usize - 1) % 32]; c
@@ -79,7 +81,7 @@ impl Career {
     pub fn slate(&self, week: u32) -> Vec<(usize, usize)> { slate(week, self.year) }
     /// The next opponent, and if it is at home.
     pub fn next(&self) -> Option<(usize, bool)> { if self.over.is_some() { return None; } next_for(self.team, self.week, self.year, &self.left) }
-    pub fn round(&self) -> String { match self.week { 1..=17 => format!("Week {}", self.week), 18 => "Wild card".into(), 19 => "Divisional round".into(), 20 => "Conference championship".into(), _ => "The big game".into() } }
+    pub fn round(&self) -> String { match self.week { 1..=17 => format!("Week {}", self.week), k => stage(k).into() } }
     pub fn level(&self) -> (u32, f32) { (self.xp / LEVEL + 1, (self.xp % LEVEL) as f32 / LEVEL as f32) }
     fn score(&mut self, a: usize, h: usize, bonus: f32) -> (u32, u32) { let d = (all()[h].rate - all()[a].rate) * 0.55 + 1.8 + if h == self.team { bonus } else if a == self.team { -bonus } else { 0.0 }; let mut r = [0.0; 7]; for x in &mut r { *x = self.dice(); } points(d, r) }
     fn mine(&mut self) -> ([u32; 5], u32) {
@@ -105,7 +107,7 @@ impl Career {
                 // Skipping the game teaches him a quarter of what playing it does.
                 let full = 60 + grade * 3 + if won { 90 } else { 0 } + if self.week > 17 { 120 } else { 0 }; let xp = if played.is_some() { full } else { full / 4 }; self.games.last_mut().unwrap().xp = xp; self.xp += xp; self.points += (self.level().0 - was) * 4; } }
         if self.week == 17 { self.left = seeds(&self.table); if !self.left.contains(&self.team) { self.over = Some("Missed the playoffs".into()); } }
-        else if self.week > 17 { let inside = self.left.contains(&self.team); self.left = through; if inside && !self.left.contains(&self.team) { self.over = Some(match self.week { 18 => "Lost in the wild card round", 19 => "Lost in the divisional round", 20 => "Lost the conference championship", _ => "Lost the big game" }.into()); } else if self.left.len() == 1 && self.left[0] == self.team { self.over = Some("CHAMPIONS".into()); self.points += 6; } }
+        else if self.week > 17 { let inside = self.left.contains(&self.team); self.left = through; if inside && !self.left.contains(&self.team) { self.over = Some(if crate::teams::college() { match self.week { 18 => "Lost in the first round", 19 => "Lost the quarterfinal", 20 => "Lost the semifinal", _ => "Lost the national championship" } } else { match self.week { 18 => "Lost in the wild card round", 19 => "Lost in the divisional round", 20 => "Lost the conference championship", _ => "Lost the big game" } }.into()); } else if self.left.len() == 1 && self.left[0] == self.team { self.over = Some("CHAMPIONS".into()); self.points += 6; } }
         self.week += 1;
     }
     pub fn total(&self) -> [u32; 5] { let mut t = [0; 5]; for g in &self.games { for i in 0..5 { t[i] = if columns(self.build.pos)[i] == "LONG" { t[i].max(g.line[i]) } else { t[i] + g.line[i] }; } } t }
@@ -115,7 +117,11 @@ impl Career {
 /// Everything kept between times.
 #[derive(Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
-pub struct Save { pub me: Option<Look>, pub team: Option<usize>, /** The one he is playing now. */ pub career: Option<Career>, /** The others, one for each position. */ pub careers: Vec<Option<Career>>, /** Replays only when asked for. */ pub no_replays: bool, pub bug: usize, pub cam: usize, /** What he plays outside a career. */ pub post: Option<usize>, /** 0 off to 3 loud. */ pub music: Option<usize>, /** 0 low to 2 high. */ pub quality: Option<usize>, /** Which of FPS. */ pub fps: Option<usize>, #[serde(default)] pub no_count: bool, /** The spot on defense he last chose, and which side of the ball he plays: 0 both. */ pub spot: Option<usize>, pub half: u8, /** Plays he drew, and the names of the ones he took out of his book. */ pub plays: Vec<crate::book::Draw>, pub out: Vec<String>, /** Draw what the ball and the tackles go by. */ pub boxes: bool, /** 0 slow to 2 fast. */ pub speed: Option<usize>, /** Teams he made. */ pub owns: Vec<crate::league::Own>, pub franchise: Option<crate::league::Franchise> }
+pub struct Save { pub me: Option<Look>, pub team: Option<usize>, /** The one he is playing now. */ pub career: Option<Career>, /** The others, one for each position. */ pub careers: Vec<Option<Career>>, /** Replays only when asked for. */ pub no_replays: bool, pub bug: usize, pub cam: usize, /** What he plays outside a career. */ pub post: Option<usize>, /** 0 off to 3 loud. */ pub music: Option<usize>, /** 0 low to 2 high. */ pub quality: Option<usize>, /** Which of FPS. */ pub fps: Option<usize>, #[serde(default)] pub no_count: bool, /** The spot on defense he last chose, and which side of the ball he plays: 0 both. */ pub spot: Option<usize>, pub half: u8, /** Plays he drew, and the names of the ones he took out of his book. */ pub plays: Vec<crate::book::Draw>, pub out: Vec<String>, /** Draw what the ball and the tackles go by. */ pub boxes: bool, /** 0 slow to 2 fast. */ pub speed: Option<usize>, /** Teams he made. */ pub owns: Vec<crate::league::Own>, pub franchise: Option<crate::league::Franchise>, /** Playing in college, and what he has in the league he is not playing in now. */ pub college: bool, pub other: Option<Box<Away>> }
+/// Everything that belongs to one league.
+#[derive(Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct Away { pub team: Option<usize>, pub career: Option<Career>, pub careers: Vec<Option<Career>>, pub owns: Vec<crate::league::Own>, pub franchise: Option<crate::league::Franchise> }
 fn spot() -> Option<std::path::PathBuf> {
     if let Ok(p) = std::env::var("FG_SAVE") { return Some(p.into()); }
     #[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))] { dirs::data_dir().map(|d| d.join("fourth-goal/save.json")) }
@@ -123,6 +129,8 @@ fn spot() -> Option<std::path::PathBuf> {
     #[cfg(any(target_os = "android", target_os = "ios"))] { std::env::var("HOME").ok().map(|h| std::path::PathBuf::from(h).join("Documents/save.json")) }
 }
 impl Save {
+    /// Goes over to the other league. Careers, teams he made and franchises stay behind in theirs.
+    pub fn cross(&mut self) { let mut o = self.other.take().unwrap_or_default(); std::mem::swap(&mut o.team, &mut self.team); std::mem::swap(&mut o.career, &mut self.career); std::mem::swap(&mut o.careers, &mut self.careers); std::mem::swap(&mut o.owns, &mut self.owns); std::mem::swap(&mut o.franchise, &mut self.franchise); self.other = Some(o); self.college = !self.college; }
     /// Graphics quality, 0 to 2: phones and browsers start in the middle.
     pub fn fine(&self) -> usize { self.quality.unwrap_or(if crate::gfx::SMALL { 1 } else { 2 }).min(2) }
     /// Puts the career he is in back with the others.

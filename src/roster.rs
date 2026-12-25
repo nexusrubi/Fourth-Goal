@@ -1,5 +1,5 @@
 //! Everyone on every team, from assets/rosters.txt, and what each of them wears.
-use crate::{look::*, teams::all};
+use crate::look::*;
 use std::sync::{OnceLock, RwLock};
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Player { pub team: usize, pub pos: String, /** 1 starts. */ pub depth: u32, pub num: u32, pub first: String, pub last: String, pub inches: u32, pub pounds: u32, pub years: u32, pub pick: u32, /** Skin tone from his team photo, or empty. */ pub tone: String, /** Out of 99, and each of his ratings in the order of RATES; both empty for a man without any. */ pub ovr: u32, pub rates: Vec<u8>, /** Dressed by hand. */ #[serde(default)] pub own: Option<Look> }
@@ -10,8 +10,16 @@ static NOW: RwLock<Option<&'static [Vec<Player>]>> = RwLock::new(None);
 pub fn everyone() -> &'static [Vec<Player>] { if let Some(l) = *NOW.read().unwrap() { l } else { base() } }
 pub fn put(l: Vec<Vec<Player>>) { *NOW.write().unwrap() = Some(l.leak()); }
 pub fn base() -> &'static [Vec<Player>] {
+    if !crate::teams::college() { return pro(); } static C: OnceLock<Vec<Vec<Player>>> = OnceLock::new();
+    // Students: made-up names, first to fourth year, on teams as deep as the pro team that ranks where theirs does.
+    C.get_or_init(|| { let rank = |t: &[crate::teams::Team]| { let mut l: Vec<usize> = (0..32).collect(); l.sort_by(|a, b| t[*b].rate.total_cmp(&t[*a].rate)); l }; let (a, b) = (rank(crate::teams::base()), rank(crate::teams::pro())); let mut o = vec![vec![]; 32];
+        for k in 0..32 { o[a[k]] = pro()[b[k]].iter().enumerate().map(|(i, p)| { let seed = 7_001 + a[k] as u32 * 977 + i as u32 * 131; let (first, last) = crate::league::named(seed); let mut p = Player { team: a[k], first, last, tone: String::new(), years: (seed / 7 + p.depth.min(1) + (p.years > 3) as u32) % 4, pick: 0, pounds: (p.pounds as f32 * 0.965) as u32, ..p.clone() }; if !p.rates.is_empty() { let v = p.ovr.saturating_sub(4).max(45); crate::league::set_ovr(&mut p, v); } p }).collect(); } o })
+}
+/// "Rookie" or "Year 3" for a pro, and what year of school he is in for a student.
+pub fn year(p: &Player) -> String { if crate::teams::college() { ["Freshman", "Sophomore", "Junior", "Senior"][p.years.min(3) as usize].into() } else if p.years == 0 { "Rookie".into() } else { format!("Year {}", p.years + 1) } }
+pub fn pro() -> &'static [Vec<Player>] {
     static L: OnceLock<Vec<Vec<Player>>> = OnceLock::new();
-    L.get_or_init(|| { let mut o = vec![vec![]; all().len()]; for l in include_str!("../assets/rosters.txt").lines().filter(|l| !l.starts_with('#')) { let f: Vec<&str> = l.split('|').collect(); let n = |i: usize| f[i].parse().unwrap_or(0); let Some(t) = crate::teams::base().iter().position(|t| t.ab == f[0]) else { continue }; o[t].push(Player { team: t, pos: f[1].into(), depth: n(2), num: n(3), first: f[4].into(), last: f[5].into(), inches: n(6), pounds: n(7), years: n(8), pick: n(9), tone: f.get(10).copied().unwrap_or("").into(), ovr: f.get(11).and_then(|x| x.parse().ok()).unwrap_or(0), rates: f.get(12).map_or(vec![], |x| x.split(' ').filter_map(|v| v.parse().ok()).collect()), own: None }); } o })
+    L.get_or_init(|| { let mut o = vec![vec![]; 32]; for l in include_str!("../assets/rosters.txt").lines().filter(|l| !l.starts_with('#')) { let f: Vec<&str> = l.split('|').collect(); let n = |i: usize| f[i].parse().unwrap_or(0); let Some(t) = crate::teams::pro().iter().position(|t| t.ab == f[0]) else { continue }; o[t].push(Player { team: t, pos: f[1].into(), depth: n(2), num: n(3), first: f[4].into(), last: f[5].into(), inches: n(6), pounds: n(7), years: n(8), pick: n(9), tone: f.get(10).copied().unwrap_or("").into(), ovr: f.get(11).and_then(|x| x.parse().ok()).unwrap_or(0), rates: f.get(12).map_or(vec![], |x| x.split(' ').filter_map(|v| v.parse().ok()).collect()), own: None }); } o })
 }
 /// The best at a position, `k` of them down.
 pub fn at(team: usize, pos: &str, k: usize) -> Option<&'static Player> { everyone()[team].iter().filter(|p| p.pos == pos).nth(k) }

@@ -94,7 +94,7 @@ mod t {
     use super::*;
     use crate::stadium::HW;
     #[test] fn goes_up_between_two() {
-        let rig = Rig::load(); let mut g = Game::new([10, 11], 1, 180.0, 77, &rig); g.stage_moss(&rig); let mut t = 0.0f32; let mut last = -1.0; let mut top = 0.0f32;
+        let rig = Rig::load(); let mut g = Game::new(two(), 1, 180.0, 77, &rig); g.stage_moss(&rig); let mut t = 0.0f32; let mut last = -1.0; let mut top = 0.0f32;
         for _ in 0..700 { if g.phase == Phase::Set && g.t > 0.8 { g.act(Act::Snap); } g.tick(&rig, 1.0 / 30.0); t += 1.0 / 30.0; for e in std::mem::take(&mut g.ev) { if !matches!(e, Ev::Step(_)) { println!("{t:.2} {e:?}"); } } let h = |k: usize| g.guys[k].p; top = top.max(g.guys[6].anim.pose.at[0].z); if t - last > 0.4 || matches!(g.ball, Ball::Air { .. }) && t - last > 0.15 { last = t; println!("{t:.2} qb {:.1} wr {:.1} jump {:?} db17 {:.1} db20 {:.1} ball {:.1} hip {:.2}", h(5), h(6), g.guys[6].jump, h(17), h(20), g.spot(&rig).0, g.guys[6].anim.pose.at[0].z); } if matches!(g.phase, Phase::Dead(x) if x > 1.5) { break; } }
         assert!(g.say.starts_with("Touchdown") && top > 1.3, "{} {top}", g.say);
     }
@@ -161,7 +161,7 @@ mod t {
     }
 }
 #[cfg(test)] mod lay { use super::*; use crate::{body::*, stadium::HW};
-    #[test] fn dive_meets_ball() { let rig = Rig::load(); for k in [1, 3, 4] { let mut g = Game::new([10, 11], 1, 180.0, 44, &rig); g.stage_lay(&rig, k); for n in 0..110 { g.tick_drill(&rig, 1.0 / 60.0); if (80..104).contains(&n) && std::env::var("SAY").is_ok() { let a = &g.guys[6].anim; println!("{k} {n} hands {:.2} ball {:.2} faces {:.2} held {} sh {:.2}", crate::grip::cup(&rig, &a.pose, 1.0), g.spot(&rig).0, a.pose.rot[rig.id.spine[2]] * -glam::Vec3::Y, g.holder().is_some(), a.pose.at[rig.id.up[0]]); } } assert_eq!(g.holder(), Some(6), "he came up empty, {k}"); } }
+    #[test] fn dive_meets_ball() { let rig = Rig::load(); for k in [1, 3, 4] { let mut g = Game::new(two(), 1, 180.0, 44, &rig); g.stage_lay(&rig, k); for n in 0..110 { g.tick_drill(&rig, 1.0 / 60.0); if (80..104).contains(&n) && std::env::var("SAY").is_ok() { let a = &g.guys[6].anim; println!("{k} {n} hands {:.2} ball {:.2} faces {:.2} held {} sh {:.2}", crate::grip::cup(&rig, &a.pose, 1.0), g.spot(&rig).0, a.pose.rot[rig.id.spine[2]] * -glam::Vec3::Y, g.holder().is_some(), a.pose.at[rig.id.up[0]]); } } assert_eq!(g.holder(), Some(6), "he came up empty, {k}"); } }
     /// The passer turns to where he throws, and leads a man who goes his own way instead of the way it was drawn.
     #[test] fn throws_the_right_way() {
         let rig = Rig::load(); let (mut n, mut good, mut faced) = (0, 0, 0); for s in 0..24u64 { let mut g = Game::new([10, 11], 1, 180.0, 60 + s * 7, &rig); g.pick_plays(Some(s as usize % 4)); if g.play.kind != crate::book::Kind::Pass { continue; } g.line_up(&rig); g.ctl = 6 + s as usize % 3; let c = g.ctl; g.solo = Some(g.guys[c].who.clone()); g.snap(); let way = glam::vec2(if s % 2 == 0 { 0.8 } else { -0.8 }, 0.6); let mut to = None;
@@ -189,7 +189,7 @@ mod t {
     #[test] fn shirt_goes_with_the_chest() { let rig = Rig::load(); for l in &rig.lods { for v in l.verts.chunks_exact(32).filter(|v| v[15] == 0) { let z = f32::from_le_bytes(v[8..12].try_into().unwrap()); for j in 0..4 { assert!(v[24 + j] == 0 || z < 1.14 || !rig.id.thigh.contains(&(v[20 + j] as usize)), "{z}"); } } } } }
 #[cfg(test)] mod solid { use super::*; use crate::{body::*, grip};
     /// The ball is solid to his hands, and his fingers move and close on it.
-    #[test] fn nothing_goes_through_the_ball() { let rig = Rig::load(); for k in [1, 3, 4] { let mut g = Game::new([10, 11], 1, 180.0, 44, &rig); g.stage_lay(&rig, k); let (mut n, mut deep, mut bad, mut on, mut held, mut moved) = (0, 0.0f32, 0, 0, 0, 0.0f32); let mut first = None;
+    #[test] fn nothing_goes_through_the_ball() { let rig = Rig::load(); for k in [1, 3, 4] { let mut g = Game::new(two(), 1, 180.0, 44, &rig); g.stage_lay(&rig, k); let (mut n, mut deep, mut bad, mut on, mut held, mut moved) = (0, 0.0f32, 0, 0, 0, 0.0f32); let mut first = None;
         for f in 0..125 { g.tick_drill(&rig, 1.0 / 60.0); if f < 60 { continue; } let a = &g.guys[6]; let p = &a.anim.pose; let ball = g.spot(&rig); let tall = a.look.tall(); let mut touch = [0; 2];
             for h in 0..2 { for x in grip::palm(&rig, p, h, tall) { let d = grip::outside(x, ball).0; n += 1; deep = deep.min(d); bad += (d < 0.0) as usize; touch[h] += (d < 0.035) as usize; } } for &(b, h, ..) in &rig.id.fingers { let d = grip::outside(p.at[b], ball).0; n += 1; deep = deep.min(d); bad += (d < 0.0) as usize; touch[h] += (d < 0.03) as usize; if d < -0.004 && std::env::var("SAY").is_ok() { println!("{k} {f} {} {:.1} {:?}", rig.bones[b].name, d * 1000.0, g.got.map(|x| x.1)); } }
             let q: Vec<_> = rig.id.fingers.iter().map(|x| p.rot[rig.bones[x.0].up].inverse() * p.rot[x.0]).collect(); if let Some(w) = &first { let w: &Vec<glam::Quat> = w; moved = moved.max(q.iter().zip(w).map(|(a, b)| a.angle_between(*b)).fold(0.0, f32::max)); } else { first = Some(q); }
@@ -200,7 +200,7 @@ mod t {
     #[test] fn on_the_ball_in_the_air() { let rig = Rig::load(); let (mut n, mut seen, mut hands) = (0, 0, 0);
         let mut look = |g: &Game, i: usize| { let p = &g.guys[i].anim.pose; let b = g.spot(&rig).0; let face = p.rot[rig.id.head] * -glam::Vec3::Y; let to = (b - p.at[rig.id.head]).normalize(); let s = (p.at[rig.id.up[0]] + p.at[rig.id.up[1]]) * 0.5; let c = grip::cup(&rig, p, 1.0); n += 1; let ok = face.angle_between(to) < 0.70; seen += ok as usize; let on = (c - s).angle_between(b - s) < 0.75 || c.distance(b) < 0.35; hands += on as usize; if std::env::var("SAY").is_ok() { println!("man {i} face off {:.0} deg, arms off {:.0} deg, ball {:.2} m", face.angle_between(to).to_degrees(), (c - s).angle_between(b - s).to_degrees(), b.distance(c)); } };
         for k in 0..4 { let mut g = Game::new([10, 11], 1, 180.0, 40 + k, &rig); if k < 2 { g.stage_reel(&rig); } else { g.stage_moss(&rig); } for _ in 0..500 { if k < 2 { g.tick_drill(&rig, 1.0 / 60.0); } else { if g.phase == Phase::Set && g.t > 0.8 { g.act(Act::Snap); } g.tick(&rig, 1.0 / 60.0); } g.ev.clear(); if let Ball::Air { .. } = g.ball { if g.guys[6].jump.is_some_and(|t| t > 0.12) { look(&g, 6); } } } }
-        for k in [1, 3, 4] { let mut g = Game::new([10, 11], 1, 180.0, 44, &rig); g.stage_lay(&rig, k); for _ in 0..110 { g.tick_drill(&rig, 1.0 / 60.0); if let Ball::Air { .. } = g.ball { if g.guys[6].dive.is_some_and(|t| t > 0.10) && g.spot(&rig).0.distance(grip::cup(&rig, &g.guys[6].anim.pose, 1.0)) < 1.0 { look(&g, 6); } } } }
+        for k in [1, 3, 4] { let mut g = Game::new(two(), 1, 180.0, 44, &rig); g.stage_lay(&rig, k); for _ in 0..110 { g.tick_drill(&rig, 1.0 / 60.0); if let Ball::Air { .. } = g.ball { if g.guys[6].dive.is_some_and(|t| t > 0.10) && g.spot(&rig).0.distance(grip::cup(&rig, &g.guys[6].anim.pose, 1.0)) < 1.0 { look(&g, 6); } } } }
         println!("{n} moments up for it, eyes on the ball {seen}, arms at it {hands}"); assert!(n > 15 && seen * 10 >= n * 9 && hands * 10 >= n * 8); } }
 #[cfg(test)] mod picks { use super::*;
     /// Whatever he plays, any play he can pick leaves him out there for it.
@@ -292,3 +292,20 @@ mod t {
         a.board.tab = 0; let c = pos2(e + 60.0, 200.0); drag(&mut a, c, c); assert_eq!(a.save.out, vec!["Slants".to_string()]); assert!(!crate::plays::listed(0, &[], &a.save.out).contains(&0)); drag(&mut a, c, c); assert!(a.save.out.is_empty());
     }
 }
+#[cfg(test)] mod school { use super::*;
+    /// The switch keeps each league's things apart, and four years of college lead to the pros. Run in a process of its own: which league it is counts for everyone.
+    #[test] fn over_and_back() { if std::env::var("CROSS").is_err() { return; } use crate::{career::*, teams::*};
+        std::env::set_var("FG_SAVE", std::env::temp_dir().join(format!("fg-cross-{}.json", std::process::id()))); let ctx = egui::Context::default(); let mut a = crate::app::App::new(&ctx); assert!(!college());
+        let look = crate::look::Look { first: "A".into(), last: "B".into(), ..Default::default() }; a.save.career = Some(Career::new(look.clone(), Build { pos: 2, ..Default::default() }, 0, 5)); let pro = a.save.career.as_ref().unwrap().team;
+        a.cross(); assert!(college() && a.save.career.is_none() && a.save.careers.iter().all(|c| c.is_none())); assert_eq!(all()[a.team].ab, "OSU"); for i in 0..32 { for s in 0..3 { assert!(logo(i, s).len() > 500, "{}", all()[i].ab); } assert!(crate::roster::everyone()[i].len() > 40); assert_eq!(crate::roster::everyone()[i][0].team, i); }
+        // A receiver and a quarterback: the pros already have the receiver.
+        for pos in [2usize, 0] { a.save.stash(); a.save.career = Some(Career::new(look.clone(), Build { pos, ..Default::default() }, 0, 9)); assert_eq!(a.save.career.as_ref().unwrap().age, 18); for y in 0..4 { let c = a.save.career.as_mut().unwrap(); while c.over.is_none() { c.sim(); } assert_eq!(a.can_go_pro(), y == 3 && pos == 0, "{pos} {y}"); if y < 3 { a.save.career.as_mut().unwrap().roll(); } } }
+        let xp = a.save.career.as_ref().unwrap().xp; a.go_pro(); assert!(!college()); let c = a.save.career.clone().unwrap(); assert_eq!((c.age, c.xp, c.build.pos, c.week, c.year), (22, xp, 0, 1, 2031)); assert!(a.save.careers[2].as_ref().is_some_and(|c| c.team == pro));
+        // And all of it is still there after closing the game. This time with a finger on the switch.
+        a.home(); let mut t = 0.0; let mut step = |a: &mut crate::app::App, ev: Vec<egui::Event>| { t += 0.25; let raw = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1600.0, 740.0))), time: Some(t), events: ev, ..Default::default() }; let _ = ctx.run(raw, |c| a.frame(c)); };
+        let at = |down: bool| { let p = egui::pos2(72.0 + 262.0 * 1.0278 + 228.0 * 1.0278, 62.0); vec![egui::Event::PointerMoved(p), egui::Event::PointerButton { pos: p, button: egui::PointerButton::Primary, pressed: down, modifiers: egui::Modifiers::NONE }] }; for _ in 0..120 { step(&mut a, vec![]); } step(&mut a, at(true)); step(&mut a, at(false)); for _ in 0..3 { step(&mut a, vec![]); } assert!(college(), "the switch did nothing");
+        let b = crate::app::App::new(&ctx); assert!(college() && b.save.careers[2].is_some() && b.save.careers[0].is_none()); assert!(b.save.other.unwrap().careers[0].is_some());
+    }
+}
+/// The two teams in the scripted scenes. Those are fitted to these two, so others may miss the ball in them.
+#[cfg(test)] fn two() -> [usize; 2] { std::env::var("TWO").ok().and_then(|s| s.split_once(',').map(|(a, b)| [a.parse().unwrap(), b.parse().unwrap()])).unwrap_or([10, 11]) }
