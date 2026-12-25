@@ -14,10 +14,24 @@ pub struct Review { pub truth: bool, /** What was called on the field. */ pub ca
 pub fn inside(p: Vec3) -> f32 { (HW - EDGE - p.x.abs()).min(GOAL + 10.0 * YD - EDGE - p.y.abs()) }
 /// The parts of a man a ball can run into, and how thick they are.
 fn parts(rig: &Rig, arms: bool) -> Vec<(usize, usize, f32)> { let d = &rig.id; let mut l = vec![(d.pelvis, d.spine[2], 0.155), (d.spine[2], d.neck, 0.165), (d.neck, d.head, 0.12)]; for k in 0..2 { l.extend([(d.thigh[k], d.calf[k], 0.090), (d.calf[k], d.foot[k], 0.065)]); if arms { l.extend([(d.up[k], d.low[k], 0.060), (d.low[k], d.hand[k], 0.045)]); } } l }
+/// The same, as they stand now: from, to and how thick.
+pub fn body(rig: &Rig, g: &Guy) -> Vec<(Vec3, Vec3, f32)> { let at = &g.anim.pose.at; parts(rig, true).into_iter().map(|(x, y, r)| { let (a, b) = (at[x], at[y]); (a, if r == 0.12 { b + (b - a).normalize_or(Vec3::Z) * 0.13 } else { b }, r * g.look.tall()) }).collect() }
 /// Where along this frame's flight the ball first meets him, and which way it comes off.
 pub fn meets(rig: &Rig, g: &Guy, a: Vec3, b: Vec3) -> Option<(f32, Vec3)> {
     if (a.truncate() - g.p).length() > 2.2 { return None; } let at = &g.anim.pose.at; let tall = g.look.tall(); let l = parts(rig, !matches!(g.hands, Hands::Reach(_)));
     for k in 0..=6 { let t = k as f32 / 6.0; let p = a.lerp(b, t); for (x, y, r) in &l { let (x, y) = (at[*x], at[*y]); let y = if *r == 0.12 { y + (y - x).normalize_or(Vec3::Z) * 0.13 } else { y }; let e = y - x; let q = x + e * ((p - x).dot(e) / e.length_squared().max(1e-5)).clamp(0.0, 1.0); let d = p - q; if d.length() < r * tall + 0.085 { return Some((t, d.normalize_or(Vec3::Z))); } } } None
+}
+/// The boxes a ball can be caught in, as places and sizes: round each hand, between them, and against the chest.
+pub const HANDS: f32 = 0.27;
+pub fn mitts(rig: &Rig, g: &Guy) -> [(Vec3, f32); 4] {
+    let p = &g.anim.pose; let t = g.look.tall(); let palm = |i: usize| { let (f, _) = rig.palm(i); let h = rig.id.hand[i]; p.at[h] + p.rot[h] * (f * 0.08 * t) };
+    let (a, b) = (palm(0), palm(1)); let near = a.distance(b); let c = p.rot[rig.id.spine[2]]; let chest = p.at[rig.id.spine[2]] + c * vec3(0.0, -0.30, 0.04) * t;
+    [(a, HANDS * t), (b, HANDS * t), (crate::grip::cup(rig, p, t), if near < 0.75 { 0.30 * t } else { 0.0 }), (chest, 0.24 * t)]
+}
+/// Whether the ball went into his hands or chest on its way from one place to the other, seen from the man, who moves too. Never from behind him.
+pub fn caught_in(rig: &Rig, g: &Guy, a: Vec3, b: Vec3, more: f32) -> bool {
+    let c = g.anim.pose.rot[rig.id.spine[2]] * -Vec3::Y; let s = g.anim.pose.at[rig.id.spine[2]]; let l = mitts(rig, g);
+    (0..=6).any(|k| { let p = a.lerp(b, k as f32 / 6.0); l.iter().enumerate().any(|(n, (q, r))| *r > 0.0 && p.distance(*q) < r + more && (n < 3 && p.distance(*q) < 0.20 || (p - s).dot(c) > -0.02)) })
 }
 /// A play sent at the edge, for a look at one.
 pub fn close_one(s: u64, rig: &Rig) -> Game { let mut g = Game::new([10, 11], 0, 180.0, s * 31 + 5, rig); g.has = 0; g.auto = true; g.at = if s % 3 == 0 { 86.0 } else { 40.0 }; g.gain = 10.0; g.down = 1; g.pick_plays(Some([4, 5, 7, 0][(s % 4) as usize])); g.line_up(rig); g.ctl = 6; g }

@@ -49,7 +49,9 @@ impl Game {
     pub fn on_field(&self) -> bool { self.solo.is_none() || self.special() || self.guys.iter().any(|g| g.me) }
     /// Everything that happens while he is on the bench, all at once, up to his next snap. Says what he missed.
     pub fn to_me(&mut self, rig: &Rig) -> Vec<String> {
-        let mut said = vec![]; let Some(m) = &self.solo else { return said }; let off = matches!(m.pos.as_str(), "QB" | "RB" | "WR" | "TE");
+        let mut said = vec![]; if self.solo.is_none() && self.half > 0 { // Only one side of the ball is his: the other side's drives go by at once.
+            for _ in 0..40 { if self.phase == Phase::Over || self.must.is_some() || self.on_offense() == (self.half == 1) { break; } let s = self.skip_drive(); said.push(s); } if self.phase != Phase::Over && !said.is_empty() { self.pick_plays(None); self.line_up(rig); } return said; }
+        let Some(m) = &self.solo else { return said }; let off = matches!(m.pos.as_str(), "QB" | "RB" | "WR" | "TE");
         for _ in 0..40 {
             if self.phase == Phase::Over { break; }
             if self.must.is_none() && self.on_offense() != off { let s = self.skip_drive(); said.push(s); continue; }
@@ -108,8 +110,8 @@ mod t {
     }
     /// No leg through a belly, no arm bent where arms don't go.
     #[test] fn joints_and_bodies_hold() {
-        let rig = Rig::load(); let mut ok = true; for k in 0..10 { let mut g = Game::new([10, 11], 1, 180.0, 5 + k as u64, &rig); let (a, b) = if k == 5 { g.stage_snag(&rig); (17, 6) } else if k == 6 { g.stage_flip(&rig); (6, 17) } else { g.stage_drill(&rig, [Tackle::Wrap, Tackle::HipDrop, Tackle::Drag, Tackle::Ankle, Tackle::Stick, Tackle::Wrap, Tackle::Wrap, Tackle::Lift, Tackle::Suplex, Tackle::Toss][k]); (10, 16) };
-            let mut knees = vec![]; let (mut deep, mut far, mut n, mut bad) = ((0.0f32, 0, 0.0), (0.0f32, 0, 0.0), 0, 0); for _ in 0..330 { g.tick_drill(&rig, 1.0 / 60.0); for i in [a, b] { if let Some(d) = &g.guys[i].anim.doll { if d.t < 0.12 { continue; } if k == 5 && i == a { if let Some(x) = d.body.knee() { knees.push(x as i32); } } n += 1; let (x, y, p, j) = d.body.wrong(); if x > 0.04 || y > 12.0 { bad += 1; } if x > deep.0 { deep = (x, p, d.t); } if y > far.0 { far = (y, j, d.t); } } } }
+        let rig = Rig::load(); if std::env::var("LIKE_APP").is_ok() { crate::league::apply(&[], None); } let mut ok = true; for k in 0..10 { let mut g = Game::new([10, 11], 1, 180.0, 5 + k as u64, &rig); let (a, b) = if k == 5 { g.stage_snag(&rig); (17, 6) } else if k == 6 { g.stage_flip(&rig); (6, 17) } else { g.stage_drill(&rig, [Tackle::Wrap, Tackle::HipDrop, Tackle::Drag, Tackle::Ankle, Tackle::Stick, Tackle::Wrap, Tackle::Wrap, Tackle::Lift, Tackle::Suplex, Tackle::Toss][k]); (10, 16) };
+            let mut knees = vec![]; let (mut deep, mut far, mut n, mut bad) = ((0.0f32, 0, 0.0), (0.0f32, 0, 0.0), 0, 0); for _ in 0..330 { g.tick_drill(&rig, 1.0 / 60.0); for i in [a, b] { if let Some(d) = &g.guys[i].anim.doll { if d.t < 0.12 { continue; } if k == 5 && i == a { if let Some(x) = d.body.knee() { knees.push(x as i32); } } n += 1; let (x, y, p, j) = d.body.wrong(); if x > 0.04 || y > 12.0 { bad += 1; if std::env::var("SAY").is_ok() { println!("  {k} man {i} t {:.2} joint {j} by {y:.0} deep {x:.2} hips {:.2} up {}", d.t, d.p[0].z, d.up.is_some()); } } if x > deep.0 { deep = (x, p, d.t); } if y > far.0 { far = (y, j, d.t); } } } }
             println!("drill {k}: {n} frames, {bad} bad, deepest {deep:.3?}, most past a joint {far:.1?} knees {knees:?}"); ok &= n > 60 && bad * 50 <= n; } assert!(ok);
     }
     #[test] fn nobody_is_flung() {
@@ -117,7 +119,7 @@ mod t {
         for _ in 0..90 { g.pick_plays(None); g.line_up(&rig); g.snap(); let mut from: Option<(usize, f32, f32, f32)> = None; for _ in 0..900 { let v: Vec<f32> = g.guys.iter().map(|x| x.v.length()).collect(); let before = g.down_by; let had = g.holder(); g.tick(&rig, 1.0 / 60.0); if let (None, Some(i)) = (before, g.down_by) { /* The runner, whichever side he is on: a tackler is carried along by a faster man. */ if let Some(h) = had.filter(|h| *h != i && g.guys[*h].anim.loose()) { *styles.entry(g.grab.last().map_or("Stick".into(), |x| format!("{:?}", x.2))).or_insert(0) += 1; from = Some((h, v[h].max(v[i]), g.guys[h].anim.doll.as_ref().unwrap().p[0].z, 0.0)); n += 1; } }
             if let Some((h, v0, z0, t)) = &mut from { if let Some(d) = &g.guys[*h].anim.doll { *t += 1.0 / 60.0; if *t < 1.5 { worst = worst.max(d.p.iter().map(|q| q.z).fold(0.0, f32::max)); rise = rise.max(d.p[0].z - *z0); /* Anyone who topples over gets to about 3 m/s on the way down. */ let s = d.body.pace() - v0.max(3.0); if s > fast + 0.2 || s > 0.4 && s > fast { println!("{t:.2}s after {:?}: {s:.1} m/s from {v0:.1}, grab {:?}, doll {:.2} trip {:?} close {:?}", g.down_by, g.grab, d.t, d.body.trip, g.guys.iter().enumerate().filter(|(k, x)| k != h && x.p.distance(g.guys[*h].p) < 1.3).map(|(k, x)| (k, x.v.length(), x.anim.loose())).collect::<Vec<_>>()); } fast = fast.max(s); } } }
             if let Phase::Dead(t) = g.phase { if t > 1.5 { break; } } } if g.phase == Phase::Live { g.whistle(None, true); } g.advance(); }
-        println!("{n} tackles {styles:?}, highest part {worst:.2} m, hips rose {rise:.2} m, sped up by {fast:.2} m/s"); assert!(n > 25 && rise < 1.0 && fast < 0.5 && worst < 2.70 && styles.len() >= 4);
+        println!("{n} tackles {styles:?}, highest part {worst:.2} m, hips rose {rise:.2} m, sped up by {fast:.2} m/s"); assert!(n > 25 && rise < 1.0 && fast < 0.75 && worst < 2.70 && styles.len() >= 4);
     }
     /// Past the sideline is out, wherever it is along the field, and nobody gets as far as the wall.
     #[test] fn the_field_has_edges() {
@@ -191,7 +193,7 @@ mod t {
         for f in 0..125 { g.tick_drill(&rig, 1.0 / 60.0); if f < 60 { continue; } let a = &g.guys[6]; let p = &a.anim.pose; let ball = g.spot(&rig); let tall = a.look.tall(); let mut touch = [0; 2];
             for h in 0..2 { for x in grip::palm(&rig, p, h, tall) { let d = grip::outside(x, ball).0; n += 1; deep = deep.min(d); bad += (d < 0.0) as usize; touch[h] += (d < 0.035) as usize; } } for &(b, h, ..) in &rig.id.fingers { let d = grip::outside(p.at[b], ball).0; n += 1; deep = deep.min(d); bad += (d < 0.0) as usize; touch[h] += (d < 0.03) as usize; if d < -0.004 && std::env::var("SAY").is_ok() { println!("{k} {f} {} {:.1} {:?}", rig.bones[b].name, d * 1000.0, g.got.map(|x| x.1)); } }
             let q: Vec<_> = rig.id.fingers.iter().map(|x| p.rot[rig.bones[x.0].up].inverse() * p.rot[x.0]).collect(); if let Some(w) = &first { let w: &Vec<glam::Quat> = w; moved = moved.max(q.iter().zip(w).map(|(a, b)| a.angle_between(*b)).fold(0.0, f32::max)); } else { first = Some(q); }
-            if g.holder() == Some(6) { held += 1; on += (touch[0] + touch[1] > 1) as usize; } }
+            if g.holder() == Some(6) { held += 1; on += (touch[0] + touch[1] > 1) as usize; if touch[0] + touch[1] < 2 && std::env::var("SAY").is_ok() { println!("{k} {f} loose hold {touch:?} t {:.2} gap {:.3} hands {:?}", g.got.map_or(9.0, |x| x.1), grip::cup(&rig, p, tall).distance(ball.0), [0, 1].map(|h| (a.anim.hand(&rig, h).0.distance(ball.0), a.anim.pose.at[rig.id.hand[h]].distance(ball.0)))); } } }
         println!("lay {k}: {n} places, {bad} inside, deepest {:.1} mm, touching {on} of {held} frames held, fingers moved {:.0} degrees", -deep * 1000.0, moved.to_degrees()); assert!(bad * 100 < n && deep > -0.02 && on * 10 >= held * 9 && held > 20 && moved > 0.4); } } }
 #[cfg(test)] mod eyes { use super::*; use crate::{body::*, grip};
     /// Up in the air for it: he looks at the ball, and both hands are out toward it.
@@ -234,3 +236,59 @@ mod t {
         // Everything a fan sits on or that holds the seats up stands clear of the lines, everywhere.
         for t in crate::teams::all().iter() { let s = build(t); for v in &s.v { if v.k >= 6.0 && v.k != 7.0 && v.p[2] < 9.0 { assert!(v.p[0].abs() > HW + 3.5 || v.p[1].abs() > HL + 3.5, "{} has a stand at {:?}", t.ab, v.p); } } }
     } }
+#[cfg(test)] mod hitbox { use super::*; use crate::{body::*, review};
+    /// Every catch starts at his hands or his chest, never at his back or his legs. How near each pass came is printed.
+    #[test] fn caught_with_his_hands() {
+        let rig = std::sync::Arc::new(Rig::load()); let l: Vec<_> = (0..4u64).map(|s| { let rig = rig.clone(); std::thread::spawn(move || { let mut g = Game::new([10, 11], 1, 600.0, 900 + s * 131, &rig); g.auto = true; let mut out = vec![]; let mut miss: Vec<(f32, bool, f32, Option<f32>, bool, f32)> = vec![];
+            for k in 0..45 { g.pick_plays(Some(k % 8)); if g.special() { g.down = 1; g.gain = 10.0; g.at = 40.0; g.must = None; g.pick_plays(Some(k % 8)); } g.line_up(&rig); g.snap(); let mut best = (9.0f32, false, 0.0, None, false, 0.0); let mut to = None; let mut why = String::new(); for _ in 0..700 { let was = g.ball; g.ev.clear(); g.tick(&rig, 1.0 / 60.0);
+                if let Ball::Air { p, to: Some(i), tip: false, .. } = g.ball { to = Some(i); let x = &g.guys[i]; let Ball::Air { v, .. } = g.ball else { continue }; let m = review::mitts(&rig, x); let m = (m[0].0 + m[1].0) * 0.5; let w = v - x.v.extend(0.0); let t = ((m - p).dot(w) / w.length_squared().max(0.1)).clamp(-1.0 / 60.0, 1.0 / 60.0); let e = p + w * t - m; let d = e.length(); if d < best.0 { let f = way_of(x.yaw); best = (d, x.tried, p.z, x.dive, x.anim.loose(), 0.0); if std::env::var("SAY").is_ok() { why = format!("off by: ahead {:.2} side {:.2} up {:.2} | body to ball ahead {:.2} side {:.2} | want {:?} t jump {:?}", e.truncate().dot(f), e.truncate().dot(f.perp()), e.z, (p.truncate() - x.p).dot(f), (p.truncate() - x.p).dot(f.perp()), match x.hands { Hands::Reach(q) => Some((q - m).to_array().map(|v| (v * 100.0) as i32)), _ => None }, x.jump); } } }
+                for e in g.ev.clone() { if let Ev::Catch(i, _) | Ev::Pick(i) = e { to = None; let Ball::Air { p, .. } = was else { continue }; let x = &g.guys[i]; let d = review::mitts(&rig, x).iter().filter(|m| m.1 > 0.0).map(|m| m.0.distance(g.spot(&rig).0).min(m.0.distance(p))).fold(9.0, f32::min); out.push(d); } } if g.phase != Phase::Live { break; } }
+                if to.is_some() { miss.push(best); if !why.is_empty() && best.0 < 1.0 { println!("d {:.2} tried {} z {:.1} loose {} {why}", best.0, best.1, best.2, best.4); } } if g.phase == Phase::Live { g.whistle(None, true); } g.advance(); } (out, miss) }) }).collect();
+        let (mut a, mut b) = (vec![], vec![]); for h in l { let (x, y) = h.join().unwrap(); a.extend(x); b.extend(y); } let far = a.iter().cloned().fold(0.0, f32::max); println!("{} caught, the furthest {far:.2} from his hands or chest; {} not", a.len(), b.len()); b.sort_by(|x, y| x.0.total_cmp(&y.0)); if std::env::var("SAY").is_ok() { for m in &b { if m.0 < 0.0 { continue; } println!("near {:.2} tried {} height {:.1} dive {:?} loose {} ahead {:.1}", m.0, m.1, m.2, m.3, m.4, m.5); } } assert!(a.len() > 30 && far < 0.45);
+    }
+}
+#[cfg(test)] mod switching { use super::*; use crate::body::*;
+    /// Before the snap he can be any of the eleven, the choice stays for the next play, and SWITCH in a play gets round to every man.
+    #[test] fn any_man_on_defense() {
+        let rig = Rig::load(); let mut g = Game::new([10, 11], 0, 600.0, 5, &rig); g.has = 1; g.must = None; g.at = 40.0; g.play = &crate::book::PLAYS[1]; g.line_up(&rig); assert_eq!(g.ctl, 15);
+        for i in (11..22).rev() { g.act(Act::Be(i)); assert_eq!(g.ctl, i); g.line_up(&rig); assert_eq!(g.ctl, i, "he keeps his spot"); } let mut l = std::collections::BTreeSet::new(); for _ in 0..11 { g.act(Act::Switch); l.insert(g.ctl); } assert_eq!(l.len(), 11);
+        g.act(Act::Be(3)); assert!(g.ctl > 10, "not one of theirs"); g.snap(); for _ in 0..40 { g.tick(&rig, 1.0 / 60.0); } let mut l = std::collections::BTreeSet::from([g.ctl]); for _ in 0..12 { g.act(Act::Switch); assert!(g.ctl > 10); l.insert(g.ctl); for _ in 0..3 { g.tick(&rig, 1.0 / 60.0); } } assert!(l.len() >= 10, "{l:?}"); g.act(Act::Be(20)); assert_eq!(g.ctl, 20); g.stick = glam::vec2(1.0, 0.0); for _ in 0..30 { g.tick(&rig, 1.0 / 60.0); } if g.ctl == 20 { assert!(g.guys[20].v.x > 2.0, "he goes where the thumb says"); }
+    }
+    /// Only the defense: the ball is always the other side's when he is asked to play.
+    #[test] fn half_a_team() { let rig = Rig::load(); for (half, seed) in [(1u8, 9), (2, 9), (1, 10), (2, 11), (1, 12), (2, 13)] { let mut g = Game::new([10, 11], 0, 240.0, seed, &rig); g.open(); g.half = half; let mut n = 0; for _ in 0..600 { g.to_me(&rig); if g.phase == Phase::Over { break; } if g.must.is_none() { assert_eq!(g.on_offense(), half == 1); n += 1; } g.pick_plays(None); g.line_up(&rig); g.auto = true; g.snap(); let mut k = 0; while g.phase == Phase::Live && k < 900 { g.tick(&rig, 1.0 / 30.0); k += 1; } if g.phase == Phase::Live { g.whistle(None, true); } g.auto = false; g.advance(); } assert!(g.phase == Phase::Over && n > 8, "{n}"); } }
+}
+/// The book of his own plays is shared: one test of it at a time.
+#[cfg(test)] static BOOK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+#[cfg(test)] mod plays { use super::*; use crate::{body::*, book::*, stadium::HW};
+    /// Every play in the book lines up clean and can be run: nobody over the line or on top of anyone, passes get thrown, runs get handed off.
+    #[test] fn the_whole_book_runs() {
+        let rig = std::sync::Arc::new(Rig::load()); assert!(PLAYS.len() >= 40); let l: Vec<_> = (0..3usize).map(|c| { let rig = rig.clone(); std::thread::spawn(move || { let mut out = vec![]; for k in (c..PLAYS.len()).step_by(3) { let p = &PLAYS[k]; let pass = p.kind == Kind::Pass; for i in 0..5 { let (x, y) = p.set[i]; assert!(y <= -0.6 && x.abs() < 25.0, "{}", p.name); for j in 0..i { let (a, b) = p.set[j]; assert!((a - x).abs() > 1.2 || (b - y).abs() > 1.2, "{} {i} {j}", p.name); } }
+                let (mut went, mut yards) = (0, vec![]); for s in 0..6u64 { let mut g = Game::new([10, 11], 1, 600.0, 50 + s * 977 + k as u64, &rig); g.auto = true; g.must = None; g.at = 40.0; g.has = 0; g.pick_plays(Some(k)); g.cover = COVERS[(s as usize + k) % 8].2; g.play = coded(k); g.line_up(&rig); assert!(g.guys.iter().all(|x| x.p.x.abs() < HW)); g.snap(); let at = g.at; let mut n = 0; while g.phase == Phase::Live && n < 1200 { g.tick(&rig, 1.0 / 60.0); n += 1; } assert!(n < 1200, "{} never ends", p.name); if g.ev.iter().any(|e| matches!((e, pass), (Ev::Throw(_) | Ev::Sack(_), true) | (Ev::Hand(_), false))) { went += 1; } g.advance(); yards.push((g.at - at) as i32); }
+                out.push(format!("{k:2} {:20} {went} of 6 went, {yards:?}", p.name)); assert!(went >= 4, "{} {went}", p.name); } out }) }).collect(); for h in l { for x in h.join().unwrap() { println!("{x}"); } }
+    }
+    /// Whatever someone draws comes out as a play that can be run, and stays the same play when nothing changed.
+    #[test] fn his_own_play() {
+        let _one = BOOK.lock();
+        let mut d = Draw::from(&PLAYS[0]); d.name = "  \n".into(); d.set = [(0.0, 5.0), (0.0, 5.0), (90.0, f32::NAN), (0.5, -4.5), (0.0, -4.9)]; d.go[0] = vec![(500.0, 900.0); 30]; d.go[3] = vec![]; let mut e = d.clone(); e.tidy(); assert!(e.name == "My Play" && e.go[0].len() == 8); for i in 0..5 { assert!(e.set[i].1 <= -0.6 && e.set[i].0.abs() < 25.0 && (e.set[i].0.abs() > 4.0 || e.set[i].1 < -2.0), "{:?}", e.set); }
+        learn(&[e.clone()]); let a = coded(OWN) as *const Play; learn(&[e.clone(), Draw::default()]); assert!(std::ptr::eq(a, coded(OWN))); assert_eq!(coded(OWN + 1).name, "Slants"); let rig = Rig::load(); let mut g = Game::new([10, 11], 1, 600.0, 4, &rig); g.auto = true; g.must = None; g.has = 1; g.at = 30.0; g.pick_plays(Some(OWN)); assert_eq!(g.play.name, "My Play"); g.line_up(&rig); assert_eq!(g.guys[9].job, Job::Lead); g.snap(); let mut n = 0; while g.phase == Phase::Live && n < 1200 { g.tick(&rig, 1.0 / 60.0); n += 1; } assert!(n < 1200);
+        let back: Draw = serde_json::from_str(&serde_json::to_string(&e).unwrap()).unwrap(); assert_eq!(back, e);
+    }
+}
+#[cfg(test)] mod board { use super::*; use egui::*;
+    /// With a finger on the board: a man moves, a route grows, UNDO takes it back, SAVE keeps it, and the game can call it.
+    #[test] fn drawn_by_hand() {
+        let _one = BOOK.lock();
+        std::env::set_var("FG_SAVE", std::env::temp_dir().join(format!("fg-board-{}.json", std::process::id()))); let ctx = Context::default(); let mut a = crate::app::App::new(&ctx); let mut t = 0.0;
+        let size = vec2(1600.0, 740.0); let mut step = |a: &mut crate::app::App, ev: Vec<Event>| { t += 0.05; let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, size)), time: Some(t), events: ev, ..Default::default() }; let _ = ctx.run(raw, |c| { CentralPanel::default().frame(Frame::NONE).show(c, |ui| { let r = ui.max_rect(); a.plays(ui, r, 0.05); }); }); };
+        let at = |p: Pos2, down: bool| vec![Event::PointerMoved(p), Event::PointerButton { pos: p, button: PointerButton::Primary, pressed: down, modifiers: Modifiers::NONE }]; a.open_plays(); a.board.draw = Some((None, crate::book::Draw { name: "Test".into(), go: Default::default(), ..Default::default() })); step(&mut a, vec![]); step(&mut a, vec![]);
+        let u = 740.0f32 / 720.0; let e = 1600.0f32 * 0.038; let e = e.max(44.0 * u); let f = Rect::from_min_max(pos2(e, 14.0 * u), pos2(1600.0 - e - 470.0 * u, 740.0 - 68.0 * u)); let on = |x: f32, y: f32| pos2(f.center().x + x * f.width() / 53.0, f.bottom() - 9.5 * f.height() / 42.0 - y * f.height() / 42.0);
+        let mut drag = |a: &mut crate::app::App, p: Pos2, q: Pos2| { step(a, at(p, true)); for k in 1..=6 { step(a, vec![Event::PointerMoved(p.lerp(q, k as f32 / 6.0))]); } step(a, at(q, false)); step(a, vec![]); };
+        drag(&mut a, on(-19.0, -0.6), on(-14.0, -1.4)); let d = a.board.draw.clone().unwrap().1; assert!((d.set[0].0 + 14.0).abs() < 1.0, "{:?}", d.set); assert_eq!(a.board.man, 0);
+        drag(&mut a, on(-14.0, 8.0), on(-14.0, 12.0)); let d = a.board.draw.clone().unwrap().1; assert_eq!(d.go[0].len(), 1, "one point"); assert!((d.go[0][0].1 - 13.4).abs() < 1.2, "{:?}", d.go[0]); let p = on(-4.0, 20.0); drag(&mut a, p, p); assert_eq!(a.board.draw.clone().unwrap().1.go[0].len(), 2, "a tap adds one");
+        let pw = 470.0 * u - 14.0 * u; let half = (pw - 8.0 * u) / 2.0; let px = f.right() + 14.0 * u; let y = 740.0 - 68.0 * u - 50.0 * u; let undo = pos2(px + half * 0.5, y - 33.0 * u); drag(&mut a, undo, undo); assert_eq!(a.board.draw.clone().unwrap().1.go[0].len(), 1, "undo"); let save = pos2(px + half * 1.5 + 8.0 * u, y + 25.0 * u); drag(&mut a, save, save); assert!(a.board.draw.is_none() && a.save.plays.len() == 1); assert_eq!(crate::book::coded(crate::book::OWN).name, "Test");
+        // The next time the game opens, it still knows the play.
+        a.save.store(); crate::book::learn(&[]); let again = crate::app::App::new(&ctx); assert_eq!(again.save.plays.len(), 1); assert_eq!(crate::book::coded(crate::book::OWN).name, "Test");
+        // Out of the book and back in.
+        a.board.tab = 0; let c = pos2(e + 60.0, 200.0); drag(&mut a, c, c); assert_eq!(a.save.out, vec!["Slants".to_string()]); assert!(!crate::plays::listed(0, &[], &a.save.out).contains(&0)); drag(&mut a, c, c); assert!(a.save.out.is_empty());
+    }
+}

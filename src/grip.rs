@@ -47,7 +47,7 @@ impl Grip {
             // Off the ball, or onto it once he has it.
             let least = palm(rig, p, i, tall).map(|x| outside(x, ball)).into_iter().fold((9.0f32, Vec3::Z), |a, b| if b.0 < a.0 { b } else { a });
             let gap = least.0 - PALM; let mut to = Vec3::ZERO;
-            { let pull = if what == Grab::Both { 1.0 - ramp(gap, 0.06, 0.14) } else { 0.0 }; self.arm[i] += (pull - self.arm[i]) * (1.0 - (-dt / 0.05).exp());
+            { let pull = if what == Grab::Both { 1.0 - ramp(gap, 0.12, 0.24) } else { 0.0 }; self.arm[i] += (pull - self.arm[i]) * (1.0 - (-dt / 0.05).exp());
                 if gap < 0.0 || self.arm[i] > 0.01 { let (mut q, w) = (p.clone(), p.at[id.hand[i]]); for _ in 0..4 { let l = palm(rig, &q, i, tall).map(|x| outside(x, ball)).into_iter().fold((9.0f32, Vec3::Z), |a, b| if b.0 < a.0 { b } else { a }); let g = l.0 - PALM; let m = -l.1 * if g > 0.0 { g * self.arm[i] } else { g }; to = (to + m).clamp_length_max(0.16); q.at[id.hand[i]] = w + to; } } }
             if to.length() > 1e-4 { shift(rig, p, i, to, tall); }
             // Fingers.

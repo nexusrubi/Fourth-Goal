@@ -26,6 +26,7 @@ pub mod helm;
 pub mod hair;
 pub mod tour;
 pub mod play;
+pub mod plays;
 pub mod replay;
 pub mod review;
 pub mod rules;

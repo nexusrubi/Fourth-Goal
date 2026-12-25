@@ -41,7 +41,7 @@ impl Watch {
     pub fn cue(&mut self, look: usize, long: f32) { let b = self.booth.map_or(0.5, |b| b.since); self.look = look; (self.from, self.to) = match look { 0 => (self.key - b - 1.9, (self.key + 0.55).min(long)), 1 => (self.key - b - 0.45, (self.key + 0.12).min(long)), _ => (self.key - 0.60, self.key) }; self.from = self.from.max(0.0); if look < 3 { self.t = self.from; self.eye = None; } else { self.t = self.key; } self.stay = 0.0; }
 }
 /// Where a place on the field lies on the screen.
-fn onto(p: Vec3, eye: Vec3, at: Vec3, fov: f32, r: Rect) -> Option<Pos2> { let f = (at - eye).normalize_or(Vec3::Y); let x = f.cross(Vec3::Z).normalize_or(Vec3::X); let y = x.cross(f); let d = p - eye; let z = d.dot(f); if z < 0.15 { return None; } let k = r.height() * 0.5 / (fov.to_radians() * 0.5).tan() / z; Some(pos2(r.center().x + d.dot(x) * k, r.center().y - d.dot(y) * k)) }
+pub fn onto(p: Vec3, eye: Vec3, at: Vec3, fov: f32, r: Rect) -> Option<Pos2> { let f = (at - eye).normalize_or(Vec3::Y); let x = f.cross(Vec3::Z).normalize_or(Vec3::X); let y = x.cross(f); let d = p - eye; let z = d.dot(f); if z < 0.15 { return None; } let k = r.height() * 0.5 / (fov.to_radians() * 0.5).tan() / z; Some(pos2(r.center().x + d.dot(x) * k, r.center().y - d.dot(y) * k)) }
 fn inches(m: f32) -> String { let i = m.abs() * 39.37; if i < 1.0 { "UNDER 1\"".into() } else if i < 24.0 { format!("{i:.0}\"") } else { format!("{:.1} FT", i / 12.0) } }
 impl App {
     /// Draws the replay in place of the game. True once it is over.

@@ -7,7 +7,15 @@ pub struct Play { pub name: &'static str, pub kind: Kind, pub gun: bool, pub set
 const SPREAD: [(f32, f32); 5] = [(-19.0, -0.6), (19.0, -0.6), (-9.0, -1.4), (4.9, -0.6), (1.9, -5.2)];
 const TRIPS: [(f32, f32); 5] = [(-18.0, -0.6), (19.0, -0.6), (12.0, -1.4), (6.5, -1.4), (-1.9, -5.2)];
 const EYE: [(f32, f32); 5] = [(-18.0, -0.6), (18.0, -0.6), (-6.4, -1.4), (4.6, -0.6), (0.0, -6.8)];
-pub const PLAYS: [Play; 12] = [
+const BUNCH: [(f32, f32); 5] = [(-18.0, -0.6), (12.5, -1.4), (10.5, -0.6), (8.5, -1.4), (-1.9, -5.2)];
+const EMPTY: [(f32, f32); 5] = [(-20.0, -0.6), (20.0, -0.6), (-9.5, -1.4), (5.2, -0.6), (12.0, -1.4)];
+const DEUCE: [(f32, f32); 5] = [(-17.0, -0.6), (17.0, -0.6), (-5.0, -1.2), (5.0, -0.6), (0.0, -6.4)];
+const HEAVY: [(f32, f32); 5] = [(-6.4, -1.3), (6.6, -1.3), (-4.9, -0.7), (4.9, -0.7), (0.0, -6.2)];
+/// Formations to start a play of one's own from.
+pub const SETS: [(&str, [(f32, f32); 5]); 7] = [("Spread", SPREAD), ("Trips", TRIPS), ("Bunch", BUNCH), ("Empty", EMPTY), ("Deuce", DEUCE), ("I Form", EYE), ("Heavy", HEAVY)];
+/// Routes by name, drawn for a man on the left: the inside of the field is to his right.
+pub const TREE: [(&str, &[(f32, f32)]); 13] = [("Go", &[(0.0, 40.0)]), ("Slant", &[(0.0, 3.0), (9.0, 9.0)]), ("Out", &[(0.0, 10.0), (-7.0, 10.5)]), ("In", &[(0.0, 12.0), (14.0, 13.0)]), ("Curl", &[(0.0, 12.0), (1.5, 9.5)]), ("Comeback", &[(0.0, 15.0), (-2.5, 12.0)]), ("Post", &[(0.0, 13.0), (12.0, 38.0)]), ("Corner", &[(0.0, 11.0), (-9.0, 25.0)]), ("Drag", &[(3.0, 4.0), (24.0, 6.0)]), ("Flat", &[(-4.0, 2.0), (-10.0, 4.0)]), ("Wheel", &[(-6.0, 1.0), (-9.0, 8.0), (-9.0, 36.0)]), ("Out & Up", &[(0.0, 8.0), (-3.0, 9.0), (-3.0, 40.0)]), ("Block", &[])];
+pub const PLAYS: [Play; 46] = [
     Play { name: "Slants", kind: Kind::Pass, gun: true, set: SPREAD, go: [&[(0.0, 3.0), (9.0, 9.0)], &[(0.0, 3.0), (-9.0, 9.0)], &[(0.0, 2.0), (-7.0, 4.0)], &[(0.0, 5.0), (4.0, 12.0)], &[(5.0, 3.0), (12.0, 5.0)]] },
     Play { name: "Four Verticals", kind: Kind::Pass, gun: true, set: SPREAD, go: [&[(0.0, 40.0)], &[(0.0, 40.0)], &[(1.5, 12.0), (2.5, 40.0)], &[(0.0, 12.0), (-1.0, 40.0)], &[(-4.0, 5.0), (-4.0, 4.0)]] },
     Play { name: "Curl Flat", kind: Kind::Pass, gun: true, set: SPREAD, go: [&[(0.0, 12.0), (1.5, 9.5)], &[(0.0, 12.0), (-1.5, 9.5)], &[(-1.0, 2.0), (-9.0, 4.0)], &[(0.0, 8.0), (-1.0, 6.0)], &[(6.0, 3.0), (13.0, 5.0)]] },
@@ -20,12 +28,72 @@ pub const PLAYS: [Play; 12] = [
     Play { name: "Outside Zone", kind: Kind::Run(5.8), gun: false, set: EYE, go: [&[], &[], &[], &[], &[]] },
     Play { name: "Counter", kind: Kind::Run(-3.6), gun: false, set: EYE, go: [&[], &[], &[], &[], &[]] },
     Play { name: "Power", kind: Kind::Run(3.4), gun: false, set: EYE, go: [&[], &[], &[], &[], &[]] },
-];
+    Play { name: "Stick", kind: Kind::Pass, gun: true, set: SPREAD, go: [&[(0.0, 40.0)], &[(0.0, 40.0)], &[(0.0, 6.0), (-1.5, 5.0)], &[(0.0, 6.0), (1.5, 5.0)], &[(6.0, 2.0), (12.0, 3.0)]] },
+    Play { name: "Dagger", kind: Kind::Pass, gun: true, set: SPREAD, go: [&[(0.0, 15.0), (14.0, 16.0)], &[(0.0, 40.0)], &[(0.0, 12.0), (3.0, 40.0)], &[(-5.0, 3.0), (-20.0, 5.0)], &[(5.0, 2.0), (10.0, 4.0)]] },
+    Play { name: "Double Post", kind: Kind::Pass, gun: true, set: SPREAD, go: [&[(0.0, 12.0), (13.0, 38.0)], &[(0.0, 9.0), (-14.0, 34.0)], &[(4.0, 5.0), (20.0, 7.0)], &[(0.0, 5.0), (5.0, 4.0)], &[(-5.0, 3.0), (-11.0, 4.0)]] },
+    Play { name: "Shallow Cross", kind: Kind::Pass, gun: true, set: SPREAD, go: [&[(1.0, 3.0), (24.0, 6.0)], &[(0.0, 14.0), (-14.0, 15.0)], &[(0.0, 12.0), (0.0, 40.0)], &[(0.0, 6.0), (-2.0, 5.0)], &[(5.0, 2.0), (12.0, 4.0)]] },
+    Play { name: "Out and Up", kind: Kind::Pass, gun: true, set: SPREAD, go: [&[(0.0, 8.0), (-3.0, 9.0), (-3.0, 40.0)], &[(0.0, 8.0), (3.0, 9.0), (3.0, 40.0)], &[(0.0, 10.0), (9.0, 11.0)], &[(0.0, 5.0), (0.0, 4.0)], &[(-5.0, 2.0), (-12.0, 3.0)]] },
+    Play { name: "Levels", kind: Kind::Pass, gun: true, set: SPREAD, go: [&[(0.0, 5.0), (16.0, 6.0)], &[(0.0, 12.0), (0.0, 40.0)], &[(0.0, 11.0), (18.0, 12.0)], &[(0.0, 4.0), (5.0, 3.0)], &[(5.0, 2.0), (11.0, 4.0)]] },
+    Play { name: "Comeback", kind: Kind::Pass, gun: true, set: SPREAD, go: [&[(0.0, 16.0), (-2.5, 13.0)], &[(0.0, 16.0), (2.5, 13.0)], &[(0.0, 8.0), (10.0, 10.0)], &[(0.0, 40.0)], &[(-5.0, 2.0), (-10.0, 4.0)]] },
+    Play { name: "Bunch Corner", kind: Kind::Pass, gun: true, set: BUNCH, go: [&[(0.0, 14.0), (12.0, 15.0)], &[(0.0, 10.0), (10.0, 24.0)], &[(1.0, 3.0), (12.0, 4.0)], &[(0.0, 5.0), (-12.0, 7.0)], &[(-5.0, 3.0), (-11.0, 4.0)]] },
+    Play { name: "Bunch Mesh", kind: Kind::Pass, gun: true, set: BUNCH, go: [&[(4.0, 5.0), (26.0, 6.0)], &[(-6.0, 5.0), (-28.0, 7.0)], &[(0.0, 12.0), (0.0, 40.0)], &[(0.0, 8.0), (5.0, 7.0)], &[(-5.0, 2.0), (-12.0, 6.0)]] },
+    Play { name: "Bunch Sail", kind: Kind::Pass, gun: true, set: BUNCH, go: [&[(0.0, 14.0), (13.0, 30.0)], &[(0.0, 40.0)], &[(0.0, 11.0), (11.0, 14.0)], &[(2.0, 2.0), (13.0, 4.0)], &[(-5.0, 3.0), (-11.0, 4.0)]] },
+    Play { name: "Empty Quick", kind: Kind::Pass, gun: true, set: EMPTY, go: [&[(0.0, 5.0), (-1.0, 4.0)], &[(0.0, 3.0), (-8.0, 8.0)], &[(0.0, 5.0), (8.0, 6.0)], &[(0.0, 3.0), (-6.0, 7.0)], &[(0.0, 6.0), (1.0, 5.0)]] },
+    Play { name: "Empty Go", kind: Kind::Pass, gun: true, set: EMPTY, go: [&[(0.0, 40.0)], &[(0.0, 40.0)], &[(0.0, 12.0), (8.0, 36.0)], &[(0.0, 6.0), (-2.0, 5.0)], &[(0.0, 10.0), (9.0, 11.0)]] },
+    Play { name: "Empty Drive", kind: Kind::Pass, gun: true, set: EMPTY, go: [&[(0.0, 14.0), (16.0, 15.0)], &[(0.0, 16.0), (1.5, 13.0)], &[(3.0, 4.0), (24.0, 6.0)], &[(0.0, 11.0), (-16.0, 12.0)], &[(0.0, 40.0)]] },
+    Play { name: "Texas", kind: Kind::Pass, gun: true, set: SPREAD, go: [&[(0.0, 40.0)], &[(0.0, 12.0), (-1.5, 10.0)], &[(0.0, 10.0), (-10.0, 11.0)], &[(0.0, 8.0), (8.0, 9.0)], &[(4.0, 2.0), (-2.0, 9.0), (-6.0, 16.0)]] },
+    Play { name: "Wheel", kind: Kind::Pass, gun: true, set: TRIPS, go: [&[(0.0, 12.0), (14.0, 13.0)], &[(0.0, 11.0), (-12.0, 24.0)], &[(0.0, 5.0), (-14.0, 6.0)], &[(0.0, 4.0), (2.0, 3.0)], &[(-7.0, 1.0), (-13.0, 6.0), (-13.0, 34.0)]] },
+    Play { name: "Trips Verticals", kind: Kind::Pass, gun: true, set: TRIPS, go: [&[(0.0, 40.0)], &[(0.0, 40.0)], &[(0.0, 12.0), (-1.0, 40.0)], &[(0.0, 12.0), (-6.0, 40.0)], &[(-5.0, 2.0), (-10.0, 4.0)]] },
+    Play { name: "Trips Screen", kind: Kind::Pass, gun: true, set: TRIPS, go: [&[(0.0, 8.0), (1.0, 7.0)], &[(-1.0, 0.5), (-4.0, 0.8)], &[], &[], &[(-5.0, 3.0), (-10.0, 3.0)]] },
+    Play { name: "Under Center Post", kind: Kind::Pass, gun: false, set: DEUCE, go: [&[(0.0, 14.0), (12.0, 38.0)], &[(0.0, 13.0), (-1.5, 11.0)], &[(0.0, 6.0), (14.0, 7.0)], &[], &[(5.0, 3.0), (11.0, 4.0)]] },
+    Play { name: "Under Center Cross", kind: Kind::Pass, gun: false, set: DEUCE, go: [&[(0.0, 10.0), (20.0, 16.0)], &[(0.0, 40.0)], &[(3.0, 4.0), (18.0, 5.0)], &[(0.0, 9.0), (-12.0, 10.0)], &[]] },
+    Play { name: "Boot Flood", kind: Kind::Pass, gun: false, set: EYE, go: [&[(0.0, 14.0), (22.0, 18.0)], &[(0.0, 16.0), (3.0, 13.0)], &[(5.0, 5.0), (20.0, 8.0)], &[(1.0, 2.0), (12.0, 4.0)], &[]] },
+    Play { name: "Off Tackle", kind: Kind::Run(4.4), gun: true, set: SPREAD, go: [&[], &[], &[], &[], &[]] },
+    Play { name: "Off Tackle Left", kind: Kind::Run(-4.4), gun: true, set: SPREAD, go: [&[], &[], &[], &[], &[]] },
+    Play { name: "Zone Left", kind: Kind::Run(-0.9), gun: true, set: SPREAD, go: [&[], &[], &[], &[], &[]] },
+    Play { name: "Sweep", kind: Kind::Run(9.0), gun: false, set: EYE, go: [&[], &[], &[], &[], &[]] },
+    Play { name: "Sweep Left", kind: Kind::Run(-9.0), gun: false, set: EYE, go: [&[], &[], &[], &[], &[]] },
+    Play { name: "Dive", kind: Kind::Run(0.2), gun: false, set: EYE, go: [&[], &[], &[], &[], &[]] },
+    Play { name: "Iso", kind: Kind::Run(1.6), gun: false, set: EYE, go: [&[], &[], &[], &[], &[]] },
+    Play { name: "Bunch Sweep", kind: Kind::Run(8.4), gun: true, set: BUNCH, go: [&[], &[], &[], &[], &[]] },
+    Play { name: "Trips Toss", kind: Kind::Run(7.6), gun: true, set: TRIPS, go: [&[], &[], &[], &[], &[]] },
+    Play { name: "Weak Side Zone", kind: Kind::Run(-2.6), gun: true, set: TRIPS, go: [&[], &[], &[], &[], &[]] },
+    Play { name: "Deuce Stretch", kind: Kind::Run(6.4), gun: false, set: DEUCE, go: [&[], &[], &[], &[], &[]] },
+    Play { name: "Deuce Trap", kind: Kind::Run(-1.6), gun: false, set: DEUCE, go: [&[], &[], &[], &[], &[]] },
+    Play { name: "Heavy Dive", kind: Kind::Run(0.6), gun: false, set: HEAVY, go: [&[], &[], &[], &[], &[]] },
+    Play { name: "Heavy Power", kind: Kind::Run(3.8), gun: false, set: HEAVY, go: [&[], &[], &[], &[], &[]] },
+]; 
+/// The codes of every pass, or every run.
+pub fn codes(run: bool) -> Vec<usize> { (0..PLAYS.len()).filter(|k| matches!(PLAYS[*k].kind, Kind::Run(_)) == run).collect() }
+/// A play someone drew himself, as it is kept.
+#[derive(Clone, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Draw { pub name: String, pub run: bool, pub hole: f32, pub gun: bool, pub set: [(f32, f32); 5], pub go: [Vec<(f32, f32)>; 5] }
+impl Default for Draw { fn default() -> Draw { Draw::from(&PLAYS[0]) } }
+impl Draw {
+    pub fn from(p: &Play) -> Draw { Draw { name: p.name.into(), run: matches!(p.kind, Kind::Run(_)), hole: if let Kind::Run(h) = p.kind { h } else { 2.0 }, gun: p.gun, set: p.set, go: p.go.map(|g| g.to_vec()) } }
+    /// Nobody over the line, on top of someone else, or off the field.
+    pub fn tidy(&mut self) {
+        let ok = |v: f32, d: f32| if v.is_finite() { v } else { d }; self.hole = ok(self.hole, 0.0).clamp(-10.0, 10.0); let deep = if self.gun { -4.9 } else { -1.45 };
+        for i in 0..5 { let (x, y) = self.set[i]; let (mut x, mut y) = (ok(x, 0.0).clamp(-24.5, 24.5), ok(y, -1.0).clamp(-9.0, -0.6)); if x.abs() < 4.4 && y > -2.4 { if y > -1.6 { x = if x < 0.0 { -4.6 } else { 4.6 }; } else { y = -2.4; } } if x.abs() < 1.5 && (y - deep).abs() < 1.4 { x = if x < 0.0 { -1.7 } else { 1.7 }; if !self.gun { y = y.min(-3.2); x = 0.0; } }
+            for k in 0..i { let (a, b) = self.set[k]; if (a - x).abs() < 1.5 && (b - y).abs() < 1.2 { x += if x < a { -1.5 } else { 1.5 }; } } self.set[i] = (x.clamp(-24.5, 24.5), y);
+            let (x, y) = self.set[i]; self.go[i].truncate(8); for q in &mut self.go[i] { *q = (ok(q.0, 0.0).clamp(-25.5 - x, 25.5 - x), ok(q.1, 0.0).clamp(-6.0 - y, 45.0)); } }
+        self.name = self.name.chars().filter(|c| !c.is_control()).take(18).collect(); if self.name.trim().is_empty() { self.name = "My Play".into(); }
+    }
+    fn play(&self) -> &'static Play { let mut d = self.clone(); d.tidy(); let [a, b, c, e, f] = d.go.map(|g| -> &'static [(f32, f32)] { Box::leak(g.into_boxed_slice()) }); Box::leak(Box::new(Play { name: Box::leak(d.name.into_boxed_str()), kind: if d.run { Kind::Run(d.hole) } else { Kind::Pass }, gun: d.gun, set: d.set, go: if d.run { [&[], &[], &[], &[], &[]] } else { [a, b, c, e, f] } })) }
+}
+static MADE: std::sync::RwLock<Vec<(Draw, &'static Play)>> = std::sync::RwLock::new(vec![]);
+/// Where the codes of his own plays begin.
+pub const OWN: usize = 200;
+/// Puts his own plays in the book. One that hasn't changed stays the same one.
+pub fn learn(l: &[Draw]) { let mut m = MADE.write().unwrap(); let new = l.iter().map(|d| m.iter().find(|x| x.0 == *d).map(|x| (d.clone(), x.1)).unwrap_or_else(|| (d.clone(), d.play()))).collect(); *m = new; }
+/// The play with this code: from the book, one of his own, or a kick.
+pub fn coded(k: usize) -> &'static Play { static P: [Play; 46] = PLAYS; match k { 100 => { static K: Play = PUNT; &K } 101 => { static K: Play = KICK; &K } k if k >= OWN => MADE.read().unwrap().get(k - OWN).map_or(&P[0], |x| x.1), k => &P[k.min(P.len() - 1)] } }
 pub const PUNT: Play = Play { name: "Punt", kind: Kind::Punt, gun: true, set: SPREAD, go: [&[], &[], &[], &[], &[]] };
 pub const KICK: Play = Play { name: "Field Goal", kind: Kind::Kick, gun: true, set: [(-5.2, -0.6), (5.2, -0.6), (-6.4, -1.4), (4.0, -0.6), (6.4, -1.4)], go: [&[], &[], &[], &[], &[]] };
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Cover { Two, Three, Man, Blitz, Goal }
-pub const COVERS: [(&str, &str, Cover); 5] = [("Cover 2", "Two deep, safe against the deep ball", Cover::Two), ("Cover 3", "Three deep, balanced", Cover::Three), ("Man", "Everyone takes a man", Cover::Man), ("Blitz", "Send the house at the quarterback", Cover::Blitz), ("Goal Line", "Stack the box and stop the run", Cover::Goal)];
+pub enum Cover { Two, Three, Man, Blitz, Goal, Four, Under, Nickel }
+pub const COVERS: [(&str, &str, Cover); 8] = [("Cover 2", "Two deep, safe against the deep ball", Cover::Two), ("Cover 3", "Three deep, balanced", Cover::Three), ("Man", "Everyone takes a man", Cover::Man), ("Blitz", "Send the house at the quarterback", Cover::Blitz), ("Goal Line", "Stack the box and stop the run", Cover::Goal), ("Cover 4", "Four deep, nothing over the top", Cover::Four), ("2 Man Under", "Man to man with two safeties behind it", Cover::Under), ("Corner Blitz", "The slot corner comes off the edge", Cover::Nickel)];
 /// How good he is at things, 0 to 1, and his top speed in metres a second.
 #[derive(Clone, Copy, Debug)]
 pub struct Skill { pub top: f32, pub quick: f32, pub strong: f32, pub arm: f32, pub hands: f32, pub cover: f32, pub tackle: f32, pub power: f32, pub elude: f32 }
