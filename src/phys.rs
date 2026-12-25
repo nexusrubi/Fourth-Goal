@@ -43,7 +43,7 @@ enum Foot { Air, Down(Vec3), Step { from: Vec3, to: Vec3, at: f32 } }
 pub struct Body { l: [Solid; N], j: [Hinge; 15], first: [Quat; NB], tall: f32,
     /** What makes this stumble his own: which leg, how wide, how long, 0 to 1 each. */ pub odd: [f32; 4], /** Seconds he has had hold of someone, and seconds someone has had hold of him. */ held: f32, under: f32,
     feet: [Foot; 2], last: usize, /** How well it can still stand, 0 to 1. */ able: f32, down: f32, v: Vec3, way: Vec3, /** Where each hand has a hold: a part of the other one, and a spot on it. */ grab: [Option<(usize, Vec3)>; 2], land: bool, /** When it was hit. */ hit: Option<f32>, t: f32,
-    /** The way he was running, for a man still pushing on with the ball. */ pub goes: Vec3, pub tuck: bool, pub fight: f32, pub dived: bool, /** Diving onto his back. */ pub rear: bool, /** Laid out on purpose: he doesn't try to land on his feet. */ pub laid: bool, /** Came down off balance: which leg flies out, and when the other one touched down. */ pub trip: Option<(usize, Option<f32>)>, /** Off balance and catching himself, since when: bent right over, quick feet, one hand on the grass. */ pub save: Option<f32>, /** But he won't make it. */ pub weak: bool, /** Jumping on purpose: the knee that drives up, and lands. */ pub leap: Option<usize>, /** Laid out in a dive: the leg that pushed off, and when he touched the ground. */ pub dive: Option<(usize, Option<f32>)>, /** Tipped over backwards: when he touched the ground. */ pub curl: Option<Option<f32>>, /** Getting up: where his muscles take each part of him. */ goal: Option<Box<[(Vec3, Quat, Vec3); N]>>, /** How far behind that he is. */ pub lag: f32, /** How fast he went when he let go of the ground. */ top: f32, /** Where his hands go for the ball. */ pub reach: Option<Vec3>, /** Has hopped once on that other leg. */ hop: bool, /** How much longer than usual he keeps his feet. */ pub late: f32, /** How hard it was knocked by others this time round, and which way. */ pub felt: Vec3, pub hard: f32 }
+    /** The way he was running, for a man still pushing on with the ball. */ pub goes: Vec3, pub tuck: bool, pub fight: f32, pub dived: bool, /** Diving onto his back. */ pub rear: bool, /** Laid out on purpose: he doesn't try to land on his feet. */ pub laid: bool, /** Came down off balance: which leg flies out, and when the other one touched down. */ pub trip: Option<(usize, Option<f32>)>, /** Off balance and catching himself, since when: bent right over, quick feet, one hand on the grass. */ pub save: Option<f32>, /** But he won't make it. */ pub weak: bool, /** Jumping on purpose: the knee that drives up, and lands. */ pub leap: Option<usize>, /** Hit while he was up in the air. */ pub clipped: bool, /** At the edge of the field with the ball: how far out his feet may come down, either way. */ pub rim: Option<(f32, f32)>, /** Laid out in a dive: the leg that pushed off, and when he touched the ground. */ pub dive: Option<(usize, Option<f32>)>, /** Tipped over backwards: when he touched the ground. */ pub curl: Option<Option<f32>>, /** Getting up: where his muscles take each part of him. */ goal: Option<Box<[(Vec3, Quat, Vec3); N]>>, /** How far behind that he is. */ pub lag: f32, /** How fast he went when he let go of the ground. */ top: f32, /** Where his hands go for the ball. */ pub reach: Option<Vec3>, /** Has hopped once on that other leg. */ hop: bool, /** How much longer than usual he keeps his feet. */ pub late: f32, /** How hard it was knocked by others this time round, and which way. */ pub felt: Vec3, pub hard: f32 }
 fn short(q: Quat) -> Vec3 { let q = q.normalize(); (if q.w < 0.0 { -q } else { q }).to_scaled_axis() }
 fn twist(q: Quat, n: Vec3) -> f32 { let a = 2.0 * vec3(q.x, q.y, q.z).dot(n).atan2(q.w); if a > PI { a - 2.0 * PI } else if a < -PI { a + 2.0 * PI } else { a } }
 fn flat(v: Vec3) -> Vec3 { vec3(v.x, v.y, 0.0) }
@@ -95,7 +95,7 @@ impl Body {
             [tie(PELVIS, THIGH + q, id.thigh[q], u, Limit::Hip(s), 28.0, 170.0), tie(THIGH + q, SHIN + q, id.calf[q], v, Limit::Fold(u.cross(Vec3::Y).normalize_or(x), deg(125.0)), 5.0, 110.0), tie(SHIN + q, FOOT + q, id.foot[q], -Vec3::Y, Limit::Ankle, 16.0, 25.0)] };
         let back = Limit::Cone(vec3(0.0, -0.17, 1.0).normalize(), deg(36.0)); let (a0, a1, l0, l1) = (arm(0), arm(1), leg(0), leg(1));
         let j = [tie(PELVIS, BELLY, id.spine[0], z, back, 26.0, 190.0), tie(BELLY, CHEST, id.spine[2], z, back, 26.0, 190.0), tie(CHEST, HEAD, id.neck, z, Limit::Cone(vec3(0.0, -0.1, 1.0).normalize(), deg(52.0)), 65.0, 22.0), a0[0], a0[1], a0[2], a1[0], a1[1], a1[2], l0[0], l0[1], l0[2], l1[0], l1[1], l1[2]];
-        Body { l, j, first: pose.rot, tall, feet: [Foot::Air; 2], last: 1, able: 1.0, down: 0.0, v: vel, way: flat(vel).normalize_or(-Vec3::Y), grab: [None; 2], land: false, hit: None, t: 0.0, goes: flat(vel).normalize_or_zero(), tuck: false, save: None, weak: false, fight: 0.0, dived: false, rear: false, laid: false, trip: None, leap: None, dive: None, curl: None, goal: None, lag: 0.0, top: flat(vel).length(), reach: None, hop: false, late: 0.0, odd: odds(l[0].x + vel * 0.37), held: 0.0, under: 0.0, felt: Vec3::ZERO, hard: 0.0 }
+        Body { l, j, first: pose.rot, tall, feet: [Foot::Air; 2], last: 1, able: 1.0, down: 0.0, v: vel, way: flat(vel).normalize_or(-Vec3::Y), grab: [None; 2], land: false, hit: None, t: 0.0, goes: flat(vel).normalize_or_zero(), tuck: false, save: None, weak: false, fight: 0.0, dived: false, rear: false, laid: false, trip: None, leap: None, clipped: false, rim: None, dive: None, curl: None, goal: None, lag: 0.0, top: flat(vel).length(), reach: None, hop: false, late: 0.0, odd: odds(l[0].x + vel * 0.37), held: 0.0, under: 0.0, felt: Vec3::ZERO, hard: 0.0 }
     }
     /// His muscles pull him toward this pose from now on.
     pub fn aim_at(&mut self, rig: &Rig, pose: &Pose, dt: f32) {
@@ -108,6 +108,11 @@ impl Body {
     pub fn flip(&mut self, rate: f32) {
         let (com, _) = self.mean(); let face = flat(self.l[PELVIS].q * -Vec3::Y).normalize_or(self.way); let w = vec3(face.y, -face.x, 0.0) * rate;
         for o in &mut self.l { o.v += w.cross(o.x - com); o.w += w; } self.curl = Some(None); self.leap = None; self.trip = None; self.laid = true; self.fight = 0.5; self.tuck = true;
+    }
+    /// Hit in the air: his chest or his legs take the blow, whichever it reached, and the rest of him is thrown round after them. Nothing holds him up any more.
+    pub fn clip(&mut self, v: Vec3, low: bool, fight: f32) {
+        for k in 0..self.l.len() { let mine = if low { k >= THIGH } else { k < THIGH && k != PELVIS }; let w = if k == PELVIS { 0.6 } else if mine { 0.95 } else { 0.25 }; self.l[k].v += v * w; }
+        self.clipped = true; self.leap = None; self.trip = None; self.reach = None; self.save = None; self.fight = fight; self.laid = true; self.hit = Some(self.t); if let Some((q, None)) = self.dive { self.dive = Some((q, Some(self.t))); } self.top = flat(self.mean().1).length().max(self.top);
     }
     /// Pushes off one leg into a dive. From here his muscles hold the shape of it while he flies, and let go as he slides.
     pub fn lay_out(&mut self) { let q = if self.l[FOOT].x.z < self.l[FOOT + 1].x.z { 0 } else { 1 }; self.rear = flat(self.l[CHEST].q * -Vec3::Y).dot(self.way) < 0.0; self.dive = Some((q, None)); self.laid = true; self.trip = None; self.leap = None; self.curl = None; }
@@ -130,6 +135,8 @@ impl Body {
     /// How fast his weight moves over the ground.
     /// Weight behind him may move him along, but not send him off faster than anyone arrived.
     pub fn ease(&mut self, most: f32) { let v = flat(self.mean().1); let s = v.length(); if s > most { let off = v * (1.0 - most / s); for l in &mut self.l { l.v -= off; } } }
+    /// A place for a foot, on the right side of the line.
+    fn kept_in(&self, p: Vec3) -> Vec3 { match self.rim { Some((x, y)) => vec3(p.x.clamp(-x, x), p.y.clamp(-y, y), p.z), None => p } }
     pub fn pace(&self) -> f32 { flat(self.mean().1).length() }
     /// How long he has been on the ground.
     /// Pushed back in by a wall.
@@ -238,9 +245,9 @@ pub fn run(men: &mut [Body], free: usize, links: &[Link], dt: f32) {
         for (k, o) in l.iter_mut().enumerate() {
             if k >= free * N { let v = (o.x - o.x0) / H; o.v = v.lerp(o.v, 0.5); o.q = o.q0; continue; }
             o.v = (o.x - o.x0) / H; o.w = short(o.q * o.q0.inverse()) / H;
-            let calm = men[k / N].goal.is_some();
+            let calm = men[k / N].goal.is_some(); let slid = men[k / N].clipped;
             // Grass and pads soak things up.
-            let k = if o.low() < 0.01 { 1.5 } else { 0.05 }; o.v *= 1.0 - k * 0.5 * H; o.w *= 1.0 - k * H; o.v = o.v.clamp_length_max(14.0); o.w = o.w.clamp_length_max(30.0); if calm { o.v = o.v.clamp_length_max(4.0); o.w = o.w.clamp_length_max(9.0); }
+            let k = if o.low() < 0.01 { if slid { 6.0 } else { 1.5 } } else { 0.05 }; o.v *= 1.0 - k * 0.5 * H; o.w *= 1.0 - k * H; o.v = o.v.clamp_length_max(14.0); o.w = o.w.clamp_length_max(30.0); if calm { o.v = o.v.clamp_length_max(4.0); o.w = o.w.clamp_length_max(9.0); }
         }
         // A hand, forearm or foot caught under him comes along with the arm. It is moved, not thrown.
         for n in 0..free { let l = &mut l[n * N..n * N + N]; for k in (FORE..HAND + 2).chain(FOOT..FOOT + 2) { let Some(j) = men[n].j.iter().find(|j| j.c == k) else { continue }; let (p, c) = two(l, j.p, k); let d = p.q.inverse() * (c.q * j.dir); let e = p.q * short(Quat::from_rotation_arc(d.normalize(), j.limit.keep(d, j.dir).normalize())); let a = e.length(); if a < if (HAND..FOOT).contains(&k) { 0.05 } else { 0.15 } { continue; }
@@ -278,7 +285,7 @@ impl Body {
             Foot::Air if sole < 0.03 && v.z < 0.4 => { self.land = true; Foot::Down(flat(o.x)) }
             Foot::Down(_) if sole > 0.10 => Foot::Air,
             Foot::Down(p) if (flat(o.x) - p).length() > 0.10 => Foot::Down(flat(o.x)),
-            Foot::Step { from, to, at } => if (t - at > STEP * 0.6 && sole < 0.012) || t - at > STEP * 1.35 { if sole < 0.05 { Foot::Down(flat(o.x)) } else { Foot::Air } } else { Foot::Step { from, to: to.lerp(goal + left * if q == 0 { 0.12 } else { -0.12 }, 0.06), at } },
+            Foot::Step { from, to, at } => if (t - at > STEP * 0.6 && sole < 0.012) || t - at > STEP * 1.35 { if sole < 0.05 { Foot::Down(flat(o.x)) } else { Foot::Air } } else { Foot::Step { from, to: self.kept_in(to.lerp(goal + left * if q == 0 { 0.12 } else { -0.12 }, 0.06)), at } },
             x => x } }
         self.stretch(dt);
         // In the air his muscles pull toward the shape of a running jump: one knee up, then down ahead of him for the ground, the other leg trailing.
@@ -298,7 +305,7 @@ impl Body {
         if !busy && !held && on && self.able > 0.12 { let f = [flat(l[FOOT].x), flat(l[FOOT + 1].x)]; let off = goal - (f[0] + f[1]) * 0.5; if off.length() > 0.12 {
             // The foot that is farther from where the weight goes, but not the same one again unless it is much farther.
             let far = |q: usize| f[q].distance(goal + left * if q == 0 { 0.12 } else { -0.12 }) + if self.last == q { -0.18 } else { 0.0 } + if self.feet[q] == Foot::Air { 0.3 } else { 0.0 };
-            let q = if far(0) > far(1) { 0 } else { 1 }; let to = goal + off * 0.25 + left * if q == 0 { 0.12 } else { -0.12 }; let hip = flat(l[PELVIS].x); let to = hip + (to - hip).clamp_length_max(0.72); self.feet[q] = Foot::Step { from: l[FOOT + q].x, to, at: t }; self.last = q; } }
+            let q = if far(0) > far(1) { 0 } else { 1 }; let to = goal + off * 0.25 + left * if q == 0 { 0.12 } else { -0.12 }; let hip = flat(l[PELVIS].x); let to = hip + (to - hip).clamp_length_max(0.72); let to = self.kept_in(to); self.feet[q] = Foot::Step { from: l[FOOT + q].x, to, at: t }; self.last = q; } }
     }
 }
 /// What a body does about it: stands, steps, drives, reaches and holds on.
@@ -319,6 +326,8 @@ fn act(men: &[Body], all: &mut [Solid], n: usize, hunts: Option<(usize, Tackle)>
                 let g = ((want - all[k].x) * 1700.0 + (go - all[k].v) * 70.0).clamp_length_max(650.0) * able; all[k].force(Vec3::ZERO, g); all[b0].force(Vec3::ZERO, -g * if m.trip.is_some() || !hunting { 1.0 } else { 0.8 }); }
             // Off balance he gets it back under him as fast as he can.
             Foot::Air if m.save.is_some() && !m.weak => { let p = all[b0].x; let side = flat(all[b0].q * Vec3::X).normalize_or(Vec3::X) * if q == 0 { 0.12 } else { -0.12 }; let far = if m.last == q { 0.02 } else { 0.10 }; let to = flat(p) + flat(m.v) * far + side + Vec3::Z * 0.04; let g = ((to - all[k].x) * 1500.0 - (all[k].v - flat(m.v)) * 60.0).clamp_length_max(700.0) * able; all[k].force(Vec3::ZERO, g); all[b0].force(Vec3::ZERO, -g); }
+            // Coming down by the line: both legs reach back for the grass inside it.
+            Foot::Air if m.rim.is_some() && m.trip.is_none() => { let p = all[b0].x; let side = flat(all[b0].q * Vec3::X).normalize_or(Vec3::X) * if q == 0 { 0.10 } else { -0.10 }; let to = m.kept_in(flat(p) + side) + Vec3::Z * 0.03; let g = ((to - all[k].x) * 1100.0 - (all[k].v - flat(m.v)) * 45.0).clamp_length_max(520.0) * able; all[k].force(Vec3::ZERO, g); all[b0].force(Vec3::ZERO, -g); }
             Foot::Air => {}
         }
     }

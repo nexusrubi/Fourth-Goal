@@ -7,7 +7,7 @@ type Prog = glow::Program;
 struct Mesh { vao: glow::VertexArray, n: i32 }
 #[derive(Clone)] pub struct Man { pub pose: Box<Pose>, pub dress: Dress, pub tall: f32, pub heft: f32, /** 0 finest. */ pub lod: usize, /** 0 none, or a ring under his feet of this color. */ pub mark: Option<[f32; 4]> }
 #[derive(Clone)] pub struct Shot { pub eye: Vec3, pub at: Vec3, pub fov: f32, pub men: Vec<Man>, pub balls: Vec<(Vec3, Quat)>, pub home: usize, pub time: f32, pub night: bool, pub cheer: f32, /** Line to gain and of scrimmage, along the field in metres. */ pub lines: Option<(f32, f32)>, pub flip: bool, pub stage: bool, /** An open field, no stadium. */ pub open: bool, /** How soft the background is, as a part of the picture's height. */ pub blur: f32, pub scale: f32, /** For a video: drawn at its full size and at its best, however long that takes. */ pub film: bool, /** 0 low to 2 high. */ pub fine: usize, pub score: [i32; 6], pub rings: Vec<(Vec3, f32, [f32; 4])> }
-pub struct Gfx { men: Prog, sun: Prog, world: Prog, sky: Prog, ball: Prog, blit: Prog, ring: Prog, lods: Vec<Mesh>, /** Where each setting of each program is, once asked. */ at: std::cell::RefCell<std::collections::HashMap<(Prog, usize, usize), Option<glow::UniformLocation>>>, /** Every haircut, and where each lies. */ hair: (Mesh, Vec<[[(i32, i32); 3]; 2]>), /** The other helmets, and where each of their shells and masks lies. */ helms: Helm, bones: glow::Texture, atlas: glow::Texture, head: glow::Texture, logos: Vec<Option<glow::Texture>>, turn: u32, place: Option<(usize, Mesh, Vec<Block>)>, /** The stadium of a clip, while a menu shows another. */ other: Option<(usize, Mesh, Vec<Block>)>, balls: Mesh, empty: glow::VertexArray, shadow: (glow::Framebuffer, glow::Texture), target: Option<Target>, spare: Option<Target>, pub rig: std::sync::Arc<Rig> }
+pub struct Gfx { men: Prog, sun: Prog, world: Prog, sky: Prog, ball: Prog, blit: Prog, ring: Prog, dark: Prog, /** Even noise in one look instead of four sums. */ grain: glow::Texture, lods: Vec<Mesh>, /** Where each setting of each program is, once asked. */ at: std::cell::RefCell<std::collections::HashMap<(Prog, usize, usize), Option<glow::UniformLocation>>>, /** Every haircut, and where each lies. */ hair: (Mesh, Vec<[[(i32, i32); 3]; 2]>), /** The other helmets, and where each of their shells and masks lies. */ helms: Helm, bones: glow::Texture, atlas: glow::Texture, head: glow::Texture, logos: Vec<Option<glow::Texture>>, turn: u32, place: Option<(usize, Mesh, Vec<Block>)>, /** The stadium of a clip, while a menu shows another. */ other: Option<(usize, Mesh, Vec<Block>)>, balls: Mesh, empty: glow::VertexArray, shadow: (glow::Framebuffer, glow::Texture), target: Option<Target>, spare: Option<Target>, pub rig: std::sync::Arc<Rig> }
 type Helm = (Mesh, [[(i32, i32); 2]; 7], [[(i32, i32); 2]; 8]);
 /// A piece of the stadium: first corner, how many, and the box round it.
 struct Block { at: i32, n: i32, lo: Vec3, hi: Vec3 }
@@ -16,7 +16,7 @@ const SH: i32 = if cfg!(any(target_os = "android", target_arch = "wasm32")) { 10
 /// Phones and browsers.
 pub const SMALL: bool = cfg!(any(target_os = "android", target_os = "ios", target_arch = "wasm32"));
 /// The most rows of points the 3D picture gets, low to high. Phones have far more than they can light one by one.
-pub const ROWS: [f32; 3] = if SMALL { [540.0, 800.0, 1320.0] } else { [720.0, 1080.0, 1440.0] };
+pub const ROWS: [f32; 3] = if SMALL { [540.0, 800.0, 1080.0] } else { [720.0, 1080.0, 1440.0] };
 const MOST: i32 = 32;
 
 const LIGHT: &str = "
@@ -38,28 +38,16 @@ vec3 lit(vec3 c, vec3 n, vec3 w, float rough, float metal, float sh, float ao){ 
  return dif*(uSunC*nl*sh+uRimC*nl2*(.35+.65*ao)+amb)+min(F*ggx(max(dot(n,h),0.),a)*g,vec3(8.))*uSunC*nl*sh*3.14+min(F2*ggx(max(dot(n,h2),0.),a)*g2,vec3(8.))*uRimC*nl2*so*3.14+e*Fv*so*(1.-.55*rough); }
 ";
 const MAN_V: &str = "
-layout(location=0) in vec3 aP; layout(location=1) in vec4 aN; layout(location=2) in vec2 aU; layout(location=3) in uvec4 aJ; layout(location=4) in vec4 aW; layout(location=5) in vec4 aA;
+layout(location=0) in vec3 aP; layout(location=1) in vec4 aN; layout(location=2) in vec2 aU; layout(location=3) in uvec4 aJ; layout(location=4) in vec4 aW; layout(location=5) in vec4 aA; layout(location=6) in vec4 aH; layout(location=7) in vec4 aM;
 uniform mat4 uVP; uniform sampler2D uBones; uniform int uWho; uniform int uHide; uniform int uUnder; uniform int uOpen; uniform float uHeft; uniform float uBuff; uniform int uBrace; out float vA; out vec3 vX; out vec3 vZ;
 out vec3 vR; out vec3 vRN; out vec3 vW; out vec3 vN; out vec2 vU; flat out int vPart;
 float hump(float x, float c, float w){ x=(x-c)/w; return exp(-x*x); }
-// How far his skin and clothes move out for weight and for muscle.
-float bulk(vec3 p, int part){ float ax=abs(p.x); float body=1.-smoothstep(.20,.30,ax); float g=0.;
- g+=body*(.062*hump(p.z,1.16,.17)*(1.+.75*smoothstep(.02,-.14,p.y))+.030*hump(p.z,1.44,.16));
- g+=(p.z<1.08?1.:0.)*(.034*hump(p.z,.88,.22)+.012*hump(p.z,.38,.16)); g+=smoothstep(.20,.32,ax)*(1.-smoothstep(.52,.66,ax))*.026;
- float m=0.; float fr=smoothstep(.035,-.045,p.y), bk=1.-fr;
- if(p.z>1.12){ float arm=smoothstep(.150,.21,ax); float t=(ax-.18)*.838-(p.z-1.58)*.546; float up=(p.z-1.58)*.838+(ax-.18)*.546;
-  m+=arm*(part==0||part==8?.30:1.)*(.0215*hump(t,.165,.070)*fr+.0190*hump(t,.135,.080)*bk+.0125*hump(t,.03,.055)+.0130*hump(t,.345,.075)*(.65+.35*smoothstep(-.03,.03,up))+.0035*hump(t,.45,.08)-.0045*hump(t,.262,.030));
-  m+=(1.-arm)*(.0170*hump(p.z,1.455,.060)*hump(ax,.085,.065)*fr+.0150*hump(p.z,1.36,.11)*smoothstep(.08,.16,ax)+.0120*hump(p.z,1.54,.06)*bk-.0060*hump(p.z,1.16,.10)); }
- if(p.z<1.10){ float lx=ax-mix(.150,.120,smoothstep(.6,1.05,p.z)); float ot=smoothstep(-.03,.06,lx);
-  m+=.0125*hump(p.z,.850,.140)*(.45+.55*fr)+.0040*hump(p.z,.705,.045)*fr*(1.-ot)+.0035*hump(p.z,.745,.055)*fr*ot+.0060*hump(p.z,.830,.140)*bk+.0085*hump(p.z,1.02,.070)*smoothstep(.02,.10,p.y)+.0105*hump(p.z,.455,.085)*smoothstep(-.02,.06,p.y); }
- float k=smoothstep(1.66,1.58,p.z)*smoothstep(.10,.22,p.z); return (g*uHeft+m*uBuff*(uBuff<0.?.62:1.))*k; }
 float body0(float ax){ return 1.-smoothstep(.12,.22,ax); }
 mat4 bone(uint j){ int x=int(j)*3; vec4 a=texelFetch(uBones,ivec2(x,uWho),0),b=texelFetch(uBones,ivec2(x+1,uWho),0),c=texelFetch(uBones,ivec2(x+2,uWho),0); return mat4(a.x,b.x,c.x,0.,a.y,b.y,c.y,0.,a.z,b.z,c.z,0.,a.w,b.w,c.w,1.); }
 void main(){ int part=int(round(aN.w*127.)); vPart=part; vR=aP; vec3 n=normalize(aN.xyz); vRN=n; vU=aU;
  if(part<40&&((uHide>>part)&1)==1){ gl_Position=vec4(2.,2.,2.,1.); vW=vec3(0.); vN=vec3(0.,0.,1.); vA=1.; vX=vN; vZ=vN; return; }
  vec3 p=aP; if((part>=15&&part<=19)||part==23){ if(uUnder==1&&part==15) { vec3 w=p-vec3(0.,-.050,1.800); p-=normalize(w)*.0095*smoothstep(1.802,1.814,p.z); } if(uUnder==1&&part==18&&p.z>1.80&&abs(p.x)>.070) p.x*=.86; p=vec3(0.,-.050,1.790)+(p-vec3(0.,-.050,1.790))*vec3(.930,.940,.935); const float a=.12; vec2 q=p.yz-vec2(.0,1.70); p.yz=vec2(q.x*cos(a)-q.y*sin(a)+.022,q.x*sin(a)+q.y*cos(a)+1.70); n.yz=vec2(n.y*cos(a)-n.z*sin(a),n.y*sin(a)+n.z*cos(a)); } float ax=abs(p.x); vA=uOpen==1?aA.y:aA.x;
- if(part<4||part==5||part==6||part==8||part==10||part==11||part==21){ float g=bulk(p,part); p+=n*g; if(part==10) p.z-=n.z*g;
-  vec3 t=normalize(cross(n,abs(n.z)<.9?vec3(0.,0.,1.):vec3(1.,0.,0.))), b=cross(n,t); const float e=.012; vec3 k=t*(bulk(aP+t*e,part)-g)+b*(bulk(aP+b*e,part)-g); n=normalize(n-k/e*1.15); }
+ if(part<4||part==5||part==6||part==8||part==10||part==11||part==21){ float mb=uBuff*(uBuff<0.?.62:1.); float g=aH.w*uHeft+aM.w*mb; p+=n*g; if(part==10) p.z-=n.z*g; n=normalize(n-(aH.xyz*uHeft+aM.xyz*mb)*1.15); }
  if(part==5&&ax>.15&&p.z>1.3){ // slimmer where the sleeve covers it, so it never shows through the cloth
   vec3 d=vec3(sign(p.x)*.838,0.,-.546), q=p-vec3(sign(p.x)*.16,.012,1.58); float t=dot(q,d); vec3 o=q-d*t; p-=o*.12*(1.-smoothstep(.055,.115,t)); }
  if(part==6) p+=n*(.006+.004*max(uBuff,0.)); if(part==8) p+=n*.0035; if(part==3&&p.z>.46) p-=n*.006*smoothstep(.46,.50,p.z); if(part==10){ p.z-=.013; p+=n*.004; p.xy+=normalize(n.xy+1e-5)*.017*max(uHeft,0.); } if(part==21){ p.y-=.05*uHeft; }
@@ -270,10 +258,10 @@ uniform mat4 uVP; out vec3 vW; out vec3 vN; out vec3 vC; out vec2 vU; flat out f
 void main(){ vW=aP; vN=aN; vC=aC; vU=aU; vK=aK; gl_Position=uVP*vec4(aP,1.); }";
 const WORLD_F: &str = "
 in vec3 vW; in vec3 vN; in vec3 vC; in vec2 vU; flat in float vK; out vec4 o;
-uniform sampler2D uAtlas; uniform sampler2D uLogo; uniform vec3 uTeam[4]; uniform vec2 uLines; uniform float uLinesOn; uniform float uCheer; uniform vec4 uFeet[48]; uniform int uFeetN; uniform int uEnd[24]; uniform int uEndLen; uniform int uScore[6]; uniform int uTag[6]; uniform float uSide; uniform ivec4 uField;
+uniform sampler2D uAtlas; uniform sampler2D uLogo; uniform vec3 uTeam[4]; uniform vec2 uLines; uniform float uLinesOn; uniform float uCheer; uniform int uEnd[24]; uniform int uEndLen; uniform int uScore[6]; uniform int uTag[6]; uniform float uSide; uniform ivec4 uField;
 const float YD=.9144;
 float hash(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
-float noise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }
+uniform sampler2D uGrain; float noise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return textureLod(uGrain,(i+f+.5)/256.,0.).r; }
 vec2 glyph(int g, vec2 q, vec2 dx, vec2 dy){ if(g<0||q.x<0.||q.x>1.||q.y<0.||q.y>1.) return vec2(0.); vec2 u=(vec2(float(g%8),float(g/8))+vec2(q.x,1.-q.y)*.984+.008)/vec2(8.,5.); return textureGrad(uAtlas,u,dx*vec2(.125,-.2),dy*vec2(.125,-.2)).rg; }
 float line(float x, float h, float w){ return 1.-smoothstep(h-w*.5,h+w*.5+.001,abs(x)); }
 float uOpenF=0.;
@@ -296,7 +284,7 @@ vec3 grass(vec3 w, float turf, out float paint){ vec2 p=w.xy; float d=distance(u
  float ex=abs(x)-hw, ey=abs(y)-hl; float bd=max(ex,ey); float b=smoothstep(0.,wx+.01,bd)*(1.-smoothstep(2.-wx,2.+wx,bd)); c=mix(c,vec3(.93),b*.95); if(in1) c=mix(c,vec3(.95),line(abs(y)-50.,.11,wy));
  if(bd>2.05) { vec3 a=mix(uField.w==1?vec3(.86):uField.w==2?uTeam[1]*.8:uTeam[0]*.75,g,step(4.5,bd)); c=bd<4.5?a*(.9+.2*n):g*.82; if(uOpenF>.5) c=g*(.80+.12*noise(p*.05)); else if(bd>8.4) c=vec3(.18,.185,.2)*(.9+.2*n); }
  if(uLinesOn>.5&&abs(x)<hw){ c=mix(c,vec3(.10,.28,.95),line((p.y-uLines.y)/YD,.10,wy)*.85); if(abs(uLines.x)<50.*YD) c=mix(c,vec3(1.,.82,.05),line((p.y-uLines.x)/YD,.10,wy)*.92); }
- float bl=noise(vec2(p.x*230.+p.y*40.,p.y*70.))*.6+noise(vec2(p.x*90.-p.y*160.,p.y*120.))*.4; c*=mix(1.,.62+.76*bl,(1.-smoothstep(2.5,14.,d))*(1.-.35*turf));
+ if(d<14.){ float bl=noise(vec2(p.x*230.+p.y*40.,p.y*70.))*.6+noise(vec2(p.x*90.-p.y*160.,p.y*120.))*.4; c*=mix(1.,.62+.76*bl,(1.-smoothstep(2.5,14.,d))*(1.-.35*turf)); }
  return c; }
 // A crowd: every seat has someone in it, in colors around the home team's. Far away they melt into a grain instead of a flicker.
 vec3 wear(float h, float g){ vec3 c=h<.44?uTeam[0]:h<.54?uTeam[3]:h<.66?uTeam[1]:h<.77?vec3(.80,.80,.79):h<.87?vec3(.10,.105,.125):h<.93?vec3(.34,.36,.40):h<.97?vec3(.16,.22,.36):vec3(.45,.12,.12); return c*(.55+.45*g)+.015; }
@@ -323,7 +311,7 @@ const int AD[70]=int[70](15,24,30,27,29,17,36,16,24,10,21,39,39,39, 11,21,18,29,
 const float ADN[5]=float[5](11.,12.,9.,13.,14.);
 vec2 word(vec2 q, int l[6], int n){ float x=q.x*float(n); vec2 k=vec2(x,q.y); return x<0.||x>=float(n)?vec2(0.):glyph(l[int(x)],vec2(fract(x),q.y),dFdx(k),dFdy(k)); }
 void main(){ int k=int(vK+.5); vec3 n=normalize(vN); vec3 V=normalize(uEye-vW); if(dot(n,V)<0.) n=-n; vec3 c=vC; float r=.85,m=0.,ao=1.,sh=1.; vec3 e=vec3(0.);
- if(k==1){ float pt; uOpenF=vC.x; c=grass(vW,vC.y,pt); sh=shade(vW,n); r=.92; float occ=1.; for(int i=0;i<uFeetN;i++){ vec4 f=uFeet[i]; vec2 d=vW.xy-f.xy; float hh=1.+f.z*5.; occ*=1.-f.w/hh*exp(-dot(d,d)*(f.w<.5?7.:75.)/(hh*hh)); } ao=occ; sh*=mix(1.,occ,.5); }
+ if(k==1){ float pt; uOpenF=vC.x; c=grass(vW,vC.y,pt); sh=shade(vW,n); r=.92; }
  else if(k>=20){ vec4 f=fans(vU,vK,vC.x); if(f.a<.5) discard; c=f.rgb; n=normalize(mix(n,vec3(0.,0.,1.),.55)); r=.95; float bl=step(.99965-.0016*smoothstep(.5,1.2,uCheer),hash(vec2(floor(vU.x/.52)+floor(uTime*9.)*7.1,vK)))*step(.78,vU.y)*step(vU.y,.86); if(bl>.5&&uNight>.5){ o=vec4(1.); return; } }
  else if(k==10){ r=.16; }
  else if(k==11){ vec2 q=vec2(abs(vU.x-.5)*4.4,vU.y*3.1); float door=step(q.x,1.35)*step(q.y,2.25); float in2=smoothstep(2.3,.2,q.y); c=mix(vC,vec3(.05),door); r=.9; if(q.y>2.45&&q.y<2.85&&q.x<1.3){ c=mix(uTeam[3],vec3(.95),step(abs(fract(vU.x*9.)-.5),.2)*step(abs(q.y-2.65),.10)); } if(door>.5){ o=vec4(sqrt(aces(vec3(.30,.26,.20)*(.10+.5*smoothstep(1.3,2.2,q.y))*mix(.5,1.,uNight))),1.); return; } }
@@ -353,6 +341,8 @@ const BALL_F: &str = "in vec3 vR; in vec3 vW; in vec3 vN; out vec4 o; void main(
  float peb=sin(vR.z*900.)*sin(atan(vR.y,vR.x)*70.); n=normalize(n+vec3(peb*.05)); if(vR.y>0.){ if(abs(vR.x)<.0032&&z<.052) c=vec3(.95); if(abs(vR.x)<.014&&z<.048&&abs(fract(vR.z/.0125+.5)-.5)<.17) c=vec3(.95); } float seam=min(abs(vR.x),abs(vR.y)); c*=1.-.35*(1.-smoothstep(.0004,.0011,seam)); o=vec4(sqrt(aces(lit(c,n,vW,.55,0.,shade(vW,n),1.))),1.); }";
 const RING_V: &str = "uniform mat4 uVP; uniform vec4 uAt; out vec2 vU; void main(){ vec2 p=vec2(float(gl_VertexID&1),float(gl_VertexID>>1))*2.-1.; vU=p; gl_Position=uVP*vec4(uAt.xyz+vec3(p*uAt.w,.03),1.); }";
 const RING_F: &str = "in vec2 vU; out vec4 o; uniform vec4 uC; void main(){ float r=length(vU); float w=fwidth(r); float a=smoothstep(.76-w,.76+w,r)*(1.-smoothstep(.95-w,.95+w,r)); a+=.22*(1.-smoothstep(.0,.8,r)); o=vec4(uC.rgb,uC.a*a); }";
+const DARK_V: &str = "uniform mat4 uVP; uniform vec4 uFeet[64]; out vec2 vD; flat out vec2 vF; void main(){ vec4 f=uFeet[gl_VertexID/6]; int k=gl_VertexID%6; vec2 q=vec2(k==1||k==2||k==4?1.:-1.,k==2||k==4||k==5?1.:-1.); float hh=1.+f.z*5.; float a=(f.w<.5?7.:75.)/(hh*hh); vec2 d=q*2.1/sqrt(a); vD=d*sqrt(a); vF=vec2(f.w/hh,0.); gl_Position=uVP*vec4(f.xy+d,.012,1.); }";
+const DARK_F: &str = "in vec2 vD; flat in vec2 vF; out vec4 o; void main(){ float k=1.-vF.x*max(exp(-dot(vD,vD))-.012,0.); o=vec4(vec3(mix(1.,sqrt(max(k,.02)),.80)),1.); }";
 const BLIT_F: &str = "in vec2 vU; out vec4 o; uniform sampler2D uT; uniform sampler2D uD; uniform sampler2D uB; uniform float uBk; uniform int uDots; uniform vec4 uLens; uniform vec2 uPx; uniform float uSharp;
 float far(vec2 u){ float z=textureLod(uD,u,0.).r*2.-1.; return 2.*uLens.z*uLens.w/(uLens.w+uLens.z-z*(uLens.w-uLens.z)); }
 float coc(float d){ return uLens.y*clamp((d-uLens.x*1.22)/d,0.,1.); }
@@ -396,6 +386,23 @@ fn blocks(s: &mut Shape) -> Vec<Block> {
 /// The six sides of what the camera sees.
 fn sides(m: &Mat4) -> [Vec4; 6] { let (x, y, z, w) = (m.row(0), m.row(1), m.row(2), m.row(3)); [w + x, w - x, w + y, w - y, w + z, w - z] }
 fn seen(s: &[Vec4; 6], lo: Vec3, hi: Vec3) -> bool { s.iter().all(|p| p.x * if p.x > 0.0 { hi.x } else { lo.x } + p.y * if p.y > 0.0 { hi.y } else { lo.y } + p.z * if p.z > 0.0 { hi.z } else { lo.z } + p.w >= 0.0) }
+/// For weight and for muscle: which way the surface tips, and how far it moves out.
+fn fill(verts: &[u8]) -> Vec<[f32; 8]> {
+    verts.chunks_exact(32).map(|v| { let part = v[15] as i8 as i32; if !matches!(part, 0..=3 | 5 | 6 | 8 | 10 | 11 | 21) { return [0.0; 8]; } let f = |k: usize| f32::from_le_bytes(v[k..k + 4].try_into().unwrap()); let p = vec3(f(0), f(4), f(8)); let n = vec3(v[12] as i8 as f32, v[13] as i8 as f32, v[14] as i8 as f32).normalize_or(Vec3::Z);
+        let g = bulk(p, part); let t = n.cross(if n.z.abs() < 0.9 { Vec3::Z } else { Vec3::X }).normalize_or(Vec3::X); let b = n.cross(t); const E: f32 = 0.012; let (x, y) = (bulk(p + t * E, part), bulk(p + b * E, part)); let k = |i: usize| (t * (x[i] - g[i]) + b * (y[i] - g[i])) / E; let (h, m) = (k(0), k(1)); [h.x, h.y, h.z, g[0], m.x, m.y, m.z, g[1]] }).collect()
+}
+fn bulk(p: Vec3, part: i32) -> [f32; 2] {
+    let ss = |a: f32, b: f32, x: f32| { let t = ((x - a) / (b - a)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }; let hump = |x: f32, c: f32, w: f32| { let x = (x - c) / w; (-x * x).exp() }; let ax = p.x.abs(); let body = 1.0 - ss(0.20, 0.30, ax); let mut g = 0.0;
+    g += body * (0.062 * hump(p.z, 1.16, 0.17) * (1.0 + 0.75 * ss(0.02, -0.14, p.y)) + 0.030 * hump(p.z, 1.44, 0.16));
+    g += if p.z < 1.08 { 0.034 * hump(p.z, 0.88, 0.22) + 0.012 * hump(p.z, 0.38, 0.16) } else { 0.0 }; g += ss(0.20, 0.32, ax) * (1.0 - ss(0.52, 0.66, ax)) * 0.026;
+    let mut m = 0.0; let fr = ss(0.035, -0.045, p.y); let bk = 1.0 - fr;
+    if p.z > 1.12 { let arm = ss(0.150, 0.21, ax); let t = (ax - 0.18) * 0.838 - (p.z - 1.58) * 0.546; let up = (p.z - 1.58) * 0.838 + (ax - 0.18) * 0.546;
+        m += arm * if part == 0 || part == 8 { 0.30 } else { 1.0 } * (0.0215 * hump(t, 0.165, 0.070) * fr + 0.0190 * hump(t, 0.135, 0.080) * bk + 0.0125 * hump(t, 0.03, 0.055) + 0.0130 * hump(t, 0.345, 0.075) * (0.65 + 0.35 * ss(-0.03, 0.03, up)) + 0.0035 * hump(t, 0.45, 0.08) - 0.0045 * hump(t, 0.262, 0.030));
+        m += (1.0 - arm) * (0.0170 * hump(p.z, 1.455, 0.060) * hump(ax, 0.085, 0.065) * fr + 0.0150 * hump(p.z, 1.36, 0.11) * ss(0.08, 0.16, ax) + 0.0120 * hump(p.z, 1.54, 0.06) * bk - 0.0060 * hump(p.z, 1.16, 0.10)); }
+    if p.z < 1.10 { let lx = ax - (0.150 + (0.120 - 0.150) * ss(0.6, 1.05, p.z)); let ot = ss(-0.03, 0.06, lx);
+        m += 0.0125 * hump(p.z, 0.850, 0.140) * (0.45 + 0.55 * fr) + 0.0040 * hump(p.z, 0.705, 0.045) * fr * (1.0 - ot) + 0.0035 * hump(p.z, 0.745, 0.055) * fr * ot + 0.0060 * hump(p.z, 0.830, 0.140) * bk + 0.0085 * hump(p.z, 1.02, 0.070) * ss(0.02, 0.10, p.y) + 0.0105 * hump(p.z, 0.455, 0.085) * ss(-0.02, 0.06, p.y); }
+    let k = ss(1.66, 1.58, p.z) * ss(0.10, 0.22, p.z); [g * k, m * k]
+}
 unsafe fn world_mesh(gl: &glow::Context, s: &Shape) -> Result<Mesh, String> {
     let (vao, vb, ib) = (gl.create_vertex_array()?, gl.create_buffer()?, gl.create_buffer()?); gl.bind_vertex_array(Some(vao)); gl.bind_buffer(glow::ARRAY_BUFFER, Some(vb)); gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, raw(&s.v), glow::STATIC_DRAW);
     gl.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, Some(ib)); gl.buffer_data_u8_slice(glow::ELEMENT_ARRAY_BUFFER, raw(&s.i), glow::STATIC_DRAW);
@@ -409,6 +416,8 @@ impl Gfx {
             let (vao, vb, ib) = (gl.create_vertex_array()?, gl.create_buffer()?, gl.create_buffer()?); gl.bind_vertex_array(Some(vao)); gl.bind_buffer(glow::ARRAY_BUFFER, Some(vb)); gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, verts, glow::STATIC_DRAW);
             gl.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, Some(ib)); gl.buffer_data_u8_slice(glow::ELEMENT_ARRAY_BUFFER, index, glow::STATIC_DRAW);
             for i in 0..6 { gl.enable_vertex_attrib_array(i); } gl.vertex_attrib_pointer_f32(5, 4, glow::UNSIGNED_BYTE, true, 32, 28); gl.vertex_attrib_pointer_f32(0, 3, glow::FLOAT, false, 32, 0); gl.vertex_attrib_pointer_f32(1, 4, glow::BYTE, true, 32, 12); gl.vertex_attrib_pointer_f32(2, 2, glow::UNSIGNED_SHORT, true, 32, 16); gl.vertex_attrib_pointer_i32(3, 4, glow::UNSIGNED_BYTE, 32, 20); gl.vertex_attrib_pointer_f32(4, 4, glow::UNSIGNED_BYTE, true, 32, 24);
+            // How weight and muscle fill each point out, worked out here once instead of three times over for every point of every man in every picture.
+            let fill = fill(verts); let mb = gl.create_buffer()?; gl.bind_buffer(glow::ARRAY_BUFFER, Some(mb)); gl.buffer_data_u8_slice(glow::ARRAY_BUFFER, raw(&fill), glow::STATIC_DRAW); for i in 6..8 { gl.enable_vertex_attrib_array(i); gl.vertex_attrib_pointer_f32(i, 4, glow::FLOAT, false, 32, (i as i32 - 6) * 16); }
             gl.bind_vertex_array(None); Ok(Mesh { vao, n: n as i32 }) };
         for l in &rig.lods { lods.push(men_mesh(&l.verts, raw(&l.index), l.index.len())?); }
         let h = crate::helm::make(&rig); let helms = (men_mesh(&h.verts, raw(&h.index), h.index.len())?, h.shells, h.masks); let h = crate::hair::make(&rig); let hair = (men_mesh(&h.verts, raw(&h.index), h.index.len())?, h.at);
@@ -421,7 +430,8 @@ impl Gfx {
         let st = tex(SH, SH, glow::DEPTH_COMPONENT24, glow::DEPTH_COMPONENT, glow::UNSIGNED_INT, glow::LINEAR)?; gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_COMPARE_MODE, glow::COMPARE_REF_TO_TEXTURE as i32); gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_COMPARE_FUNC, glow::LEQUAL as i32);
         let was = crate::gfx::screen(gl);
         let sf = gl.create_framebuffer()?; gl.bind_framebuffer(glow::FRAMEBUFFER, Some(sf)); gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::DEPTH_ATTACHMENT, glow::TEXTURE_2D, Some(st), 0); gl.draw_buffers(&[glow::NONE]); gl.read_buffer(glow::NONE); gl.bind_framebuffer(glow::FRAMEBUFFER, was);
-        let g = Gfx { men: prog(gl, MAN_V, if std::env::var("FG_PLAIN").is_ok() { MAN_PLAIN } else { MAN_F })?, sun: prog(gl, MAN_V, SUN_F)?, world: prog(gl, WORLD_V, WORLD_F)?, sky: prog(gl, FULL_V, SKY_F)?, ball: prog(gl, BALL_V, BALL_F)?, blit: prog(gl, FULL_V, BLIT_F)?, ring: prog(gl, RING_V, RING_F)?, lods, helms, hair, at: Default::default(), bones, atlas: image(gl, include_bytes!("../assets/atlas.png")).ok_or("atlas")?, head: image(gl, include_bytes!("../assets/head.jpg")).ok_or("head")?, turn: 0, logos: vec![None; 96], place: None, other: None, balls: world_mesh(gl, &b)?, empty: gl.create_vertex_array()?, shadow: (sf, st), target: None, spare: None, rig };
+        let grain = tex(256, 256, glow::R8, glow::RED, glow::UNSIGNED_BYTE, glow::LINEAR)?; { let mut x = 0x2545_f491u32; let l: Vec<u8> = (0..65536).map(|_| { x ^= x << 13; x ^= x >> 17; x ^= x << 5; (x >> 11) as u8 }).collect(); gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1); gl.tex_sub_image_2d(glow::TEXTURE_2D, 0, 0, 0, 256, 256, glow::RED, glow::UNSIGNED_BYTE, Slice(Some(&l))); gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 4); for a in [glow::TEXTURE_WRAP_S, glow::TEXTURE_WRAP_T] { gl.tex_parameter_i32(glow::TEXTURE_2D, a, glow::REPEAT as i32); } }
+        let g = Gfx { men: prog(gl, MAN_V, if std::env::var("FG_PLAIN").is_ok() { MAN_PLAIN } else { MAN_F })?, sun: prog(gl, MAN_V, SUN_F)?, world: prog(gl, WORLD_V, WORLD_F)?, sky: prog(gl, FULL_V, SKY_F)?, ball: prog(gl, BALL_V, BALL_F)?, blit: prog(gl, FULL_V, BLIT_F)?, ring: prog(gl, RING_V, RING_F)?, dark: prog(gl, DARK_V, DARK_F)?, grain, lods, helms, hair, at: Default::default(), bones, atlas: image(gl, include_bytes!("../assets/atlas.png")).ok_or("atlas")?, head: image(gl, include_bytes!("../assets/head.jpg")).ok_or("head")?, turn: 0, logos: vec![None; 96], place: None, other: None, balls: world_mesh(gl, &b)?, empty: gl.create_vertex_array()?, shadow: (sf, st), target: None, spare: None, rig };
         gl.bind_vertex_array(None); Ok(g)
     } }
     unsafe fn size(&mut self, gl: &glow::Context, w: i32, h: i32, most: i32) -> Result<(), String> {
@@ -445,7 +455,7 @@ impl Gfx {
     /// Draws only the parts he is wearing.
     /// His hair, as finely as he is drawn.
     unsafe fn locks(&self, gl: &glow::Context, m: &Man, lod: usize) { if m.dress.hair < 0 { return; } let (at, n) = self.hair.1[m.dress.hair as usize][!m.dress.open as usize][lod.min(2)]; if n > 0 { gl.bind_vertex_array(Some(self.hair.0.vao)); gl.draw_elements(glow::TRIANGLES, n, glow::UNSIGNED_INT, at * 4); } }
-    unsafe fn runs(&self, gl: &glow::Context, lod: usize, hide: i32) { let mut a: Option<(i32, i32)> = None; for &(p, at, n) in &self.rig.lods[lod].runs { let on = p < 40 && hide >> p & 1 == 0; if !on { continue; } a = match a { Some((x, m)) if x + m == at => Some((x, m + n)), Some((x, m)) => { gl.draw_elements(glow::TRIANGLES, m, glow::UNSIGNED_SHORT, x * 2); Some((at, n)) } None => Some((at, n)) }; } if let Some((x, m)) = a { gl.draw_elements(glow::TRIANGLES, m, glow::UNSIGNED_SHORT, x * 2); } }
+    unsafe fn runs(&self, gl: &glow::Context, lod: usize, hide: i32) { /* Far off, and for shadows, all of him goes in one piece: what he isn't wearing folds away by itself. */ if lod >= 2 { gl.draw_elements(glow::TRIANGLES, self.rig.lods[lod].index.len() as i32, glow::UNSIGNED_SHORT, 0); return; } let mut a: Option<(i32, i32)> = None; for &(p, at, n) in &self.rig.lods[lod].runs { let on = p < 40 && hide >> p & 1 == 0; if !on { continue; } a = match a { Some((x, m)) if x + m == at => Some((x, m + n)), Some((x, m)) => { gl.draw_elements(glow::TRIANGLES, m, glow::UNSIGNED_SHORT, x * 2); Some((at, n)) } None => Some((at, n)) }; } if let Some((x, m)) = a { gl.draw_elements(glow::TRIANGLES, m, glow::UNSIGNED_SHORT, x * 2); } }
     /// Paints into the part of the screen given in pixels: left, bottom, width, height.
     pub fn paint(&mut self, gl: &glow::Context, s: &Shot, at: [i32; 4], fbo: Option<glow::Framebuffer>) { let bench = std::env::var("FG_BENCH").is_ok(); if bench { unsafe { gl.finish(); } } let t0 = web_time::Instant::now(); let apart = s.film && self.place.as_ref().is_some_and(|p| p.0 != s.home + if s.open { 100 } else { 0 }); /* A clip has its own room to be drawn in, so neither has to be made again for the other. */ if s.film { std::mem::swap(&mut self.target, &mut self.spare); } if apart { std::mem::swap(&mut self.place, &mut self.other); } if let Err(e) = unsafe { self.draw(gl, s, at, fbo) } { eprintln!("Drawing failed: {e}"); } if s.film { std::mem::swap(&mut self.target, &mut self.spare); } if apart { std::mem::swap(&mut self.place, &mut self.other); } if bench { unsafe { gl.finish(); } eprintln!("drawn in {:.1} ms", t0.elapsed().as_secs_f64() * 1000.0); } }
     unsafe fn draw(&mut self, gl: &glow::Context, s: &Shot, at: [i32; 4], fbo: Option<glow::Framebuffer>) -> Result<(), String> {
@@ -469,7 +479,7 @@ impl Gfx {
         let grade = |m: &Man| { let t = tall(m) * [0.6, 0.9, 1.25][s.fine]; if t > if SMALL && (!s.film || s.fine < 2) { 900.0 } else { 560.0 } && s.fine > 0 { 0 } else if t > 135.0 { 1 } else if t > 62.0 { 2 } else { 3 } };
         let mut show: Vec<Option<usize>> = s.men.iter().take(MOST as usize).map(|m| near_to(m, 1.5, &cut).then(|| grade(m))).collect();
         // On High the nearest are drawn from the finest model, so no edge of his uniform looks cut out: everyone close by, or on a phone the six closest.
-        if s.fine == 2 && !s.stage { let mut l: Vec<(f32, usize)> = s.men.iter().take(MOST as usize).enumerate().filter(|(k, m)| show[*k] == Some(1) && tall(m) > 150.0).map(|(k, m)| (tall(m), k)).collect(); l.sort_by(|a, b| b.0.total_cmp(&a.0)); for (_, k) in l.into_iter().take(if SMALL && (!s.film || s.fine < 2) { 6 } else { 22 }) { show[k] = Some(0); } }
+        if s.fine == 2 && !s.stage { let mut l: Vec<(f32, usize)> = s.men.iter().take(MOST as usize).enumerate().filter(|(k, m)| show[*k] == Some(1) && tall(m) > if SMALL && !s.film { 300.0 } else { 150.0 }).map(|(k, m)| (tall(m), k)).collect(); l.sort_by(|a, b| b.0.total_cmp(&a.0)); for (_, k) in l.into_iter().take(if SMALL && (!s.film || s.fine < 2) { 6 } else { 22 }) { show[k] = Some(0); } }
         // Where every bone has gone.
         let mut b = vec![[0.0f32; 4]; NB * 3 * s.men.len().min(MOST as usize)];
         for (k, m) in s.men.iter().take(MOST as usize).enumerate() { let cups = self.rig.cups(&m.pose); for i in 0..NB { let (q, at, rest) = match cups.iter().find(|c| c.0 == i) { Some(c) => (c.1, c.2, c.3), None => (m.pose.rot[i], m.pose.at[i], self.rig.bones[i].at) }; let r = glam::Mat3::from_quat(q) * m.tall; let x = at - r * rest; for j in 0..3 { b[(k * NB + i) * 3 + j] = [r.x_axis[j], r.y_axis[j], r.z_axis[j], x[j]]; } } }
@@ -495,13 +505,16 @@ impl Gfx {
         if !s.balls.is_empty() { light(self.ball); gl.bind_vertex_array(Some(self.balls.vao)); for (p, q) in &s.balls { mat(self.ball, "uM", &Mat4::from_rotation_translation(*q, *p)); gl.draw_elements(glow::TRIANGLES, self.balls.n, glow::UNSIGNED_INT, 0); } }
         crate::mobile::step_done(gl, "balls"); 
         // Stadium
-        { let p = self.world; light(p); let c = [t.home.jersey, t.second(), t.home.num, t.main()]; gl.uniform_3_f32_slice(u(p, "uTeam").as_ref(), c.as_flattened()); let l = s.lines.unwrap_or_default(); gl.uniform_2_f32(u(p, "uLines").as_ref(), l.0, l.1); f1(p, "uLinesOn", if s.lines.is_some() { 1.0 } else { 0.0 }); f1(p, "uCheer", s.cheer); { let f = crate::places::plan(&t.site); gl.uniform_4_i32(u(p, "uField").as_ref(), f.mow, f.end, f.logo, f.border); } let mut ft = vec![]; for m in s.men.iter().filter(|m| m.lod < 2) { for i in [self.rig.id.foot[0], self.rig.id.foot[1], self.rig.id.pelvis] { let x = m.pose.at[i]; let body = i == self.rig.id.pelvis; let toe = if body { x } else { (x + m.pose.at[if i == self.rig.id.foot[0] { self.rig.id.toes[0] } else { self.rig.id.toes[1] }]) * 0.5 }; ft.push([toe.x, toe.y, if body { (x.z - 0.95).max(0.0) } else { (x.z - 0.11).max(0.0) }, if body { 0.42 } else { 0.72 }]); } } ft.truncate(48); if !ft.is_empty() { gl.uniform_4_f32_slice(u(p, "uFeet").as_ref(), ft.as_flattened()); } i1(p, "uFeetN", ft.len() as i32);
+        let mut feet: Vec<[f32; 4]> = vec![];
+        { let p = self.world; light(p); gl.active_texture(glow::TEXTURE5); gl.bind_texture(glow::TEXTURE_2D, Some(self.grain)); i1(p, "uGrain", 5); let c = [t.home.jersey, t.second(), t.home.num, t.main()]; gl.uniform_3_f32_slice(u(p, "uTeam").as_ref(), c.as_flattened()); let l = s.lines.unwrap_or_default(); gl.uniform_2_f32(u(p, "uLines").as_ref(), l.0, l.1); f1(p, "uLinesOn", if s.lines.is_some() { 1.0 } else { 0.0 }); f1(p, "uCheer", s.cheer); { let f = crate::places::plan(&t.site); gl.uniform_4_i32(u(p, "uField").as_ref(), f.mow, f.end, f.logo, f.border); } let mut ft = vec![]; for m in s.men.iter().filter(|m| m.lod < 2) { for i in [self.rig.id.foot[0], self.rig.id.foot[1], self.rig.id.pelvis] { let x = m.pose.at[i]; let body = i == self.rig.id.pelvis; let toe = if body { x } else { (x + m.pose.at[if i == self.rig.id.foot[0] { self.rig.id.toes[0] } else { self.rig.id.toes[1] }]) * 0.5 }; ft.push([toe.x, toe.y, if body { (x.z - 0.95).max(0.0) } else { (x.z - 0.11).max(0.0) }, if body { 0.42 } else { 0.72 }]); } } feet = ft;
           let mut e = [39i32; 24]; let nm: Vec<char> = t.name.chars().collect(); for (i, c) in nm.iter().take(24).enumerate() { e[i] = crate::look::letter(*c); } gl.uniform_1_i32_slice(u(p, "uEnd").as_ref(), &e); i1(p, "uEndLen", nm.len().min(24) as i32); gl.uniform_1_i32_slice(u(p, "uScore").as_ref(), &[s.score[0], s.score[1], 0, 0, 0, 0]);
           let mut tag = [39i32; 6]; for k in 0..2 { let a = &all()[s.score[2 + k].clamp(0, 31) as usize].ab; for (i, c) in a.chars().take(3).enumerate() { tag[k * 3 + i] = crate::look::letter(c); } } gl.uniform_1_i32_slice(u(p, "uTag").as_ref(), &tag);
           gl.active_texture(glow::TEXTURE3); gl.bind_texture(glow::TEXTURE_2D, self.logos[s.home + 64]); let (_, m, bl) = self.place.as_ref().unwrap(); gl.bind_vertex_array(Some(m.vao));
           // Near first, so what stands behind is never lit.
           let mut see: Vec<(f32, i32, i32)> = bl.iter().filter(|b| seen(&cut, b.lo, b.hi)).map(|b| ((s.eye.clamp(b.lo, b.hi) - s.eye).length(), b.at, b.n)).collect(); see.sort_by(|a, b| a.0.total_cmp(&b.0)); let mut run: Option<(i32, i32)> = None;
           for (_, a, n) in see { run = match run { Some((x, m)) if x + m == a => Some((x, m + n)), Some((x, m)) => { gl.draw_elements(glow::TRIANGLES, m, glow::UNSIGNED_INT, x * 4); Some((a, n)) } None => Some((a, n)) }; } if let Some((x, m)) = run { gl.draw_elements(glow::TRIANGLES, m, glow::UNSIGNED_INT, x * 4); } }
+        // The dark under every foot and every man lying down. Each is a small patch of its own, so no blade of grass has to ask after all of them.
+        if !feet.is_empty() { feet.sort_by(|a, b| b[3].total_cmp(&a[3])); feet.truncate(64); let p = self.dark; gl.use_program(Some(p)); mat(p, "uVP", &vp); gl.uniform_4_f32_slice(u(p, "uFeet").as_ref(), feet.as_flattened()); gl.bind_vertex_array(Some(self.empty)); gl.enable(glow::BLEND); gl.blend_func(glow::ZERO, glow::SRC_COLOR); gl.depth_mask(false); gl.draw_arrays(glow::TRIANGLES, 0, feet.len() as i32 * 6); gl.depth_mask(true); gl.disable(glow::BLEND); }
         { let p = self.sky; gl.use_program(Some(p)); mat(p, "uInv", &vp.inverse()); f1(p, "uNight", night); f1(p, "uTime", s.time); f3(p, "uSun", sun); gl.bind_vertex_array(Some(self.empty)); gl.draw_arrays(glow::TRIANGLES, 0, 3); }
         crate::mobile::step_done(gl, "stadium and sky"); 
         // See-through things
@@ -513,12 +526,12 @@ impl Gfx {
         gl.depth_mask(true); gl.disable(glow::BLEND);
         crate::mobile::step_done(gl, "see-through"); 
         // Out to the screen
-        gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(g.fb)); gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(g.out)); gl.blit_framebuffer(0, 0, w, h, 0, 0, w, h, glow::COLOR_BUFFER_BIT, glow::NEAREST); let soft = s.blur > 0.0; if soft { gl.blit_framebuffer(0, 0, w, h, 0, 0, w, h, glow::DEPTH_BUFFER_BIT, glow::NEAREST); }
+        gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(g.fb)); gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(g.out)); if gl.version().is_embedded { gl.invalidate_framebuffer(glow::DRAW_FRAMEBUFFER, &[glow::COLOR_ATTACHMENT0, glow::DEPTH_ATTACHMENT]); } gl.blit_framebuffer(0, 0, w, h, 0, 0, w, h, glow::COLOR_BUFFER_BIT, glow::NEAREST); let soft = s.blur > 0.0; if soft { gl.blit_framebuffer(0, 0, w, h, 0, 0, w, h, glow::DEPTH_BUFFER_BIT, glow::NEAREST); }
         // A phone would otherwise carry all of this out to memory and back for nothing.
         if gl.version().is_embedded { gl.invalidate_framebuffer(glow::READ_FRAMEBUFFER, &[glow::COLOR_ATTACHMENT0, glow::DEPTH_ATTACHMENT]); }
         if !soft { gl.bind_framebuffer(glow::READ_FRAMEBUFFER, Some(g.out)); gl.bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(g.tiny.0)); gl.blit_framebuffer(0, 0, w, h, 0, 0, (w / 4).max(1), (h / 4).max(1), glow::COLOR_BUFFER_BIT, glow::LINEAR); }
         gl.bind_framebuffer(glow::FRAMEBUFFER, fbo); gl.viewport(at[0], at[1], at[2], at[3]); gl.disable(glow::DEPTH_TEST); gl.use_program(Some(self.blit)); gl.active_texture(glow::TEXTURE0); gl.bind_texture(glow::TEXTURE_2D, Some(g.tex)); if soft { gl.generate_mipmap(glow::TEXTURE_2D); } i1(self.blit, "uT", 0); gl.active_texture(glow::TEXTURE2); gl.bind_texture(glow::TEXTURE_2D, Some(if soft { g.tex } else { g.tiny.1 })); if !soft { gl.generate_mipmap(glow::TEXTURE_2D); } i1(self.blit, "uB", 2); i1(self.blit, "uDots", if plain() { 4 } else if SMALL { 12 } else { [12, 22, 36][s.fine] }); f1(self.blit, "uBk", if soft { 3.0 } else { 1.0 }); gl.active_texture(glow::TEXTURE1); gl.bind_texture(glow::TEXTURE_2D, Some(g.deep)); i1(self.blit, "uD", 1); gl.uniform_4_f32(u(self.blit, "uLens").as_ref(), s.eye.distance(s.at), s.blur, near, 520.0); f1(self.blit, "uSharp", if h < at[3] * 98 / 100 { 0.9 } else { 0.0 }); gl.uniform_2_f32(u(self.blit, "uPx").as_ref(), 1.0 / w as f32, 1.0 / h as f32); gl.bind_vertex_array(Some(self.empty)); gl.draw_arrays(glow::TRIANGLES, 0, 3); gl.bind_vertex_array(None);
-        for i in 0..5 { gl.active_texture(glow::TEXTURE0 + i); gl.bind_texture(glow::TEXTURE_2D, None); } gl.active_texture(glow::TEXTURE0); crate::mobile::step_done(gl, "out"); 
+        for i in 0..6 { gl.active_texture(glow::TEXTURE0 + i); gl.bind_texture(glow::TEXTURE_2D, None); } gl.active_texture(glow::TEXTURE0); crate::mobile::step_done(gl, "out"); 
         Ok(())
     }
 }

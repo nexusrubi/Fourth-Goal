@@ -42,7 +42,13 @@ impl Game {
         let (k, n, i) = best?; let w = self.guys[i].v.extend(0.0); let into = (v - w).dot(n); let out = w + (v - w - n * into) * 0.55 - n * into * 0.32; let r = n.cross(v) * 1.4; self.roll = r.clamp_length_max(22.0); Some((a.lerp(b, k) + n * 0.02, out, i))
     }
     /// He has it by a line: from now on his feet decide.
-    pub fn toe_line(&mut self, i: usize) { let p = self.guys[i].p; if !self.moss && self.guys[i].off && inside(p.extend(0.0)) < 1.3 { self.toes = Some(Toes { i, t: 0.0, feet: [false; 2], good: false, when: 0.0, gap: 9.0, spot: p.extend(0.0), marks: [None; 3] }); } }
+    pub fn toe_line(&mut self, rig: &Rig, i: usize) { let p = self.guys[i].p; if !self.moss && self.guys[i].off && inside(p.extend(0.0)) < 1.3 { self.toes = Some(Toes { i, t: 0.0, feet: [false; 2], good: false, when: 0.0, gap: 9.0, spot: p.extend(0.0), marks: [None; 3] }); self.tap(rig, i); } }
+    /// Both feet down before he goes over the line: his weight carries on out, his feet stay behind on the grass.
+    fn tap(&mut self, rig: &Rig, i: usize) {
+        let rim = (HW - 0.24, GOAL + 10.0 * YD - 0.24); let g = &mut self.guys[i]; if g.dive.is_some() { return; } let (tall, heft) = (g.look.tall(), g.look.heft()); let p = g.p; let out = vec2(if HW - p.x.abs() < 1.3 { p.x.signum() } else { 0.0 }, if GOAL + 10.0 * YD - p.y.abs() < 1.3 { p.y.signum() } else { 0.0 });
+        let going = g.v.dot(out.normalize_or_zero()); let left = inside(p.extend(0.0)); if !g.anim.loose() { if going < 0.8 || left > going * 0.55 { return; } let v = g.v - out.normalize_or_zero() * (going - going.min(2.4)); g.trick = None; g.v = v; g.anim.fall(rig, (v * 0.9).extend(0.0), Vec3::ZERO, 1.0, tall, heft); if let Some(d) = &mut g.anim.doll { d.body.fight = 1.0; } }
+        if let Some(d) = &mut g.anim.doll { d.body.tuck = true; d.body.rim = Some(rim); d.body.late = d.body.late.max(0.25); }
+    }
     /// Watches his feet after such a catch. True while it isn't settled.
     pub fn feet(&mut self, rig: &Rig, dt: f32) -> bool {
         let Some(mut q) = self.toes else { return false }; if self.holder() != Some(q.i) || self.phase != Phase::Live { self.toes = None; return false; } q.t += dt;

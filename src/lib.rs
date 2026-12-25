@@ -39,6 +39,7 @@ pub mod screens;
 pub mod sound;
 pub mod subs;
 pub mod scout;
+pub mod joints;
 #[cfg(test)] mod peek;
 pub mod stadium;
 pub mod teams;

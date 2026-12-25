@@ -8,12 +8,12 @@ static PACK: &[u8] = include_bytes!("../assets/player.bin");
 pub struct Bone { pub name: String, pub up: usize, pub at: Vec3, pub tip: Vec3 }
 /// Drawn corners (32 bytes each) and which of them make up each triangle.
 pub struct Lod { pub verts: Vec<u8>, pub index: Vec<u16>, /** Runs of triangles that belong to one part: part, first corner, how many. */ pub runs: Vec<(i32, i32, i32)> }
-impl Lod { fn new(verts: Vec<u8>, index: Vec<u16>) -> Lod { let mut runs: Vec<(i32, i32, i32)> = vec![]; for (k, t) in index.chunks_exact(3).enumerate() { let p = verts[t[0] as usize * 32 + 15] as i32; match runs.last_mut() { Some(r) if r.0 == p => r.2 += 3, _ => runs.push((p, k as i32 * 3, 3)) } } Lod { verts, index, runs } } }
+impl Lod { fn new(verts: Vec<u8>, index: Vec<u16>) -> Lod { /* Every part in one piece, so there is less to ask for one by one. */ let mut l: Vec<[u16; 3]> = index.chunks_exact(3).map(|t| [t[0], t[1], t[2]]).collect(); l.sort_by_key(|t| verts[t[0] as usize * 32 + 15]); let index = l.concat(); let mut runs: Vec<(i32, i32, i32)> = vec![]; for (k, t) in index.chunks_exact(3).enumerate() { let p = verts[t[0] as usize * 32 + 15] as i32; match runs.last_mut() { Some(r) if r.0 == p => r.2 += 3, _ => runs.push((p, k as i32 * 3, 3)) } } Lod { verts, index, runs } } }
 /// The traced throw, 60 pictures a second. Rotations are the bones' own in the world, facing -Y.
 pub struct Throw { pub rot: Vec<[Quat; NB]>, pub ball: Vec<(Vec3, Quat)>, pub release: usize }
 /// Bones by what they are. Left first.
 pub struct Ids { pub pelvis: usize, pub spine: [usize; 3], pub neck: usize, pub head: usize, pub clav: [usize; 2], pub cup: [usize; 2], pub up: [usize; 2], pub low: [usize; 2], pub hand: [usize; 2], pub thigh: [usize; 2], pub calf: [usize; 2], pub foot: [usize; 2], pub toes: [usize; 2], pub fingers: Vec<(usize, usize, usize, bool)> }
-pub struct Rig { pub bones: Vec<Bone>, pub lods: Vec<Lod>, pub throw: Throw, pub id: Ids }
+pub struct Rig { pub joints: Option<crate::joints::Joints>, pub bones: Vec<Bone>, pub lods: Vec<Lod>, pub throw: Throw, pub id: Ids }
 
 /// The lighter copies, each about a third of the one before: corners and triangles. Made by tools/lods.
 pub fn light() -> Vec<Lod> {
@@ -46,7 +46,7 @@ impl Rig {
             rot.push(r);
         }
         let ball: Vec<(Vec3, Quat)> = (0..nf).map(|_| { let p = v3(&mut i); (p, Quat::from_xyzw(f(&mut i), f(&mut i), f(&mut i), f(&mut i)).normalize()) }).collect();
-        let mut rig = Rig { bones, lods, throw: Throw { rot, ball: vec![], release: 0 }, id };
+        let mut rig = Rig { joints: None, bones, lods, throw: Throw { rot, ball: vec![], release: 0 }, id };
         // Where the ball is in the hand, and when it leaves.
         let hands: Vec<(Vec3, Quat)> = (0..nf).map(|k| { let p = rig.place(rig.bones[0].at + hips[k], &rig.throw.rot[k], 1.0); (p.at[rig.id.hand[1]], p.rot[rig.id.hand[1]]) }).collect();
         rig.throw.release = (20..nf).find(|k| ball[*k].0.distance(hands[*k].0) > 0.21).unwrap_or(nf - 1) - 1;
@@ -54,7 +54,7 @@ impl Rig {
         let turn = Quat::from_rotation_z(-way.x.atan2(-way.y));
         for r in &mut rig.throw.rot { for q in r.iter_mut() { *q = turn * *q; } }
         rig.throw.ball = (0..nf).map(|k| { let q = hands[k].1.inverse(); (q * (ball[k].0 - hands[k].0), q * ball[k].1) }).collect();
-        rig
+        rig.joints = Some(crate::joints::Joints::new(&rig)); rig
     }
     /// Joints of a body with these turns, hung from its hips.
     /// Which way the fingers and the palm face at rest.
@@ -65,6 +65,8 @@ impl Rig {
         [0, 1].map(|i| { let up = id.up[i]; let d = chest.inverse() * p.rot[up] * (self.bones[id.low[i]].at - self.bones[up].at).normalize(); let flat = vec3(d.x, d.y, 0.0).normalize_or(Vec3::X); let a = (d.z.clamp(-1.0, 1.0).asin() + 0.62).max(0.0); let lift = 1.7 * (1.0 - (-a * 0.70 / 1.7).exp());
             (id.cup[i], chest * Quat::from_axis_angle((-Vec3::Z).cross(flat).normalize_or(Vec3::Y), lift), p.at[up], self.bones[up].at) })
     }
+    /// No joint past what a real one can do.
+    pub fn whole(&self, p: &mut Pose, tall: f32) -> bool { self.joints.as_ref().is_some_and(|j| j.fix(self, p, tall)) }
     pub fn place(&self, hips: Vec3, rot: &[Quat; NB], tall: f32) -> Pose {
         let mut at = [Vec3::ZERO; NB];
         for (i, b) in self.bones.iter().enumerate() { at[i] = if b.up == usize::MAX { hips } else { at[b.up] + rot[b.up] * ((b.at - self.bones[b.up].at) * tall) }; }
@@ -165,7 +167,7 @@ impl Anim {
     pub fn tick(&mut self, rig: &Rig, d: &Drive, dt: f32) {
         self.drive(rig, d, dt); if dt <= 0.0 { return; }
         let held = self.doll.as_ref().is_some_and(|d| d.body.tuck); let on = d.track && !held && matches!(d.hands, Hands::Reach(_) | Hands::One(..)); self.open += (if on { 1.0 } else { 0.0 } - self.open) * ease(dt, if on { 0.16 } else { 0.22 }); if self.open > 0.01 { let p = palms(rig, &self.pose, d.look, self.open, d.tall); *self.pose = p; } let first = self.soft.is_none(); let s = self.soft.get_or_insert_with(|| Box::new(Soft::new(rig, &self.pose, d.tall))); if first { return; } s.tall = d.tall;
-        let (k, lift) = match &self.doll { Some(d) if d.up.is_none() => (95.0, false), Some(_) => (45.0, false), None => (52.0, true) }; *self.pose = s.follow(rig, &self.pose, k, lift, dt);
+        let (k, lift) = match &self.doll { Some(d) if d.up.is_none() => (95.0, false), Some(_) => (45.0, false), None => (52.0, true) }; rig.whole(&mut self.pose, d.tall); *self.pose = s.follow(rig, &self.pose, k, lift, dt); rig.whole(&mut self.pose, d.tall);
     }
     fn drive(&mut self, rig: &Rig, d: &Drive, dt: f32) {
         self.step = false; if self.doll.is_none() { *self.before = (*self.pose).clone(); self.gap = dt; }
@@ -370,6 +372,7 @@ impl Anim {
             rot[id.thigh[i]] = frame(kn - hip, hinge) * frame(d0, h0).inverse();
             rot[id.calf[i]] = frame(end - kn, hinge) * frame(e0, h0).inverse();
             let f = f.slerp(Quat::from_rotation_z(d.yaw), running); let fq = f * Quat::from_rotation_x(lift);
+            // The ankle gives as far as an ankle can. Past that the foot goes with the leg, however he plants it.
             rot[id.foot[i]] = if air { fq.slerp(rot[id.calf[i]] * Quat::from_rotation_x(0.9), self.flat.min(1.0)) } else { fq };
             if let Some((w, ..)) = swing { rot[id.foot[i]] = rot[id.foot[i]].slerp(rot[id.calf[i]] * Quat::from_rotation_x(0.55), w); }
             rot[id.toes[i]] = if ((self.phase + 0.5 * i as f32).fract() < 0.32 || running < 0.5) && foot[i].2 > 0.0 { rot[id.foot[i]] * Quat::from_rotation_x(-lift * 0.85) } else { rot[id.foot[i]] };

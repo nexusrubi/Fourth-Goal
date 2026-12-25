@@ -50,6 +50,22 @@ impl Grip {
             { let pull = if what == Grab::Both { 1.0 - ramp(gap, 0.12, 0.24) } else { 0.0 }; self.arm[i] += (pull - self.arm[i]) * (1.0 - (-dt / 0.05).exp());
                 if gap < 0.0 || self.arm[i] > 0.01 { let (mut q, w) = (p.clone(), p.at[id.hand[i]]); for _ in 0..4 { let l = palm(rig, &q, i, tall).map(|x| outside(x, ball)).into_iter().fold((9.0f32, Vec3::Z), |a, b| if b.0 < a.0 { b } else { a }); let g = l.0 - PALM; let m = -l.1 * if g > 0.0 { g * self.arm[i] } else { g }; to = (to + m).clamp_length_max(0.16); q.at[id.hand[i]] = w + to; } } }
             if to.length() > 1e-4 { shift(rig, p, i, to, tall); }
+            self.fingers(rig, p, ball, what, tall, dt, i);
+            // A finger with nowhere to go takes the hand with it.
+            for _ in 0..4 { let w = id.fingers.iter().filter(|x| x.1 == i).flat_map(|x| { let e = p.at[x.0] + p.rot[x.0] * ((rig.bones[x.0].tip - rig.bones[x.0].at) * tall * 0.9); [p.at[x.0], e] }).map(|x| outside(x, ball)).fold((9.0f32, Vec3::Z), |a, b| if b.0 < a.0 { b } else { a }); if w.0 > 0.0 { break; } shift(rig, p, i, w.1 * (0.004 - w.0), tall); }
+        }
+    }
+    /// His arms went as far as they go. The ball stays in the hand that carries it, wherever that ended up, and the other hand finds it again. Where the ball is now.
+    pub fn close(&mut self, rig: &Rig, p: &mut Pose, ball: (Vec3, Quat), was: (Vec3, Quat), what: Grab, tall: f32, held: bool) -> (Vec3, Quat) {
+        if self.on < 0.01 { return ball; } let id = &rig.id; let h = id.hand[1]; let turn = |p: &Pose| { let q = p.rot[h] * was.1.inverse(); (p.at[h] + q * (ball.0 - was.0), (q * ball.1).normalize()) }; let mut now = if held { turn(p) } else { ball };
+        let hands = if held { 0..1 } else { 0..2 };
+        // The other hand goes along with it.
+        if held && p.at[id.hand[0]].distance(ball.0) < 0.30 { let by = now.0 - ball.0; if by.length() > 1e-4 { shift(rig, p, 0, by, tall); if rig.whole(p, tall) { now = turn(p); } } }
+        for _ in 0..4 { let mut deep = false; for i in hands.clone() { let w = palm(rig, p, i, tall).into_iter().chain(id.fingers.iter().filter(|x| x.1 == i && x.2 <= 1).map(|x| p.at[x.0])).map(|x| outside(x, now)).fold((9.0f32, Vec3::Z), |a, b| if b.0 < a.0 { b } else { a }); if w.0 < 0.0 { deep = true; shift(rig, p, i, w.1 * (0.006 - w.0), tall); } } if !deep || !rig.whole(p, tall) { break; } if held { now = turn(p); } }
+        for i in hands { self.fingers(rig, p, now, what, tall, 0.0, i); for _ in 0..8 { let w = id.fingers.iter().filter(|x| x.1 == i).flat_map(|x| { let e = p.at[x.0] + p.rot[x.0] * ((rig.bones[x.0].tip - rig.bones[x.0].at) * tall * 0.9); [p.at[x.0], e] }).map(|x| outside(x, now)).fold((9.0f32, Vec3::Z), |a, b| if b.0 < a.0 { b } else { a }); if w.0 >= 0.0 { break; } shift(rig, p, i, w.1 * (0.010 - w.0), tall); rig.whole(p, tall); } } now
+    }
+    fn fingers(&mut self, rig: &Rig, p: &mut Pose, ball: (Vec3, Quat), what: Grab, tall: f32, dt: f32, i: usize) {
+        let id = &rig.id;
             // Fingers.
             let (f, n) = rig.palm(i); let a = f.cross(n).normalize(); let far = p.at[id.hand[i]].distance(ball.0); let near = p.at[id.hand[i]] + p.rot[id.hand[i]] * (f * 0.085 * tall);
             let shut = match what { Grab::Off => 0.0, Grab::Wait => 1.0 - ramp(outside(near, ball).0, 0.03, 0.13), _ => 1.0 - ramp(outside(near, ball).0, 0.10, 0.22) };
@@ -67,9 +83,6 @@ impl Grip {
                     let mut x = c; while x > -0.45 && !clear(x) { x -= 0.06; } let (mut lo, mut hi) = (x, x + 0.06); for _ in 0..4 { let m = (lo + hi) * 0.5; if clear(m) { lo = m; } else { hi = m; } } c = lo; }
                 self.bend[b] = c; p.rot[b] = old.slerp((p.rot[u] * turn(c)).normalize(), on); p.at[b] = at;
             }
-            // A finger with nowhere to go takes the hand with it.
-            for _ in 0..4 { let w = id.fingers.iter().filter(|x| x.1 == i).flat_map(|x| { let e = p.at[x.0] + p.rot[x.0] * ((rig.bones[x.0].tip - rig.bones[x.0].at) * tall * 0.9); [p.at[x.0], e] }).map(|x| outside(x, ball)).fold((9.0f32, Vec3::Z), |a, b| if b.0 < a.0 { b } else { a }); if w.0 > 0.0 { break; } shift(rig, p, i, w.1 * (0.004 - w.0), tall); }
-        }
     }
 }
 /// Moves a hand by this much, bending the shoulder and elbow, with the hand turned as it was.
