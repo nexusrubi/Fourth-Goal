@@ -93,7 +93,7 @@ impl App {
     fn frame_(&mut self, ctx: &Context) {
         self.sound.mute(false);
         self.t = ctx.input(|i| i.time); let dt = if self.shot.is_some() { 1.0 / 60.0 } else { (self.t - self.last).clamp(0.0, 0.05) as f32 }; let real = (self.t - self.last) as f32; if real > 0.0 { self.rate = if self.rate == 0.0 { 1.0 / real } else { 1.0 / (1.0 / self.rate * 0.95 + real * 0.05) }; } self.last = self.t;
-        self.direct(ctx); self.pace(); if self.shot.is_none() && self.load.is_none() { let goal = self.goal(); self.ease.tick(real, goal, self.save.fine()); /* A computer that can't keep up starts a step lower, unless he picked the quality himself. */ if self.ease.late >= 4 && self.save.quality.is_none() && self.save.fine() > 0 { self.save.slip += 1; self.ease = Ease { wait: 3.0, ..Default::default() }; } }
+        self.direct(ctx); self.pace(); if self.shot.is_none() && self.load.is_none() && self.clip.is_none() { let goal = self.goal(); self.ease.tick(real, goal, self.save.fine()); /* A computer that can't keep up starts a step lower, unless he picked the quality himself. */ if self.ease.late >= 4 && self.save.quality.is_none() && self.save.fine() > 0 { self.save.slip += 1; self.ease = Ease { wait: 3.0, ..Default::default() }; } }
         // The cover goes up first. What is slow to get ready is then drawn underneath it.
         let (dt, bare) = match &self.load { Some(l) => (if l.bar < 1.0 { 0.0 } else { dt }, l.bar < 1.0 && l.n != 4), None => (dt, false) };
         if self.load.is_some() { self.loading(ctx, real.min(0.1)); if bare { ctx.request_repaint(); return; } }
@@ -187,6 +187,7 @@ impl App {
             // One of those catches, played out unseen up to the booth's replay of it.
             "var" => { self.start_game([10, 11], 0, 1, false, 5); let rig = self.rig.clone(); if let Some(m) = &mut self.game { m.t = 100.0; m.called = true; let mut g = crate::review::close_one(v.split('/').next().unwrap().parse().unwrap(), &rig); let dt = 1.0 / 60.0 * crate::game::PACE[1]; while g.t <= 0.8 { g.tick(&rig, dt); } g.act(crate::play::Act::Snap); let mut late = 0; for _ in 0..1400 { g.ev.clear(); g.tick(&rig, dt); m.tape.roll(&g, &rig, dt); if g.review.is_some() { late += 1; if late > 95 { break; } } } if let Some(r) = g.review { let mut w = m.tape.booth(r); if let Some((_, l)) = v.split_once('/') { w.cue(l.parse().unwrap(), 99.0); } m.watch = Some(w); } else { eprintln!("no review: {}", g.say); } m.g = g; } }
             "booth" => { if let Some(m) = &mut self.game { let r = crate::review::Review { truth: false, call: true, score: false, y: 0.0, spot: vec3(-24.4, 53.63, 0.05), ago: 0.0, i: 6, since: 0.5, marks: [None; 3] }; m.g.review = Some(r); m.watch = Some(m.tape.booth(r)); } }
+            "keep" => { if let Some(m) = &mut self.game { m.watch = Some(m.tape.watch()); } self.keep_clip(); if let Some(j) = &mut self.clip { j.tied = true; } }
             "clip" => { if let Some(m) = &mut self.game { let mut w = m.tape.watch(); if let Ok(s) = v.parse() { w.short(s); } m.watch = Some(w); } self.keep_clip(); }
             "drips" => { let k: usize = v[2..].parse().unwrap(); let l = (0..5).map(|i| { let b = Look { body: 3, last: String::new(), sleeves: 3, visor: 0, bands: 0, num: i as u32 + 1, skin: [6, 4, 2, 5, 1][i], hang: true, ..Look::default() }; (match k { 0 => Look { glove_kind: i + 1, gloves: [0, 0, 5, 2, 11][i], glove_col2: [1, 1, 2, 10, 0][i], sleeves: 0, last: GLOVES[i + 1].into(), ..b }, 1 => Look { sleeve_kind: i, sleeve_col: [1, 2, 0, 0, 1][i], sleeve_col2: [0, 1, 1, 1, 2][i], last: SLEEVES[i].into(), ..b }, _ => Look { sleeve_kind: (i + 5).min(7), sleeve_col: [2, 1, 0, 1, 1][i], sleeve_col2: [0, 2, 1, 0, 0][i], glove_kind: [6, 7, 5, 3, 2][i], last: SLEEVES[(i + 5).min(7)].into(), ..b } }, false) }).take(if k == 2 { 3 } else { 5 }).collect(); self.line(by(&v[..2]), l, 0.72); self.screen = Screen::Uniforms; self.title = Some("hair"); }
             // The five helmets in a row: team, then "side", "back" or "masks".
@@ -242,11 +243,12 @@ impl App {
     pub fn glass(&self, r: Rect) -> Rect { let e = self.safe; Rect::from_min_max(r.min - vec2(e[0], e[1]), r.max + vec2(e[2], e[3])) }
     /// One picture of a clip: drawn out of sight in full HD at the best quality, whatever the game runs at. Without one it only fetches those drawn before.
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn film(&self, ctx: &Context, s: Option<Shot>, to: &crate::clip::Saver) {
-        let (g, rig, to) = (self.gfx.clone(), self.rig.clone(), to.lens()); let s = s.map(|s| Shot { fine: 2, scale: 1.0, film: true, ..s });
-        ctx.layer_painter(egui::LayerId::new(egui::Order::Background, "film".into())).add(egui::PaintCallback { rect: ctx.screen_rect(), callback: Arc::new(egui_glow::CallbackFn::new(move |_, p| {
+    pub fn film(&self, on: &egui::Painter, r: Rect, s: Vec<Shot>, to: &crate::clip::Saver, show: bool) {
+        let (g, rig, to) = (self.gfx.clone(), self.rig.clone(), to.lens()); let s: Vec<Shot> = s.into_iter().map(|s| Shot { fine: 2, scale: 1.0, film: true, ..s }).collect();
+        on.add(egui::PaintCallback { rect: r, callback: Arc::new(egui_glow::CallbackFn::new(move |i, p| {
             let mut g = g.lock().unwrap(); let gl = p.gl(); if g.is_none() { match Gfx::new(gl, rig.clone()) { Ok(x) => *g = Some(x), Err(e) => { eprintln!("Graphics: {e}"); return; } } }
-            unsafe { to.take(gl, g.as_mut().unwrap(), s.as_ref()); }
+            let v = i.viewport_in_pixels(); let onto = show.then(|| ([v.left_px, v.from_bottom_px, v.width_px, v.height_px], p.intermediate_fbo().or_else(|| unsafe { crate::gfx::screen(gl) })));
+            unsafe { to.take(gl, g.as_mut().unwrap(), &s, onto); }
         })) });
     }
     /// Draws the 3D picture under everything else.

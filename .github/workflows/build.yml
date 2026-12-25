@@ -72,6 +72,8 @@ jobs:
           show() { sips -Z 1000 -s format jpeg -s formatOptions 60 "$1" --out "target/try/$2.jpg" >/dev/null; echo "PICTURE $2"; base64 -b 200 -i "target/try/$2.jpg"; echo END; }
           # As a player opens it: from Finder, and still running after a while.
           open "$app"; sleep 45; (screencapture -x target/try/open.png & s=$!; sleep 15; kill $s 2>/dev/null) || true; [ -f target/try/open.png ] && show target/try/open.png open; pgrep -x Fourth-Goal || { ls ~/Library/Logs/DiagnosticReports; head -c 3000 ~/Library/Logs/DiagnosticReports/Fourth* || true; exit 1; }; pkill -9 -x Fourth-Goal; sleep 2
+          # A clip packed by the video chip, and a picture out of it.
+          FG_PACK="$PWD/target/try/pack.mp4" "$exe"; qlmanage -t -s 800 -o target/try target/try/pack.mp4 >/dev/null 2>&1 || true; mdls -name kMDItemDurationSeconds -name kMDItemPixelWidth -name kMDItemCodecs target/try/pack.mp4 || true; [ -f target/try/pack.mp4.png ] && show target/try/pack.mp4.png pack
           # The menu, drawn by the game itself.
           FG_OUT="$PWD/target/try" FG_SIZE=960x540 FG_SHOT="menu" FG_SMALL=0.4 FG_PLAIN=1 "$exe" > target/try/say.txt 2>&1 & n=$!; for i in $(seq 150); do [ -f target/try/0.png ] && break; kill -0 $n || break; sleep 2; done; sleep 2; kill -9 $n 2>/dev/null || true; head -c 1500 target/try/say.txt
           show target/try/0.png menu; [ "$(stat -f %z target/try/menu.jpg)" -gt 25000 ] || { echo "menu is black"; exit 1; }

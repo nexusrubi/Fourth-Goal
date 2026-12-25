@@ -13,7 +13,7 @@ cargo rustc --release --lib --crate-type staticlib --target $t
 rm -rf "$app"; mkdir -p "$app"
 xcrun --sdk $sdk clang -arch $arch $min -fobjc-arc -fmodules -O2 -Wno-deprecated-declarations ios/main.m "target/$t/release/libfourthgoal.a" -o "$app/FourthGoal" \
   -framework UIKit -framework GLKit -framework OpenGLES -framework QuartzCore -framework AVFoundation -framework AudioToolbox -framework CoreAudio \
-  -framework CoreMedia -framework GameController -framework PhotosUI -framework CoreGraphics -framework Security -framework CoreFoundation -framework Foundation -lc++ -liconv
+  -framework CoreMedia -framework CoreVideo -framework VideoToolbox -framework GameController -framework PhotosUI -framework CoreGraphics -framework Security -framework CoreFoundation -framework Foundation -lc++ -liconv
 strip -x "$app/FourthGoal" 2>/dev/null || true
 cp ios/Info.plist "$app/"
 plutil -insert DTPlatformName -string $sdk -insert CFBundleSupportedPlatforms -json "[\"$([ $sdk = iphoneos ] && echo iPhoneOS || echo iPhoneSimulator)\"]" "$app/Info.plist" 2>/dev/null || \
