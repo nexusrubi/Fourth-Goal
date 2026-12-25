@@ -382,6 +382,8 @@ impl Anim {
     /// Lets the body go, with the speed it had and a knock at one of its parts.
     pub fn fall(&mut self, rig: &Rig, vel: Vec3, hit: Vec3, high: f32, tall: f32, heft: f32) { self.rise = None; self.doll = Some(Doll::new(rig, &self.pose, (self.doll.is_none() && self.flat < 0.3).then_some((&*self.before, self.gap)), vel, hit, high, tall, heft)); }
     /// Starts getting up from wherever he lies.
+    /// Straight out of the roll, in a hurry.
+    pub fn pop_up(&mut self) { if let Some(d) = &mut self.doll { d.start_up(); if let Some(u) = &mut d.up { u.pace *= 1.75; } } }
     pub fn get_up(&mut self) { if let Some(d) = &mut self.doll { d.start_up(); } }
     /// The wall stops him while he slides: moved back this far, and no faster outward.
     pub fn keep_in(&mut self, d: Vec2) { if let Some(o) = &mut self.doll { for p in &mut o.p { *p += d.extend(0.0); } o.body.wall(d); } }

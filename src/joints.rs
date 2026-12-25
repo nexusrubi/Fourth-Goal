@@ -69,3 +69,17 @@ mod t {
         println!("thrown and caught: round {:?} over {:?} side {:?} up {:?} one hand {:?} laid out {:?} | hit in the air {hits}, slid {far:.1} m at most, {quick:.1} m/s at most | open {}/{} covered {}/{}", n[0], n[1], n[2], n[3], n[4], n[5], near[1], near[0], near[3], near[2]); assert!(n.iter().filter(|x| x[1] > 0).count() >= 5 && hits > 0 && far < 8.0 && quick < 11.0);
     }
 }
+#[cfg(test)]
+mod roll {
+    use crate::play::*;
+    /// Turned over in the air with the ball: some of them are up again and gone, and nobody stays down for good without a whistle.
+    #[test]
+    fn over_and_up() {
+        let rig = crate::body::Rig::load(); let dt = 1.0 / 60.0 * crate::game::PACE[1];
+        let got: Vec<String> = std::thread::scope(|s| { let h: Vec<_> = (0..4u64).map(|k| { let rig = &rig; s.spawn(move || { let mut o = vec![]; for seed in (0..160u64).filter(|x| x % 4 == k) { let (play, seed) = ((seed / 4 % 8) as usize, seed * 53 + 7);
+            let mut g = Game::new([10, 11], 0, 300.0, seed, rig); g.auto = true; g.has = 0; g.at = 40.0; g.pick_plays(Some(play)); g.line_up(rig); g.snap(); let mut wrap = None; let mut over: Option<usize> = None; let mut up = None;
+            for f in 0..1100 { g.ev.clear(); g.tick(rig, dt); if wrap.is_none() && g.grab.iter().any(|x| g.guys[x.1].anim.doll.as_ref().is_some_and(|d| d.body.clipped)) { wrap = Some(f); } if let Ball::Held(h) = g.ball { let a = &g.guys[h].anim; if over.is_none() && a.doll.as_ref().is_some_and(|d| d.body.curl.is_some()) { over = Some(f); } if over.is_some_and(|x| f > x + 40) && up.is_none() && !a.loose() && g.phase == Phase::Live { up = Some(f); } } if matches!(g.phase, Phase::Dead(_)) { break; } }
+            if std::env::var("FIND").is_ok() { println!("{} {play} wrap {wrap:?} caught {} {:?} t {:.1} {:?} {}", seed, g.caught, g.way, g.t, g.phase, g.say); } if let Some(f) = over { assert!(!matches!(g.phase, Phase::Live), "{seed}: never whistled"); o.push(format!("{seed} {play} over {f} up {up:?} {}", g.say)); } } o }) }).collect(); h.into_iter().flat_map(|h| h.join().unwrap()).collect() });
+        for l in &got { println!("{l}"); } let up = got.iter().filter(|l| l.contains("Some")).count(); println!("turned over {}, up and running {up}", got.len()); assert!(got.len() >= 6 && up >= 2);
+    }
+}

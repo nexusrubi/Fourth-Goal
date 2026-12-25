@@ -11,9 +11,7 @@ pub const KITS: [&str; 6] = ["Home", "Away", "Alternate", "Rivalry", "Color Rush
 pub const WEAVES: [&str; 9] = ["Plain", "Pinstripe", "Waves", "Camo", "Fade", "Chevrons", "Honeycomb", "Ice", "Claws"];
 #[derive(Clone)] pub struct Team { pub ab: String, pub city: String, pub name: String, pub conf: usize, pub div: usize, pub shell: Rgb, pub band: Option<Rgb>, pub mask: Rgb, pub home: Kit, pub away: Kit, /** The other outfits, from Alternate on. */ pub more: [Worn; 4], pub flip: bool, pub place: String, pub roof: Roof, pub board: Board, pub turf: bool, pub decks: usize, pub seats: Rgb, pub rate: f32, /** Pictures of his own for a team someone made: everywhere, helmet, midfield. */ pub pics: [Option<&'static [u8]>; 3], /** Whose logo it has without pictures, and whose stadium it is built like. */ pub mark: usize, pub like: usize, /** Whose stadium that is: what `places` knows it by. */ pub site: String, /** Which drawing of a college logo goes in each of the three spots: 0 the plain one, 1 the one for dark colors. */ pub art: [usize; 3], /** Made by him. */ pub own: bool }
 pub const SLEEVES: [&str; 6] = ["Two bands", "Blocks", "Three bands", "One wide", "Dipped", "None"];
-pub const LEGS: [&str; 6] = ["Single", "Five stripe", "Seven stripe", "Double", "Piped", "None"];
-/// The cut each of the 32 wears: sleeves, pants.
-fn cut(ab: &str) -> [usize; 2] { match ab { "TEN" => [1, 1], "MIA" => [3, 2], "BUF" => [2, 1], "NE" => [3, 1], "NYR" => [0, 1], "KC" => [2, 1], "GB" => [1, 1], "WAS" => [2, 1], "HOU" => [3, 4], "DET" => [0, 1], "CHI" => [2, 2], "DEN" => [4, 2], "TB" => [0, 2], "LAX" => [3, 2], "CIN" => [5, 2], "CLE" => [1, 1], "DAL" => [1, 1], "IND" => [2, 3], "NYM" => [0, 3], "SF" => [2, 1], "SEA" => [4, 4], "CAR" => [3, 4], "LA" => [4, 4], "ARI" => [3, 4], "MIN" => [4, 4], "ATL" => [4, 0], "PIT" => [2, 0], _ => [0, 0] } }
+pub const LEGS: [&str; 7] = ["Single", "Five stripe", "Seven stripe", "Double", "Piped", "None", "Classic"];
 fn apart(a: Rgb, b: Rgb) -> f32 { a.iter().zip(b).map(|(a, b)| (a - b).abs()).sum() }
 impl Kit {
     /// The second colour of a stripe, and the thin one between: always ones that show.
@@ -53,7 +51,7 @@ pub fn base() -> &'static [Team] { if college() { static L: OnceLock<Vec<Team>> 
 pub fn pro() -> &'static [Team] { static L: OnceLock<Vec<Team>> = OnceLock::new(); L.get_or_init(|| read(include_str!("../assets/teams.txt"), false)) }
 fn read(s: &str, school: bool) -> Vec<Team> {
     s.lines().filter(|l| !l.starts_with('#') && !l.is_empty()).enumerate().map(|(at, l)| {
-        let f: Vec<&str> = l.split('|').collect(); assert_eq!(f.len(), if school { 35 } else { 30 }, "{l}"); let cuts = if school { let (a, b) = f[30].split_once(',').unwrap(); [a.parse().unwrap(), b.parse().unwrap()] } else { cut(f[0]) }; let site = if school { format!("c:{}", f[0]) } else { f[0].to_string() }; let art = if school { let b = f[31].as_bytes(); [0, 1, 2].map(|i| (b[i] == b'd') as usize) } else { [0; 3] };
+        let f: Vec<&str> = l.split('|').collect(); assert_eq!(f.len(), if school { 35 } else { 30 }, "{l}"); let cuts = if school { let (a, b) = f[30].split_once(',').unwrap(); [a.parse().unwrap(), b.parse().unwrap()] } else { [0, 6] }; let site = if school { format!("c:{}", f[0]) } else { f[0].to_string() }; let art = if school { let b = f[31].as_bytes(); [0, 1, 2].map(|i| (b[i] == b'd') as usize) } else { [0; 3] };
         let (c, d) = f[3].split_once(' ').unwrap();
         let home = Kit { jersey: hex(f[7]), num: hex(f[8]), edge: hex(f[9]), sleeve: [hex(f[10]), hex(f[11])], pants: hex(f[12]), stripe: hex(f[13]), socks: hex(f[14]), cut: cuts, weave: 0 };
         let away = Kit { jersey: hex("F4F5F6"), num: hex(f[15]), edge: hex(f[16]), sleeve: [hex(f[17]), hex(f[18])], pants: hex(f[19]), stripe: hex(f[20]), socks: hex(f[21]), cut: cuts, weave: 0 };
@@ -97,7 +95,7 @@ pub fn logo(i: usize, spot: usize) -> &'static [u8] {
 }
 #[cfg(test)] mod t { use super::*;
     #[test] fn every_outfit_can_be_told_apart() {
-        for t in base() { for k in 0..6 { let w = t.worn(k); assert!(apart(w.kit.jersey, w.kit.num) > 0.35, "{} {}: numbers don't show", t.ab, KITS[k]); assert!(w.kit.cut[0] < 6 && w.kit.cut[1] < 6 && w.kit.weave < WEAVES.len()); } }
+        for t in base() { for k in 0..6 { let w = t.worn(k); assert!(apart(w.kit.jersey, w.kit.num) > 0.35, "{} {}: numbers don't show", t.ab, KITS[k]); assert!(w.kit.cut[0] < 6 && w.kit.cut[1] < 7 && w.kit.weave < WEAVES.len()); } }
         let mut seen = [0; 6]; for a in 0..32 { for h in 0..32 { if a == h { continue; } for w in 1..19 { let k = for_week([a, h], w); assert!(!clash([a, h], k), "{} {} {k:?}", base()[a].ab, base()[h].ab); seen[k[1]] += 1; } for x in 0..6 { for y in 0..6 { assert!(!clash([a, h], settle([a, h], [x, y], 1)), "{} {x} {} {y}", base()[a].ab, base()[h].ab); } } } } println!("{seen:?}"); assert!(seen[0] > seen[2] + seen[4] && [2, 3, 4, 5].iter().all(|k| seen[*k] > 0));
     }
 }

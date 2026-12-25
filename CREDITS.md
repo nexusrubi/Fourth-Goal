@@ -5,3 +5,5 @@
 - Music by coolrealistic and RokZRooM, CC0
 - Saving replays as video uses OpenH264, Copyright (c) 2013 Cisco Systems, BSD 2-Clause
 - Head from the MakeHuman base mesh, CC0 (makehumancommunity.org)
+
+- Lettering on the jerseys: Oxanium by Severin Meyer, SIL Open Font License 1.1 (`assets/OFL-Oxanium.txt`)

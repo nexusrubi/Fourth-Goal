@@ -8,26 +8,29 @@ const DIM: Color32 = Color32::from_rgb(28, 42, 92);
 const GRASS: Color32 = Color32::from_rgb(24, 66, 40);
 /// What is open on these pages.
 #[derive(Default)]
-pub struct Board { pub tab: usize, pub page: usize, /** The play on the board, and which of his own it is. */ pub draw: Option<(Option<usize>, Draw)>, /** The man picked out, and what the finger is moving: him, or a point of his route. */ pub man: usize, pub grab: Option<Option<usize>>, pub was: Vec<Draw>, pub sure: bool, pub say: (String, f32) }
+pub struct Board { pub tab: usize, pub page: usize, /** The play on the board, and which of his own it is. */ pub draw: Option<(Option<usize>, Draw)>, /** The man picked out, and what the finger is moving: him, or a point of his route. */ pub man: usize, pub grab: Option<Option<usize>>, pub was: Vec<Draw>, pub sure: bool, pub say: (String, f32), /** Choosing a play to practice, and how practice was set up last. */ pub camp: Option<Camp> }
 /// The codes a page of cards shows. Taken out of the book means off the list in games.
 pub fn listed(tab: usize, own: &[Draw], out: &[String]) -> Vec<usize> { match tab { 0 => codes(false), 1 => codes(true), _ => (0..own.len()).map(|k| OWN + k).collect() }.into_iter().filter(|k| *k >= OWN || !out.iter().any(|n| n == coded(*k).name)).collect() }
 impl App {
+    /// Practice: pick a play, then run it as often as he likes.
+    pub fn open_camp(&mut self, was: Option<Camp>) { self.open_plays(); self.board.camp = Some(Camp { runs: 0, good: 0, best: 0, ..was.unwrap_or_default() }); }
     pub fn open_plays(&mut self) { learn(&self.save.plays); self.board = Board { tab: self.board.tab, page: self.board.page, ..Default::default() }; self.screen = Screen::Plays; self.maker = None; self.cast(); }
     pub fn plays(&mut self, ui: &mut Ui, r: Rect, dt: f32) {
         if self.board.draw.is_some() { self.draw_play(ui, r, dt); return; }
-        let u = unit(r); let e = edge(r, u); let x = r.left() + e; let p = self.back_drop(ui, r, dt, 0.86); text(&p, pos2(x, r.top() + 40.0 * u), Align2::LEFT_CENTER, "PLAYBOOK", black(48.0 * u), W);
-        text(&p, pos2(x, r.top() + 76.0 * u), Align2::LEFT_CENTER, if self.board.tab == 2 { "Plays you made. Tap one to change it. They show up in every game." } else { "Tap a play to put it in or take it out of your book. Copy one to change it into your own." }, semi(19.0 * u), SOFT);
+        let u = unit(r); let e = edge(r, u); let x = r.left() + e; let p = self.back_drop(ui, r, dt, 0.86); text(&p, pos2(x, r.top() + 40.0 * u), Align2::LEFT_CENTER, if self.board.camp.is_some() { "PRACTICE" } else { "PLAYBOOK" }, black(48.0 * u), W);
+        text(&p, pos2(x, r.top() + 76.0 * u), Align2::LEFT_CENTER, if self.board.camp.is_some() { "Pick a play. You run it over and over: with a defense or without, from anywhere, in slow motion too." } else if self.board.tab == 2 { "Plays you made. Tap one to change it. They show up in every game." } else { "Tap a play to put it in or take it out of your book. Copy one to change it into your own." }, semi(19.0 * u), SOFT);
         let n = [codes(false).len(), codes(true).len(), self.save.plays.len()]; for (k, name) in ["PASS", "RUN", "MY PLAYS"].iter().enumerate() { let w = 176.0 * u; let q = Rect::from_min_size(pos2(r.right() - e - (3 - k) as f32 * (w + 6.0 * u), r.top() + 22.0 * u), vec2(w, 46.0 * u)); let (hot, hit) = press(ui, q, ("booktab", k)); slab(&p, q, if self.board.tab == k { RED } else { mix(fade(W, 0.16), RED, hot) }); text(&p, q.center(), Align2::CENTER_CENTER, format!("{name}  {}", n[k]), black(24.0 * u), W); if hit { self.board.tab = k; self.board.page = 0; } }
-        let tab = self.board.tab; let l: Vec<usize> = match tab { 0 => codes(false), 1 => codes(true), _ => (0..self.save.plays.len()).map(|k| OWN + k).collect() }; let more = tab == 2; let all = l.len() + more as usize; let pages = all.div_ceil(8).max(1); self.board.page = self.board.page.min(pages - 1);
+        let tab = self.board.tab; let l: Vec<usize> = match tab { 0 => codes(false), 1 => codes(true), _ => (0..self.save.plays.len()).map(|k| OWN + k).collect() }; let camp = self.board.camp; let more = tab == 2 && camp.is_none(); let all = l.len() + more as usize; let pages = all.div_ceil(8).max(1); self.board.page = self.board.page.min(pages - 1);
         let gap = 12.0 * u; let w = (r.width() - e * 2.0 - gap * 3.0) / 4.0; let h = (r.height() - 176.0 * u - gap) / 2.0; let mut act: Option<(usize, bool)> = None; let mut fresh = false;
         for j in 0..8 { let i = self.board.page * 8 + j; if i >= all { break; } let q = Rect::from_min_size(pos2(x + (j % 4) as f32 * (w + gap), r.top() + 100.0 * u + (j / 4) as f32 * (h + gap)), vec2(w, h));
             if i == l.len() { let (hot, hit) = press(ui, q, ("play", j)); p.rect_filled(q, 8.0 * u, mix(fade(CARD, 0.8), DIM, hot)); p.rect_stroke(q, 8.0 * u, Stroke::new(2.0 * u, fade(W, 0.2 + hot * 0.6)), egui::StrokeKind::Inside); text(&p, q.center() - vec2(0.0, 14.0 * u), Align2::CENTER_CENTER, "+", black(80.0 * u), mix(GOLD, W, hot)); text(&p, q.center() + vec2(0.0, 40.0 * u), Align2::CENTER_CENTER, "NEW PLAY", black(28.0 * u), W); if hit { fresh = true; } continue; }
-            let k = l[i]; let y = coded(k); let on = k >= OWN || !self.save.out.iter().any(|n| n == y.name); let cq = Rect::from_min_size(q.right_top() + vec2(-86.0, 8.0) * u, vec2(78.0, 38.0) * u); let (hot, hit) = press(ui, q, ("play", j)); let (hc, hitc) = press(ui, cq, ("copy", j));
+            let k = l[i]; let y = coded(k); let on = k >= OWN || camp.is_some() || !self.save.out.iter().any(|n| n == y.name); let cq = Rect::from_min_size(q.right_top() + vec2(-86.0, 8.0) * u, vec2(78.0, 38.0) * u); let (hot, hit) = press(ui, q, ("play", j)); let (hc, hitc) = if camp.is_some() { (0.0, false) } else { press(ui, cq, ("copy", j)) };
             crate::picks::card(&p, q, y, None, hot, u); if !on { p.rect_filled(q, 8.0 * u, fade(NAVY, 0.72)); text(&p, q.center(), Align2::CENTER_CENTER, "NOT IN YOUR BOOK", black(24.0 * u), SOFT); }
-            slab(&p, cq, mix(fade(NAVY, 0.9), RED, hc)); text(&p, cq.center(), Align2::CENTER_CENTER, "COPY", black(20.0 * u), W); if hitc { act = Some((k, true)); } else if hit { act = Some((k, false)); } }
+            if camp.is_none() { slab(&p, cq, mix(fade(NAVY, 0.9), RED, hc)); text(&p, cq.center(), Align2::CENTER_CENTER, "COPY", black(20.0 * u), W); } if hitc { act = Some((k, true)); } else if hit { act = Some((k, false)); } }
         if button(ui, &p, Rect::from_min_size(pos2(x, r.bottom() - 58.0 * u), vec2(130.0, 46.0) * u), "back", "BACK", DIM, u) { self.home(); return; }
         if pages > 1 { let c = pos2(r.center().x, r.bottom() - 35.0 * u); for (d, s) in [(-1i32, "<"), (1, ">")] { let q = Rect::from_center_size(c + vec2(d as f32 * 110.0 * u, 0.0), vec2(90.0, 46.0) * u); if button(ui, &p, q, ["bookprev", "booknext"][(d > 0) as usize], s, DIM, u) { self.board.page = (self.board.page as i32 + d).rem_euclid(pages as i32) as usize; } } text(&p, c, Align2::CENTER_CENTER, format!("{} / {pages}", self.board.page + 1), black(26.0 * u), W); }
         if fresh { let mut d = Draw::default(); d.name = format!("My Play {}", self.save.plays.len() + 1); d.go = Default::default(); self.board.draw = Some((None, d)); self.board.man = 0; }
+        if let (Some((k, _)), Some(c)) = (act, camp) { self.try_play(k); if let Some(m) = &mut self.game { m.camp = Some(c); let rig = self.rig.clone(); again(m, &rig); } return; }
         if let Some((k, copy)) = act { if copy { let mut d = if k >= OWN { self.save.plays[k - OWN].clone() } else { Draw::from(coded(k)) }; d.name = format!("My {}", d.name).chars().take(18).collect(); self.board.draw = Some((None, d)); } else if k >= OWN { self.board.draw = Some((Some(k - OWN), self.save.plays[k - OWN].clone())); }
             else { let n = coded(k).name.to_string(); if let Some(i) = self.save.out.iter().position(|x| *x == n) { self.save.out.remove(i); } else if listed(tab, &[], &self.save.out).len() > 3 { self.save.out.push(n); } self.keep(); } self.board.man = 0; self.board.was.clear(); }
     }
@@ -73,4 +76,26 @@ impl App {
     }
 }
 /// The same play once more.
-pub fn again(m: &mut Match, rig: &crate::body::Rig) { let Some(k) = m.trial else { return }; let g = &mut m.g; g.half = 0; g.has = g.mine; g.must = None; g.boot = None; g.quarter = 1; g.clock = g.length; g.play_clock = 25.0; g.at = 35.0; g.gain = 10.0; g.down = 1; g.phase = Phase::Set; g.pick_plays(None); g.pick_plays(Some(k)); g.line_up(rig); m.called = true; m.eye = glam::Vec3::ZERO; }
+pub fn again(m: &mut Match, rig: &crate::body::Rig) {
+    let Some(k) = m.trial else { return }; let c = m.camp.unwrap_or_default(); let g = &mut m.g; g.half = c.defend as u8 as _; g.has = if c.defend { 1 - g.mine } else { g.mine }; g.must = None; g.boot = None; g.quarter = 1; g.clock = g.length; g.play_clock = 25.0; g.at = SPOTS[c.spot].1; g.gain = (100.0 - g.at).min(10.0); g.down = 1; g.phase = Phase::Set; g.pick_plays(None); if c.defend { g.play = coded(k); } else { g.pick_plays(Some(k)); } g.line_up(rig); m.called = true; m.eye = glam::Vec3::ZERO; m.watch = None; m.note.1 = 0.0; }
+/// Where on the field he practices.
+const SPOTS: [(&str, f32); 4] = [("OWN 35", 35.0), ("MIDFIELD", 50.0), ("RED ZONE", 82.0), ("GOAL LINE", 96.0)];
+/// Practice: one play over and over, his way.
+#[derive(Clone, Copy, Default)]
+pub struct Camp { /** He plays the defense against it. */ pub defend: bool, /** Nobody on the other side. */ pub alone: bool, pub slow: bool, pub spot: usize, pub runs: u32, pub good: u32, pub best: i32 }
+impl Camp {
+    /// With no defense out there, they stand and watch from the sideline.
+    pub fn clear(&self, g: &mut crate::play::Game) { if !self.alone || self.defend { return; } for i in 11..22 { let m = &mut g.guys[i]; m.p = glam::vec2(crate::stadium::HW + 3.2, g.start - 9.0 + (i - 11) as f32 * 1.7); m.v = glam::Vec2::ZERO; m.yaw = std::f32::consts::FRAC_PI_2; m.foe = None; m.beat = 9.0; } /* His line has nobody to block and holds its ground. */ for m in &mut g.guys[..5] { m.foe = None; m.v.x = 0.0; m.v.y = m.v.y.clamp(0.0, 1.2); } }
+    /// What came of it.
+    pub fn tally(&mut self, g: &crate::play::Game) { self.runs += 1; let yards = g.say.split_once(" yard").and_then(|x| x.0.rsplit(' ').next()?.parse::<i32>().ok()).unwrap_or(0); let td = g.say.starts_with("Touchdown"); if yards > 0 || td { self.good += 1; } self.best = self.best.max(yards); }
+}
+/// The buttons down the side in practice. 1 runs it again, 2 goes back for another play.
+pub fn camp_bar(ui: &Ui, p: &egui::Painter, r: Rect, u: f32, m: &mut Match) -> u8 {
+    let Some(mut c) = m.camp else { return 0 }; let mut act = 0; let at = |k: usize| Rect::from_min_size(r.left_top() + vec2(14.0, 64.0 + k as f32 * 46.0) * u, vec2(196.0, 40.0) * u);
+    if button(ui, p, at(0), "camp again", "RUN IT AGAIN", RED, u * 0.86) { act = 1; } if button(ui, p, at(1), "camp plays", "CHANGE PLAY", DIM, u * 0.86) { act = 2; }
+    if button(ui, p, at(2), "camp side", if c.defend { "YOU: DEFENSE" } else { "YOU: OFFENSE" }, DIM, u * 0.86) { c.defend = !c.defend; act = 1; }
+    if !c.defend && button(ui, p, at(3), "camp men", if c.alone { "DEFENSE: OFF" } else { "DEFENSE: ON" }, DIM, u * 0.86) { c.alone = !c.alone; act = 1; }
+    if button(ui, p, at(4), "camp spot", SPOTS[c.spot].0, DIM, u * 0.86) { c.spot = (c.spot + 1) % SPOTS.len(); act = 1; } if button(ui, p, at(5), "camp slow", if c.slow { "SLOW MOTION" } else { "NORMAL SPEED" }, DIM, u * 0.86) { c.slow = !c.slow; }
+    let name = m.trial.map_or("", |k| coded(k).name); let q = Rect::from_min_size(r.left_top() + vec2(124.0, 14.0) * u, vec2(262.0, 40.0) * u); slab(p, q, fade(NAVY, 0.8)); text(p, q.left_center() + vec2(18.0 * u, 0.0), Align2::LEFT_CENTER, name.to_uppercase(), black(22.0 * u), W); if c.runs > 0 { let q = at(6); slab(p, q, fade(NAVY, 0.8)); text(p, q.center(), Align2::CENTER_CENTER, format!("{} OF {}   BEST {}", c.good, c.runs, c.best), semi(18.0 * u), GOLD); }
+    m.camp = Some(c); act
+}

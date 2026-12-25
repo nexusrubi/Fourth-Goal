@@ -14,7 +14,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;overscroll-behavi
 <div id="wait"><img src="legend.png" alt="Legend Productions"><div id="bar"><i></i></div><div id="msg"></div></div>
 <div id="turn">Turn your phone sideways to play</div>
 <script type="module">
-const V='cfb95fd755', $=i=>document.getElementById(i), game=$('game'); let ac,api,song,url,gain=0;
+const V='3c2e599482', $=i=>document.getElementById(i), game=$('game'); let ac,api,song,url,gain=0;
 const fail=e=>{console.error(e);$('wait').style.display='flex';$('bar').style.display='none';$('msg').textContent='The game could not start in this browser. It needs WebGL 2: try the newest Safari, Chrome, Edge or Firefox.';};
 // 0: playing. 1: give me the next song.
 window.fgFrom=0;window.fgAt=()=>song&&!song.paused?song.currentTime:-1;
@@ -34,7 +34,7 @@ addEventListener('contextmenu',e=>e.preventDefault());for(const e of ['gesturest
 let hz=0;(()=>{let l=[],w=0;const f=t=>{if(w)l.push(t-w);w=t;if(l.length<45)requestAnimationFrame(f);else{l.sort((a,b)=>a-b);hz=Math.round(1000/l[22]);if(api)api.fg_hertz(hz);}};requestAnimationFrame(f);})();
 let had=false,pick=-1;const pads=()=>{if(api){const l=[...(navigator.getGamepads?navigator.getGamepads():[])].filter(p=>p&&p.connected);for(const p of l)if(p.buttons.some(b=>b.pressed))pick=p.index;const p=l.find(p=>p.index===pick)||l.find(p=>p.mapping==='standard')||l[0];if(p){had=true;api.fg_pad(p.id||'pad',Float32Array.from(p.axes),Float32Array.from(p.buttons,b=>b.value||+b.pressed));}else if(had){had=false;api.fg_pad('',new Float32Array(4),new Float32Array(16));}}requestAnimationFrame(pads);};pads();
 try{
-  const r=await fetch('game_bg.wasm?'+V);if(!r.ok)throw Error('download '+r.status);const all=19333121;let got=0;const rd=r.body.getReader(),l=[];for(;;){const {done,value}=await rd.read();if(done)break;l.push(value);got+=value.length;$('bar').firstChild.style.width=Math.min(100,got/all*100)+'%';}
+  const r=await fetch('game_bg.wasm?'+V);if(!r.ok)throw Error('download '+r.status);const all=19498729;let got=0;const rd=r.body.getReader(),l=[];for(;;){const {done,value}=await rd.read();if(done)break;l.push(value);got+=value.length;$('bar').firstChild.style.width=Math.min(100,got/all*100)+'%';}
   const m=await import('./game.js?'+V);await m.default({module_or_path:await new Blob(l,{type:'application/wasm'}).arrayBuffer()});if(hz)m.fg_hertz(hz);await m.fg_start('game');api=m;$('wait').style.display='none';game.focus();window.fgOn=true;
 }catch(e){fail(e);}
 </script></body></html>

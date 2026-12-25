@@ -7,7 +7,7 @@ type Prog = glow::Program;
 struct Mesh { vao: glow::VertexArray, n: i32 }
 #[derive(Clone)] pub struct Man { pub pose: Box<Pose>, pub dress: Dress, pub tall: f32, pub heft: f32, /** 0 finest. */ pub lod: usize, /** 0 none, or a ring under his feet of this color. */ pub mark: Option<[f32; 4]> }
 #[derive(Clone)] pub struct Shot { pub eye: Vec3, pub at: Vec3, pub fov: f32, pub men: Vec<Man>, pub balls: Vec<(Vec3, Quat)>, pub home: usize, pub time: f32, pub night: bool, pub cheer: f32, /** Line to gain and of scrimmage, along the field in metres. */ pub lines: Option<(f32, f32)>, pub flip: bool, pub stage: bool, /** An open field, no stadium. */ pub open: bool, /** How soft the background is, as a part of the picture's height. */ pub blur: f32, pub scale: f32, /** For a video: drawn at its full size and at its best, however long that takes. */ pub film: bool, /** 0 low to 2 high. */ pub fine: usize, pub score: [i32; 6], pub rings: Vec<(Vec3, f32, [f32; 4])> }
-pub struct Gfx { men: Prog, sun: Prog, world: Prog, sky: Prog, ball: Prog, blit: Prog, ring: Prog, dark: Prog, /** Even noise in one look instead of four sums. */ grain: glow::Texture, lods: Vec<Mesh>, /** Where each setting of each program is, once asked. */ at: std::cell::RefCell<std::collections::HashMap<(Prog, usize, usize), Option<glow::UniformLocation>>>, /** Every haircut, and where each lies. */ hair: (Mesh, Vec<[[(i32, i32); 3]; 2]>), /** The other helmets, and where each of their shells and masks lies. */ helms: Helm, bones: glow::Texture, atlas: glow::Texture, head: glow::Texture, logos: Vec<Option<glow::Texture>>, turn: u32, place: Option<(usize, Mesh, Vec<Block>)>, /** The stadium of a clip, while a menu shows another. */ other: Option<(usize, Mesh, Vec<Block>)>, balls: Mesh, empty: glow::VertexArray, shadow: (glow::Framebuffer, glow::Texture), target: Option<Target>, spare: Option<Target>, pub rig: std::sync::Arc<Rig> }
+pub struct Gfx { men: Prog, sun: Prog, world: Prog, sky: Prog, ball: Prog, blit: Prog, ring: Prog, dark: Prog, /** Even noise in one look instead of four sums. */ grain: glow::Texture, /** His letters, and the soft creases in his shirt. */ cloth: [glow::Texture; 2], lods: Vec<Mesh>, /** Where each setting of each program is, once asked. */ at: std::cell::RefCell<std::collections::HashMap<(Prog, usize, usize), Option<glow::UniformLocation>>>, /** Every haircut, and where each lies. */ hair: (Mesh, Vec<[[(i32, i32); 3]; 2]>), /** The other helmets, and where each of their shells and masks lies. */ helms: Helm, bones: glow::Texture, atlas: glow::Texture, head: glow::Texture, logos: Vec<Option<glow::Texture>>, turn: u32, place: Option<(usize, Mesh, Vec<Block>)>, /** The stadium of a clip, while a menu shows another. */ other: Option<(usize, Mesh, Vec<Block>)>, balls: Mesh, empty: glow::VertexArray, shadow: (glow::Framebuffer, glow::Texture), target: Option<Target>, spare: Option<Target>, pub rig: std::sync::Arc<Rig> }
 type Helm = (Mesh, [[(i32, i32); 2]; 7], [[(i32, i32); 2]; 8]);
 /// A piece of the stadium: first corner, how many, and the box round it.
 struct Block { at: i32, n: i32, lo: Vec3, hi: Vec3 }
@@ -50,6 +50,7 @@ void main(){ int part=int(round(aN.w*127.)); vPart=part; vR=aP; vec3 n=normalize
  if(part<4||part==5||part==6||part==8||part==10||part==11||part==21){ float mb=uBuff*(uBuff<0.?.62:1.); float g=aH.w*uHeft+aM.w*mb; p+=n*g; if(part==10) p.z-=n.z*g; n=normalize(n-(aH.xyz*uHeft+aM.xyz*mb)*1.15); }
  if(part==5&&ax>.15&&p.z>1.3){ // slimmer where the sleeve covers it, so it never shows through the cloth
   vec3 d=vec3(sign(p.x)*.838,0.,-.546), q=p-vec3(sign(p.x)*.16,.012,1.58); float t=dot(q,d); vec3 o=q-d*t; p-=o*.12*(1.-smoothstep(.055,.115,t)); }
+ if(part==2){ /* tucked in behind the belt, under the shirt */ float k=smoothstep(1.070,1.084,aP.z); p.xy-=normalize(n.xy+1e-5)*.022*k; p.z=min(p.z,1.092); }
  if(part==6) p+=n*(.006+.004*max(uBuff,0.)); if(part==8) p+=n*.0035; if(part==3&&p.z>.46) p-=n*.006*smoothstep(.46,.50,p.z); if(part==10){ p.z-=.013; p+=n*.004; p.xy+=normalize(n.xy+1e-5)*.017*max(uHeft,0.); } if(part==21){ p.y-=.05*uHeft; }
  if(uBrace!=0&&(part==2||part==5)){ int sd=p.x>0.?1:2; int kd=uBrace>>4; float t=(ax-.18)*.838-(aP.z-1.58)*.546; // Braces stand a little off him, their hinges more
   if(part==2&&(uBrace&sd)!=0){ float k=smoothstep(.528,.546,aP.z)*smoothstep(.768,.750,aP.z); float h=kd==0?smoothstep(.80,.95,vRN.x*sign(aP.x)):0.; p+=n*k*(.006+.007*h); }
@@ -69,16 +70,26 @@ float hash(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fr
 float noise(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f); return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }
 vec2 glyph(int g, vec2 q, vec2 dx, vec2 dy){ if(q.x<0.||q.x>1.||q.y<0.||q.y>1.) return vec2(0.); vec2 u=(vec2(float(g%8),float(g/8))+vec2(q.x,1.-q.y)*.984+.008)/vec2(8.,5.); return textureGrad(uAtlas,u,dx*vec2(.125,-.2),dy*vec2(.125,-.2)).rg; }
 // Two digits across, one in the middle if there is only one. q is centred, in numbers of digit heights.
+uniform sampler2D uLetters; uniform sampler2D uCrease;
+const float ADV[40]=float[40](.578,.578,.578,.578,.578,.578,.578,.578,.578,.578,.666,.652,.624,.688,.604,.584,.678,.708,.308,.612,.672,.548,.896,.738,.708,.638,.708,.648,.588,.612,.696,.656,.956,.646,.616,.608,.380,.278,.248,.300);
+// How far inside a letter this is, in ems: x from where it starts, y from its middle.
+float inside(int g, vec2 e, vec2 dx, vec2 dy){ vec2 k=vec2(e.x*200.+28.,128.-e.y*200.)/256.; if(k.x<.004||k.x>.996||k.y<.004||k.y>.996) return -.08; vec2 m=vec2(200./2048.,-200./1280.); return (textureGrad(uLetters,(vec2(float(g%8),float(g/8))+k)/vec2(8.,5.),dx*m,dy*m).r-.5)*.16; }
+float digits(vec2 e, vec2 dx, vec2 dy){ if(uNum<10) return inside(uNum,e+vec2(.289,0.),dx,dy); return max(inside(uNum/10,e+vec2(.578,0.),dx,dy),inside(uNum%10,e,dx,dy)); }
+// Sewn on: a soft shadow round it, its outline, the letter, and a dashed thread just inside. em and edge in metres.
+void sew(inout vec3 c, inout float on, float d, float em, float edge, vec3 fill, vec3 rim, vec2 dx, vec2 dy, vec2 q){ float w=max(length(dx),length(dy))*.7+1e-5, a=d+edge/em; float o=smoothstep(-w,w,a), f=smoothstep(-w,w,d); c*=1.-.42*exp(-max(-a,0.)*em/.0026)*step(-.079,d);
+ c=mix(c,rim,o); c=mix(c,fill,f); float th=smoothstep(.0011,.0014,d*em)*(1.-smoothstep(.0019,.0022,d*em))*step(.5,fract((q.x+q.y)*215.))*(1.-smoothstep(.0006,.0016,w*em)); c=mix(c,fill*.66+.03,th*.8); on=max(on,o); }
+// Open knit: rows of small holes between raised threads, sizes in metres.
+void weave(inout vec3 c, vec2 q, float p){ vec2 k=q*(3.14159/p)*vec2(1.,1.15); float h=clamp((abs(cos(k.x)*cos(k.y))-.45)/.4,0.,1.); float w=max(length(dFdx(q)),length(dFdy(q)))/p; h=mix(h,.26,smoothstep(.22,.60,w)); float l=dot(c,vec3(.3,.59,.11)); float a=mix(.52,.13,smoothstep(.45,.80,l)); c=c*(1.-a*h)+(1.-h)*a*.05; }
 vec2 number(vec2 q, float w){ vec2 dx=dFdx(q)/vec2(w,1.),dy=dFdy(q)/vec2(w,1.); if(uNum<10) return glyph(uNum,vec2(q.x/w+.5,q.y+.5),dx,dy); float x=q.x/w+1.; int k=x<1.?uNum/10:uNum%10; return glyph(k,vec2(fract(clamp(x,0.,1.9999)),q.y+.5)+vec2(x<0.?-9.:x>=2.?9.:0.,0.),dx,dy); }
 float ridge(vec2 p){ float n=1.-abs(2.*noise(p)-1.); return n*n; }
 // Cloth: how high the folds stand at a place on him.
-float shirt(vec3 p){ float ax=abs(p.x); float s=sign(p.x); vec2 w=vec2(noise(p.xz*6.+p.y*3.),noise(p.zx*7.+4.))-.5; float low=smoothstep(1.26,1.08,p.z), pit=exp(-pow((ax-.17)/.06,2.))*exp(-pow((p.z-1.40)/.13,2.)), arm=smoothstep(.19,.24,ax);
- float a=ridge(vec2(p.x*5.+p.y*6.,p.z*15.)+w*2.6); float b=ridge(vec2((ax*.7+p.z)*17.,(p.z-ax)*4.+p.y*5.)+w*1.8+9.); float c=ridge(vec2(((ax-.17)*.83-(p.z-1.6)*.55)*26.,p.y*9.)+w*2.);
- float d2=ridge(vec2(p.x*3.2-p.z*2.2,p.z*6.5+ax*3.)+w*3.1+3.), bk=smoothstep(.0,.06,p.y); return (a*(.0024+.0100*low)*(1.-arm)+d2*.0058*(1.-arm)*(.55+.45*bk)*smoothstep(1.56,1.46,p.z)+b*.0085*pit+c*.0022*arm+noise(p.xz*42.+p.y*20.)*.0007); }
+// Pulled tight over the pads: soft creases from under the arms and just above the belt, and nothing across his number.
+float shirt(vec3 p){ float ax=abs(p.x); vec2 w=vec2(noise(p.xz*6.+p.y*3.),noise(p.zx*7.+4.))-.5; float low=smoothstep(1.20,1.09,p.z), pit=exp(-pow((ax-.165)/.045,2.))*exp(-pow((p.z-1.41)/.10,2.));
+ float a=ridge(vec2(p.x*5.+p.y*6.,p.z*15.)+w*2.2), b=ridge(vec2((ax*.7+p.z)*15.,(p.z-ax)*4.+p.y*5.)+w*1.6+9.); return a*.0030*low+b*.0036*pit; }
 // A soft pad under the cloth, with rounded corners.
 float pad(vec2 q, vec2 h){ vec2 d=abs(q)-h+.022; return smoothstep(.009,-.009,length(max(d,0.))+min(max(d.x,d.y),0.)-.022); }
 float pant(vec3 p){ float ax=abs(p.x); vec2 w=vec2(noise(p.xz*9.),noise(p.zy*9.+3.))-.5; float hip=exp(-pow((p.z-.98)/.09,2.))*smoothstep(.16,.03,ax), kb=exp(-pow((p.z-.60)/.07,2.))*smoothstep(-.02,.05,p.y), th=smoothstep(.55,.70,p.z)*smoothstep(1.05,.9,p.z);
- return ridge(vec2((p.z+ax*.8)*24.,ax*6.+p.y*5.)+w*2.)*.0060*hip+ridge(vec2(p.z*34.,p.x*8.)+w)*.0050*kb+ridge(vec2(p.x*7.+p.y*7.,p.z*13.)+w*2.4)*.0024*th+(pad(vec2(ax-.135,p.z-.815),vec2(.046,.085))*.0075+pad(vec2(ax-.150,p.z-.615),vec2(.040,.050))*.0065)*smoothstep(-.03,-.06,p.y); }
+ return ridge(vec2((p.z+ax*.8)*24.,ax*6.+p.y*5.)+w*2.)*.0026*hip+ridge(vec2(p.z*34.,p.x*8.)+w)*.0024*kb+ridge(vec2(p.x*7.+p.y*7.,p.z*13.)+w*2.4)*.0010*th+(pad(vec2(ax-.135,p.z-.815),vec2(.046,.085))*.0034+pad(vec2(ax-.150,p.z-.615),vec2(.040,.050))*.0030)*smoothstep(-.03,-.06,p.y); }
 // Knitted cloth: rows of small holes. How deep a hole is here, fading out before it shimmers.
 float knit(vec3 p, vec3 rn, float per){ float u=abs(rn.x)>.72?p.y:p.x; vec2 k=vec2(u,p.z+p.y*.0)*per; if(abs(rn.z)>.75) k=vec2(p.x,p.y)*per; float fade=1.-smoothstep(.22,.60,max(fwidth(k.x),fwidth(k.y))); k.x+=.5*floor(mod(k.y,2.)); vec2 f=fract(k)-.5; return smoothstep(.36,.14,length(f*vec2(1.,1.15)))*fade; }
 float line(float x, float a, float b){ float w=fwidth(x)*.7+1e-5; return smoothstep(a-w,a+w,x)*(1.-smoothstep(b-w,b+w,x)); }
@@ -115,33 +126,28 @@ void main(){
      else if(wv==6){ vec2 g=q*34.; g.x*=1.1547; g.y+=.5*step(.5,fract(g.x*.5)); vec2 f=abs(fract(vec2(g.x,g.y))-.5); float d=max(f.x*.9+f.y*.35,f.y); c=mix(c,t2,smoothstep(.36,.40,d)); c=mix(c,t3,step(.6,hash(floor(g)))*.35); }
      else if(wv==7){ float a1=noise(q*11.),a2=noise(q*19.+4.); float cr=min(abs(a1-.5),abs(a2-.48)*.8); c=mix(c,uCol[3].rgb,(1.-smoothstep(.004,.016,cr))*.75); c=mix(c,t2,smoothstep(.55,.75,a2)*.6); }
      else if(wv==8){ vec2 k=vec2(q.x*side-q.y*.42,q.y); float x=k.x/.030; float id=floor(x); float w=.5-abs(fract(x)-.5); float y=fract(k.y*3.6+hash(vec2(id,2.))*1.); float cl=smoothstep(.0,.35,y)*smoothstep(1.,.65,y)*.34; c=mix(c,mix(t3,uCol[3].rgb,.35),step(.5-w,cl)); } }
-   // along the sleeve: 0 at the shoulder, up toward the cuff
-   float arm=vU.x*.3; float sleeve=smoothstep(.012,.022,arm);
-   if(sleeve>0.){ int cut=int(uCol[3].a+.5); vec3 a1=uCol[3].rgb,a2=uCol[4].rgb; float ro=vU.y;
-     if(cut==0){ c=mix(c,a1,line(arm,.052,.072)*sleeve); c=mix(c,a2,line(arm,.077,.087)*sleeve); c=mix(c,a1,line(arm,.092,.110)*sleeve); }
+   // Its layout: front, back, sleeves and shoulder tops, each in metres across and up.
+   int side=int(vU.y*4.); float mx=vU.x-.5, h=fract(vU.y*4.)*.75, z=1.05+h; vec2 mdx=dFdx(vU)*vec2(1.,3.), mdy=dFdy(vU)*vec2(1.,3.); float sleeve=side==2?1.:0., arm=side==2?h-.03:0.; vec2 q=vec2(mx,z); vec3 rim=distance(uCol[2].rgb,uCol[0].rgb)<.16&&distance(uCol[3].rgb,uCol[1].rgb)>.25?uCol[3].rgb:uCol[2].rgb;
+   if(side==2){ int cut=int(uCol[3].a+.5); vec3 a1=uCol[3].rgb,a2=uCol[4].rgb;
+     if(cut==0){ c=mix(c,a1,line(arm,.066,.098)); c=mix(c,a2,line(arm,.076,.088)); }
      else if(cut==1){ // a thick band between two rows of sewn blocks
        vec3 bk=uCol[9].rgb; float rows=line(arm,.030,.042)+line(arm,.074,.086); float k=atan(p.y-.012,p.z-1.55+(ax-.17)*.55)*15.; float gap=smoothstep(.055,.055+fwidth(k)*.8+1e-4,.5-abs(fract(k)-.5)); c=mix(c,uCol[0].rgb,line(arm,.026,.112)*sleeve);
        c=mix(c,bk*(1.-.10*step(.5,fract(arm*900.))*near),rows*gap*sleeve); c=mix(c,a1,line(arm,.047,.069)*sleeve); float th=line(arm,.0478,.0488)+line(arm,.0672,.0682); c*=1.-.30*th*near*step(.4,fract(k*6.)); }
      else if(cut==2){ for(int i=0;i<3;i++){ float q=.038+float(i)*.019; c=mix(c,i==1?a2:a1,line(arm,q,q+.012)*sleeve); } }
      else if(cut==3){ c=mix(c,a2,line(arm,.042,.088)*sleeve); c=mix(c,a1,line(arm,.049,.081)*sleeve); }
      else if(cut==4){ c=mix(c,a1,smoothstep(.070,.0705,arm)*sleeve); c=mix(c,a2,line(arm,.064,.0705)*sleeve); } }
-   if(ax<.19){ bool front=vRN.y<0.; vec2 q; float h; if(front){ q=vec2(p.x,p.z-1.375); h=.225; } else { q=vec2(-p.x,p.z-1.345); h=.27; }
-     // Viewed from the front his left is on the right.
-     vec2 g=number(q/h,.70); c=mix(c,uCol[2].rgb,g.y); c=mix(c,uCol[1].rgb,g.x); num=max(g.x,g.y); r=mix(r,.62,num); float ed=g.x*(1.-g.x)*4.; c*=1.-.28*ed*near; vec2 tw=q*vec2(900.,900.); c*=1.-.07*near*uFine*num*step(.5,fract((tw.x+tw.y)*.35)); vec2 gu=vec2(dFdx(g.y),dFdy(g.y)); float rim=smoothstep(.05,.45,g.y)*(1.-smoothstep(.55,.95,g.y)); c*=1.-.30*rim*near; n=normalize(n+(cross(dFdy(vW),n)*gu.x+cross(n,dFdx(vW))*gu.y)*rim*30.*near);
-     if(!front){ float w=min(.0345,.285/float(max(uLen,1))); float x=(-p.x)/w+float(uLen)*.5; vec2 k=vec2(x,(p.z-1.538)/.056+.5); vec2 dx=dFdx(k),dy=dFdy(k); if(x>0.&&x<float(uLen)){ vec2 g=glyph(uName[int(x)],vec2(fract(x)*.94+.03,k.y),dx,dy); c=mix(c,uCol[1].rgb,g.x); } }
-}
-   // Numbers on top of the shoulders
-   if(arm>.0&&arm<.055&&vRN.z>.15||(ax>.13&&ax<.215&&vRN.z>.55)){ vec2 q=vec2(-p.y*s,(.196-ax)*1.0+(vRN.z<.8?0.:0.))/.062; q=vec2((p.y-.012)*s,(.186-ax))/.066; vec2 g=number(q,.74); c=mix(c,uCol[2].rgb,g.y); c=mix(c,uCol[1].rgb,g.x); num=max(num,g.y); }
-   // Mesh panels down the sides, with piping, and a yoke across the back and chest
-   float sx=vRN.x*s; float side=smoothstep(.80,.84,sx)*step(arm,.004)*step(p.z,1.47); c*=1.-.20*side; c=mix(c,uCol[3].rgb,line(sx,.77,.80)*step(arm,.004)*step(p.z,1.44)*step(1.10,p.z)*.75);
-   float yk=p.z-1.515-.05*ax-(vRN.y>0.?.0:.012); float st=line(yk,-.0012,.0012)+.7*line(yk-.007,-.0006,.0006)*step(.5,fract(p.x*160.)); c*=1.-.32*st*near*step(ax,.17)*(1.-num);
-   float hem=line(p.z,1.124,1.1255)+line(p.z,1.129,1.1300)*step(.5,fract((p.x+p.y)*150.)); c*=1.-.30*hem*near;
-   // Our own patch under the collar: a gold diamond with a ball in it
-   if(vRN.y<0.){ vec2 q=vec2(p.x,p.z-1.584)/vec2(.0135,.0165); float d=abs(q.x)+abs(q.y); if(d<1.){ float b=step(length(q*vec2(1.7,2.6)),1.)*(1.-step(abs(q.y),.05)*step(abs(q.x),.34)); c=d>.80?vec3(.05):mix(vec3(.93,.70,.18),vec3(.05),b); num=1.; } }
-   // Knit: tiny holes, seams and folds
-   vec2 k=vec2(ax>.2?arm:p.x,p.z)*330.; vec2 f=fract(k*vec2(1.,.62)+vec2(floor(mod(k.y*.62,2.))*.5,0.))-.5; float hole=smoothstep(.34,.16,length(f)); c*=1.-(.30+.25*side)*hole*near*uFine*(1.-num);
-   
-   BUMP(shirt) ao=mix(1.,clamp(.62+cav*48.,0.,1.),.62); float sw=smoothstep(.45,.8,noise(p.xz*9.))*exp(-pow((ax-.17)/.05,2.))*exp(-pow((p.z-1.40)/.07,2.)); c*=1.-.22*sw; }
+   if(side<2){
+     if(side==0){ float em=.205*1.36; vec2 s2=vec2(1./(em*.92),1./em), e=vec2(mx,z-1.385)*s2; sew(c,num,digits(e,mdx*s2,mdy*s2),em,.0055,uCol[1].rgb,rim,mdx*s2,mdy*s2,q);
+       // The crest under his collar, and the maker's tag by the hem
+       vec2 l=vec2(mx,z-1.560)/.040+.5; if(l.x>0.&&l.x<1.&&l.y>0.&&l.y<1.){ vec4 g=textureGrad(uLogo,l,mdx/.040,mdy/.040); c=mix(c,g.rgb,g.a); num=max(num,g.a); }
+       vec2 t=abs(vec2(mx+.096,z-1.148))-vec2(.022,.012); if(max(t.x,t.y)<0.){ c=vec3(.80,.81,.79); num=1.; float em2=.0125, x=(mx+.1135)/em2; int w[5]=int[5](31,10,27,16,10); vec2 d1=mdx/em2,d2=mdy/em2; for(int i=0;i<5;i++){ float a=inside(w[i],vec2(x,(z-1.148)/em2),d1,d2); float v=max(length(d1),length(d2))*.7; c=mix(c,vec3(.09,.15,.13),smoothstep(-v,v,a)); x-=ADV[w[i]]; } } }
+     else { float em=.245*1.36; vec2 s2=vec2(1./(em*.94),1./em), e=vec2(mx,z-1.325)*s2; sew(c,num,digits(e,mdx*s2,mdy*s2),em,.0055,uCol[1].rgb,rim,mdx*s2,mdy*s2,q);
+       if(abs(z-1.520)<.045){ float em2=.056*1.36, gap=.131, all=-gap; for(int i=0;i<uLen;i++) all+=ADV[uName[i]]+gap; float sq=min(1.,.285/(all*em2)); vec2 s3=vec2(1./(em2*sq),1./em2); vec2 d1=mdx*s3,d2=mdy*s3; float x=mx*s3.x+all*.5, d=-.08; for(int i=0;i<uLen;i++){ d=max(d,inside(uName[i],vec2(x,(z-1.520)*s3.y),d1,d2)); x-=ADV[uName[i]]+gap; } sew(c,num,d,em2,.0028,uCol[1].rgb,rim,d1,d2,q); } }
+     c*=texture(uCrease,vec2((mx/.7+.5)*.5+(side==1?.5:0.),(1.72-z)/.67)).r*2.;
+     // Side panels in a tighter, darker knit, with a seam and a row of stitches
+     float g=abs(abs(atan(p.x/.17,-(p.y+.015)/.12))-1.5708), lim=.20+.10*clamp((z-1.38)/.08,0.,1.), low=clamp((1.47-z)/.01,0.,1.); c*=1.-.22*low*step(g,lim)*(1.-num); float sm=line(g,lim-.007,lim+.007)*low; c*=1.-.45*sm*near; float st=line(g,lim+.014,lim+.022)*low*step(fract(z*200.),.6); c=mix(c,c*.4+.21,st*near*.6); }
+   if(side==2){ q=vec2(mx,arm); float em=.054*1.36; vec2 e=-vec2(mx,arm-.030)/em; sew(c,num,digits(e,-mdx/em,-mdy/em),em,.0022,uCol[1].rgb,rim,mdx/em,mdy/em,q); }
+   weave(c,q,.0046); c*=1.+.10*(noise(q*34.)-.5); }
  else if(vPart==1||vPart==8){ c=uCol[3].rgb; r=.8; float rib=sin((vPart==1?atan(p.y,p.x)*120.:p.y*900.)); c*=1.-.10*rib*near; }
  else if(vPart==2){ c=uCol[5].rgb; r=.42; float out1=smoothstep(.6,.85,vRN.x*s); float t=atan(vRN.y,vRN.x*s); float la=atan(p.y+.006-.030*smoothstep(.75,.55,p.z),ax-mix(.146,.118,smoothstep(.6,1.05,p.z))); float st=0.; { int cut=int(uCol[5].a+.5); float x=abs(la)/.36; vec3 m1=uCol[6].rgb,m2=uCol[30].rgb,m3=uCol[31].rgb; float w=fwidth(x)*.7+1e-5;
      #define UPTO(E) (1.-smoothstep(E-w,E+w,x))
@@ -150,20 +156,15 @@ void main(){
      else if(cut==2){ st=UPTO(1.05); c=mix(c,m3,st); c=mix(c,m2,UPTO(.86)); c=mix(c,m3,UPTO(.66)); c=mix(c,m1,UPTO(.44)); }
      else if(cut==3){ st=UPTO(.80); c=mix(c,m1,st-UPTO(.28)); }
      else if(cut==4){ st=UPTO(1.05); c=mix(c,m2,st); c=mix(c,m1,UPTO(.88)); }
-     // Open mesh round the back of the legs
-     float ms=(1.-st)*smoothstep(-.25,.05,vRN.y)*step(p.z,1.0); if(ms>0.){ float hh=knit(p,vRN,150.)*ms; c*=1.-.42*hh; DENT(-hh*.0012,1.) } }
-   float wv=knit(p,vRN,300.); c*=1.-.20*wv*uFine; DENT(-wv*.0008,1.2) vec2 tw=vec2((p.x+p.y+p.z)*620.,0.); c*=1.-.07*near*step(.5,fract(tw.x));
-   // Sewn edges beside the stripe, a seam down the inside, the fly, and the hem over the knee
-   float sm=max(sewn((abs(la)-.40)*.09,p.z)*step(p.z,1.07),max(sewn(p.y-.012,p.z)*step(vRN.x*s,-.6),sewn(p.x-.004,p.z)*step(vRN.y,0.)*step(.955,p.z)))*near; c*=1.-.34*sm; DENT(-sm*.0015,1.) float hem=line(p.z,.522,.524)+line(p.z,.530,.532); c*=1.-.35*hem*near;
-   float knee=1.-smoothstep(.035,.085,length(vec2((ax-.150)*.9,(p.z-.62)*.8))); if(vRN.y<0.) tilt(n,vec3(0.,0.,(p.z-.62)*1.0*knee)); 
-   BUMP(pant)
+else if(cut==6){ float a=abs(atan(p.y-(p.z<.6?.02:0.),ax-(p.z<.9?.135:.135-(p.z-.9)*.55)))*.08754; c=mix(c,m1,line(a,-1.,.021)); vec3 mid=distance(vec3(.93),m1)>.25?vec3(.93):uCol[5].rgb; c=mix(c,mid,line(a,-1.,.0085)); c*=1.-.3*line(a,.0219,.0231)*near; } }
+   { float a=atan(p.y-(p.z<.6?.02:0.),ax-(p.z<.9?.135:.135-(p.z-.9)*.55))*.08754; weave(c,vec2(a,p.z),.0034); c*=1.+.09*(noise(vec2(a*70.,p.z*33.))-.5); r=.68; }
    vec4 kb=uCol[32]; int km=int(kb.a+.5); if((km&(p.x>0.?1:2))!=0&&p.z>.538&&p.z<.758){ int kd=km>>2; float z=p.z; vec3 was=c; float kx=ax-.150; float front=step(vRN.y,-.1); float d=length(vec2(kx,(z-.645)*.85)); float ed=line(z,.538,.543)+line(z,.753,.758);
      if(kd==2){ float x1=line(z,.555,.590)+line(z,.705,.740); float cr=max(1.-smoothstep(.011,.013,abs((z-.647)-kx*1.3)),1.-smoothstep(.011,.013,abs((z-.647)+kx*1.3)))*line(z,.585,.71); float on=max(x1,cr); c=mix(c,kb.rgb,on); r=mix(r,.7,on); c*=1.-.25*on*near*(.5+.5*sin(z*1500.)); }
      else { c=kd==0?vec3(.035,.036,.040):kb.rgb; r=.8; float kn=knit(p,vRN,340.); c*=1.-.30*kn*near; n=normalize(vN); DENT(-kn*.0006,near)
        if(kd==0){ float sh=line(z,.548,.592)+line(z,.700,.748); c=mix(c,kb.rgb,sh); r=mix(r,.38,sh); float lip=line(z,.548,.552)+line(z,.588,.592)+line(z,.700,.704)+line(z,.744,.748); c*=1.-.45*lip; float open=front*(1.-smoothstep(.030,.032,d)); c=mix(c,was,open); c=mix(c,vec3(.012),front*smoothstep(.030,.032,d)*(1.-smoothstep(.035,.037,d)));
          float sx=vRN.x*s; float bar=smoothstep(.90,.92,sx)*line(z,.560,.738); float hub=smoothstep(.86,.88,sx)*(1.-smoothstep(.020,.022,abs(z-.645))); float mt=max(bar,hub); c=mix(c,vec3(.50,.51,.53),mt); r=mix(r,.30,mt); m=mix(m,.75,mt); c*=1.-.6*hub*smoothstep(.0045,.0030,abs(abs(z-.645)-.010)); }
        else { float ring=front*smoothstep(.026,.028,d)*(1.-smoothstep(.037,.039,d)); c=mix(c,kb.rgb*.45+.04,ring); DENT(ring*.0016,1.) c=mix(c,kb.rgb*.5,ed); } } } }
- else if(vPart==3){ c=uCol[8].rgb; r=.8; if(p.z>.40&&uCol[25].a>0.) c=uCol[25].rgb; { float ra=atan(p.y-.02,ax-mix(.187,.170,smoothstep(.15,.40,p.z)))*22.; float rb=.5+.5*sin(ra*1.)*(1.-smoothstep(.4,1.6,fwidth(ra))); c*=1.-.16*near*rb; DENT(rb*.0010,near) } c=mix(c,vec3(.93),step(p.z,.225)); }
+ else if(vPart==3){ c=uCol[8].rgb; r=.8; if(p.z>.40&&uCol[25].a>0.) c=uCol[25].rgb; { /* Two stripes round the calf with a lighter one between them, in the colors of his sleeves. */ vec3 k0=c,k1=uCol[3].rgb,k2=uCol[4].rgb; if(distance(k1,k0)<.20) k1=uCol[1].rgb; if(distance(k2,k0)<.20||distance(k2,k1)<.12) k2=distance(vec3(.93),k1)>.25&&distance(vec3(.93),k0)>.25?vec3(.93):k0; c=mix(c,k1,line(p.z,.300,.350)); c=mix(c,k2,line(p.z,.316,.334)); } weave(c,vec2(atan(p.y-.02,ax-.16)*.08754,p.z),.0034); }
  else if(vPart==4&&uCol[13].a<.5){ c=uCol[15].rgb*(.92+.12*noise(p.xy*60.)); r=.5; } else if(vPart==4){ int k=int(uCol[13].a+.5); vec3 g=uCol[13].rgb, g2=uCol[27].rgb; c=g; r=.55; float back=dot(vRN,normalize(vec3(s*.55,0.,.83))); float along=ax*.838-p.z*.546; float tip=smoothstep(-.145,-.115,along-.10); vec2 q=vec2(p.x*s-p.z*.2,p.y)*vec2(260.,300.); float dots=sin(q.x)*sin(q.y)*.5+.5;
    if(back<-.1){ c=k==2||k==3?g2:c*.86; r=.33; c*=1.-.22*near*dots; if(k==13){ vec2 q=vec2(p.y*s*6.8+.5,(ax-.755)*6.8+.5); vec4 lg=texture(uLogo,vec2(q.x,q.y)); if(q.x>0.&&q.x<1.&&q.y>0.&&q.y<1.) c=mix(g2,lg.rgb,lg.a); else c=g2; r=.42; } if(k==10||k==8||k==16) c=mix(c,g2,.85); if(k==4){ vec2 l=vec2(p.y-.0,ax-.70)*30.; c=mix(c,g2,step(abs(fract(l.x+l.y)-.5),.18)); } }
    else { float rib=line(fract((ax*.83-p.z*.55)*22.+p.y*9.),.0,.16)*step(.68,ax)*near;
@@ -431,7 +432,7 @@ impl Gfx {
         let was = crate::gfx::screen(gl);
         let sf = gl.create_framebuffer()?; gl.bind_framebuffer(glow::FRAMEBUFFER, Some(sf)); gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::DEPTH_ATTACHMENT, glow::TEXTURE_2D, Some(st), 0); gl.draw_buffers(&[glow::NONE]); gl.read_buffer(glow::NONE); gl.bind_framebuffer(glow::FRAMEBUFFER, was);
         let grain = tex(256, 256, glow::R8, glow::RED, glow::UNSIGNED_BYTE, glow::LINEAR)?; { let mut x = 0x2545_f491u32; let l: Vec<u8> = (0..65536).map(|_| { x ^= x << 13; x ^= x >> 17; x ^= x << 5; (x >> 11) as u8 }).collect(); gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 1); gl.tex_sub_image_2d(glow::TEXTURE_2D, 0, 0, 0, 256, 256, glow::RED, glow::UNSIGNED_BYTE, Slice(Some(&l))); gl.pixel_store_i32(glow::UNPACK_ALIGNMENT, 4); for a in [glow::TEXTURE_WRAP_S, glow::TEXTURE_WRAP_T] { gl.tex_parameter_i32(glow::TEXTURE_2D, a, glow::REPEAT as i32); } }
-        let g = Gfx { men: prog(gl, MAN_V, if std::env::var("FG_PLAIN").is_ok() { MAN_PLAIN } else { MAN_F })?, sun: prog(gl, MAN_V, SUN_F)?, world: prog(gl, WORLD_V, WORLD_F)?, sky: prog(gl, FULL_V, SKY_F)?, ball: prog(gl, BALL_V, BALL_F)?, blit: prog(gl, FULL_V, BLIT_F)?, ring: prog(gl, RING_V, RING_F)?, dark: prog(gl, DARK_V, DARK_F)?, grain, lods, helms, hair, at: Default::default(), bones, atlas: image(gl, include_bytes!("../assets/atlas.png")).ok_or("atlas")?, head: image(gl, include_bytes!("../assets/head.jpg")).ok_or("head")?, turn: 0, logos: vec![None; 96], place: None, other: None, balls: world_mesh(gl, &b)?, empty: gl.create_vertex_array()?, shadow: (sf, st), target: None, spare: None, rig };
+        let g = Gfx { men: prog(gl, MAN_V, if std::env::var("FG_PLAIN").is_ok() { MAN_PLAIN } else { MAN_F })?, sun: prog(gl, MAN_V, SUN_F)?, world: prog(gl, WORLD_V, WORLD_F)?, sky: prog(gl, FULL_V, SKY_F)?, ball: prog(gl, BALL_V, BALL_F)?, blit: prog(gl, FULL_V, BLIT_F)?, ring: prog(gl, RING_V, RING_F)?, dark: prog(gl, DARK_V, DARK_F)?, grain, lods, helms, hair, at: Default::default(), bones, atlas: image(gl, include_bytes!("../assets/atlas.png")).ok_or("atlas")?, head: image(gl, include_bytes!("../assets/head.jpg")).ok_or("head")?, cloth: [image(gl, include_bytes!("../assets/letters.png")).ok_or("letters")?, image(gl, include_bytes!("../assets/creases.jpg")).ok_or("creases")?], turn: 0, logos: vec![None; 96], place: None, other: None, balls: world_mesh(gl, &b)?, empty: gl.create_vertex_array()?, shadow: (sf, st), target: None, spare: None, rig };
         gl.bind_vertex_array(None); Ok(g)
     } }
     unsafe fn size(&mut self, gl: &glow::Context, w: i32, h: i32, most: i32) -> Result<(), String> {
@@ -493,8 +494,8 @@ impl Gfx {
         for (k, m) in s.men.iter().take(MOST as usize).enumerate().filter(|(_, m)| near_to(m, 1.3, &shut)) { i1(self.sun, "uWho", k as i32); i1(self.sun, "uHide", m.dress.hide | 1 << 19); f1(self.sun, "uHeft", m.heft); f1(self.sun, "uBuff", m.dress.buff); let l = if s.stage { if SMALL { 2 } else { 1 } } else { (grade(m) + 1).clamp(2, 3) }; gl.bind_vertex_array(Some(self.lods[l].vao)); self.runs(gl, l, m.dress.hide | 1 << 19); self.locks(gl, m, l); }
         gl.use_program(Some(self.sun));
         let g = self.target.as_ref().unwrap(); gl.bind_framebuffer(glow::FRAMEBUFFER, Some(g.fb)); gl.viewport(0, 0, w, h); gl.clear_color(0.0, 0.0, 0.03, 1.0); gl.clear(glow::COLOR_BUFFER_BIT | glow::DEPTH_BUFFER_BIT);
-        gl.active_texture(glow::TEXTURE4); gl.bind_texture(glow::TEXTURE_2D, Some(self.shadow.1)); gl.active_texture(glow::TEXTURE1); gl.bind_texture(glow::TEXTURE_2D, Some(self.atlas)); gl.active_texture(glow::TEXTURE2); gl.bind_texture(glow::TEXTURE_2D, Some(self.head));
-        let light = |p: Prog| { gl.use_program(Some(p)); mat(p, "uVP", &vp); mat(p, "uShade", &shade); f3(p, "uEye", s.eye); f3(p, "uSun", sun); f3(p, "uSunC", sc); f3(p, "uUp", up); f3(p, "uDown", down); f1(p, "uTime", s.time); f1(p, "uShadeOn", 1.0); i1(p, "uMap", 4); i1(p, "uAtlas", 1); i1(p, "uHead", 2); i1(p, "uLogo", 3); i1(p, "uBones", 0); f1(p, "uNight", night); f3(p, "uRim", rim); f3(p, "uRimC", if p == self.world { Vec3::ZERO } else { rimc }); f1(p, "uSoft", if s.stage { 7.0 } else { 1.6 }); i1(p, "uTaps", if plain() { 1 } else if s.stage { 10 } else { [3, 4, 8][s.fine] }); };
+        gl.active_texture(glow::TEXTURE4); gl.bind_texture(glow::TEXTURE_2D, Some(self.shadow.1)); gl.active_texture(glow::TEXTURE1); gl.bind_texture(glow::TEXTURE_2D, Some(self.atlas)); gl.active_texture(glow::TEXTURE2); gl.bind_texture(glow::TEXTURE_2D, Some(self.head)); for (k, t) in self.cloth.iter().enumerate() { gl.active_texture(glow::TEXTURE6 + k as u32); gl.bind_texture(glow::TEXTURE_2D, Some(*t)); }
+        let light = |p: Prog| { gl.use_program(Some(p)); mat(p, "uVP", &vp); mat(p, "uShade", &shade); f3(p, "uEye", s.eye); f3(p, "uSun", sun); f3(p, "uSunC", sc); f3(p, "uUp", up); f3(p, "uDown", down); f1(p, "uTime", s.time); f1(p, "uShadeOn", 1.0); i1(p, "uMap", 4); i1(p, "uAtlas", 1); i1(p, "uHead", 2); i1(p, "uLogo", 3); i1(p, "uLetters", 6); i1(p, "uCrease", 7); i1(p, "uBones", 0); f1(p, "uNight", night); f3(p, "uRim", rim); f3(p, "uRimC", if p == self.world { Vec3::ZERO } else { rimc }); f1(p, "uSoft", if s.stage { 7.0 } else { 1.6 }); i1(p, "uTaps", if plain() { 1 } else if s.stage { 10 } else { [3, 4, 8][s.fine] }); };
         crate::mobile::step_done(gl, "shadows"); 
         // Players
         light(self.men); f1(self.men, "uFine", 1.0);
