@@ -43,3 +43,14 @@ pub const I_BALL: usize = 0; pub const I_HELMET: usize = 1; pub const I_PLAYER: 
 pub fn icon(p: &Painter, c: Pos2, s: f32, k: usize, col: Color32) { let id = Id::new("icons"); let t = p.ctx().data(|d| d.get_temp::<TextureHandle>(id)).or_else(|| { let i = image::load_from_memory(include_bytes!("../assets/icons.png")).ok()?.to_rgba8(); let t = p.ctx().load_texture("icons", ColorImage::from_rgba_unmultiplied([i.width() as usize, i.height() as usize], &i), TextureOptions { mipmap_mode: Some(TextureFilter::Linear), ..TextureOptions::LINEAR }); p.ctx().data_mut(|d| d.insert_temp(id, t.clone())); Some(t) }); if let Some(t) = t { let (x, y) = ((k % 8) as f32 / 8.0, (k / 8) as f32 / 5.0); p.image(t.id(), Rect::from_center_size(c, Vec2::splat(s)), Rect::from_min_size(pos2(x, y), vec2(0.125, 0.2)), col); } }
 /// A slanted button with an icon.
 pub fn chip(ui: &Ui, p: &Painter, r: Rect, id: &str, k: usize, s: &str, c: Color32, u: f32) -> bool { let (h, hit) = press(ui, r, id); let c = mix(c, Color32::WHITE, h * 0.18); slab(p, r, c); let g = p.layout_no_wrap(s.into(), black(26.0 * u), on(c)); let i = r.height() * 0.62; let w = g.size().x + i + 9.0 * u; let x = r.center().x - w * 0.5 + r.height() * 0.1; icon(p, pos2(x + i * 0.5, r.center().y), i, k, on(c)); p.galley(pos2(x + i + 9.0 * u, r.center().y - g.size().y * 0.5), g, on(c)); hit }
+
+/// A box with the code of a color: shows the one in use, and gives back another when he types or pastes it.
+pub fn hex_box(ui: &mut Ui, q: Rect, id: impl std::hash::Hash, now: Rgb, u: f32) -> Option<usize> {
+    let id = egui::Id::new(("hex", id)); let c = rgb(now); let shown = format!("#{:02X}{:02X}{:02X}", c.r(), c.g(), c.b()); let held = id.with("held"); let on = ui.memory(|m| m.has_focus(id)) || ui.data(|d| d.get_temp::<bool>(held)).unwrap_or(false);
+    let mut s = if on { ui.data(|d| d.get_temp::<String>(id)).unwrap_or(shown.clone()) } else { shown.clone() }; let good = crate::teams::code(&s).is_some();
+    let r = ui.put(q, egui::TextEdit::singleline(&mut s).id(id).font(semi(18.0 * u)).horizontal_align(egui::Align::Center).vertical_align(egui::Align::Center).text_color(if good { Color32::WHITE } else { Color32::from_rgb(255, 130, 120) }).background_color(Color32::from_rgb(18, 30, 72)));
+    // Whatever was there goes at the first letter typed.
+    if r.gained_focus() { let mut st = egui::TextEdit::load_state(ui.ctx(), id).unwrap_or_default(); st.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(s.chars().count())))); st.store(ui.ctx(), id); }
+    let l: String = s.chars().filter(|c| c.is_ascii_hexdigit()).take(6).collect::<String>().to_uppercase(); let out = if r.changed() && l.len() == 6 || r.lost_focus() && l.len() == 3 { crate::teams::code(&l) } else { None };
+    let still = r.has_focus(); ui.data_mut(|d| { d.insert_temp(id, l.clone()); d.insert_temp(held, still); }); out.filter(|_| format!("#{l}") != shown)
+}

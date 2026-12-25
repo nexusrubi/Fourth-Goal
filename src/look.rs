@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 /// Places in the list of colors the shader reads.
 pub const SLOTS: usize = 32;
 pub const SKIN: [&str; 8] = ["F1C9A5", "E0AC7E", "C68A5C", "A66B42", "8A5636", "6E4128", "4F2D1C", "382015"];
+pub fn color_name(c: usize) -> &'static str { if c >= crate::teams::OWN { "Custom" } else { COLORS[c.min(11)].0 } }
 pub const COLORS: [(&str, &str); 12] = [("Team", ""), ("White", "F2F3F5"), ("Black", "111114"), ("Red", "D01628"), ("Blue", "1C5FD0"), ("Green", "17803D"), ("Gold", "E2B13C"), ("Orange", "F2650F"), ("Purple", "6B2FC4"), ("Pink", "FF5FA8"), ("Volt", "D8FF2E"), ("Chrome", "C9CFD6")];
 pub const VISORS: [&str; 8] = ["None", "Clear", "Smoke", "Black", "Gold", "Blue", "Pink", "Rainbow"];
 pub const MOUTHS: [&str; 13] = ["None", "White", "Black", "Red", "Gold grill", "Volt", "Pink", "Team", "Iced out", "Blue", "Fangs", "Flame", "Camo"];
@@ -33,7 +34,7 @@ pub fn letter(c: char) -> i32 { match c.to_ascii_uppercase() { d @ '0'..='9' => 
 /// `kit` is which of the team's outfits: see KITS.
 pub fn dress(team: usize, kit: usize, l: &Look) -> Dress {
     let t: &Team = &all()[team]; let w = t.worn(kit); let k: &Kit = &w.kit;
-    let pick = |c: usize, own: Rgb| if c == 0 { own } else { hex(COLORS[c.min(11)].1) };
+    let pick = |c: usize, own: Rgb| crate::teams::own(c).unwrap_or_else(|| if c == 0 { own } else { hex(COLORS[c.min(11)].1) });
     let mut col = [[0.0, 0.0, 0.0, 1.0]; SLOTS];
     let mut set = |i: usize, c: Rgb, a: f32| col[i] = [c[0], c[1], c[2], a];
     set(0, k.jersey, 1.0 + k.weave as f32); set(1, k.num, 1.0); set(2, k.edge, 1.0); set(3, k.sleeve[0], k.cut[0] as f32); set(4, k.sleeve[1], 1.0);

@@ -1,6 +1,6 @@
 [package]
 name = "fourth-goal"
-version = "1.0.14"
+version = "1.0.15"
 edition = "2021"
 description = "Fourth & Goal, a football game"
 

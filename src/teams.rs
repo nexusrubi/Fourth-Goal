@@ -26,6 +26,11 @@ impl Kit {
     pub fn block(&self) -> Rgb { *[self.sleeve[1], self.stripe, self.num, self.edge, self.pants, [1.0; 3], [0.06; 3]].iter().find(|c| apart(**c, self.sleeve[0]) > 0.5 && apart(**c, self.jersey) > 0.5).unwrap_or(&self.sleeve[0]) }
 }
 pub const DIVS: [&str; 4] = ["East", "North", "South", "West"];
+/// A color of his own, by its code, kept where the number of one from a list would be: this and the code itself.
+pub const OWN: usize = 1 << 24;
+/// The color with this code, "#1A2B3C" or short "#1AF", as one of his own.
+pub fn code(s: &str) -> Option<usize> { let s = s.trim().trim_start_matches('#'); if !s.is_ascii() { return None; } let s = if s.len() == 3 { s.chars().flat_map(|c| [c, c]).collect() } else { s.to_string() }; if s.len() != 6 || !s.bytes().all(|b| b.is_ascii_hexdigit()) { return None; } usize::from_str_radix(&s, 16).ok().map(|v| v | OWN) }
+pub fn own(i: usize) -> Option<Rgb> { (i >= OWN).then(|| hex(&format!("{:06X}", i & 0xFFFFFF))) }
 pub fn hex(s: &str) -> Rgb { let v = u32::from_str_radix(s, 16).unwrap_or(0xFF00FF); [16, 8, 0].map(|b| ((v >> b) & 255) as f32 / 255.0) }
 static NOW: RwLock<Option<&'static [Team]>> = RwLock::new(None); static TURN: AtomicU32 = AtomicU32::new(0);
 /// The league as it is now, with any teams he made in their spots.

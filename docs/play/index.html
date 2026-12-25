@@ -14,7 +14,7 @@ html,body{margin:0;height:100%;background:#000;overflow:hidden;overscroll-behavi
 <div id="wait"><img src="legend.png" alt="Legend Productions"><div id="bar"><i></i></div><div id="msg"></div></div>
 <div id="turn">Turn your phone sideways to play</div>
 <script type="module">
-const V='1b6bec2f1a', $=i=>document.getElementById(i), game=$('game'); let ac,api,song,url,gain=0;
+const V='5d36cf159f', $=i=>document.getElementById(i), game=$('game'); let ac,api,song,url,gain=0;
 const fail=e=>{console.error(e);$('wait').style.display='flex';$('bar').style.display='none';$('msg').textContent='The game could not start in this browser. It needs WebGL 2: try the newest Safari, Chrome, Edge or Firefox.';};
 // 0: playing. 1: give me the next song.
 window.fgSong=(k,b,v)=>{gain=v;if(b.length){if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(new Blob([b.slice()],{type:'audio/mpeg'}));if(!song)song=new Audio();song.src=url;song.volume=Math.min(1,v);song.play().catch(()=>{});return 0;}
@@ -22,7 +22,7 @@ window.fgSong=(k,b,v)=>{gain=v;if(b.length){if(url)URL.revokeObjectURL(url);url=
 // A tap on the page has to be what opens the picker, so it opens on the finger's way up.
 let file;window.fgAlbum=()=>{if(!file){file=document.createElement('input');file.type='file';file.accept='image/*';file.onchange=async()=>{const f=file.files[0];file.value='';if(!f)return;try{const i=await createImageBitmap(f),k=Math.min(1,900/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=Math.round(i.width*k);c.height=Math.round(i.height*k);c.getContext('2d').drawImage(i,0,0,c.width,c.height);c.toBlob(async b=>api.fg_image(new Uint8Array(await b.arrayBuffer())),'image/png');}catch(e){console.warn(e);}};}file.click();};
 let rec,parts=[];
-window.fgClip=on=>{try{if(on){if(!game.captureStream||!window.MediaRecorder)return false;const t=['video/mp4','video/webm;codecs=vp9','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));if(!t)return false;parts=[];rec=new MediaRecorder(game.captureStream(30),{mimeType:t,videoBitsPerSecond:9e6});rec.ondataavailable=e=>e.data.size&&parts.push(e.data);
+window.fgClip=on=>{try{if(on){if(!game.captureStream||!window.MediaRecorder)return false;const t=['video/mp4','video/webm;codecs=vp9','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));if(!t)return false;parts=[];rec=new MediaRecorder(game.captureStream(60),{mimeType:t,videoBitsPerSecond:3e7});rec.ondataavailable=e=>e.data.size&&parts.push(e.data);
   rec.onstop=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(parts,{type:t}));a.download='fourth-and-goal-replay.'+(t.includes('mp4')?'mp4':'webm');a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);};rec.start();}else if(rec&&rec.state!=='inactive')rec.stop();return true;}catch(e){console.warn(e);return false;}};
 // Browsers only allow sound after a touch or a key.
 const wake=()=>{try{if(!ac){ac=new (window.AudioContext||webkitAudioContext)({sampleRate:44100});const n=ac.createScriptProcessor(2048,0,2);n.onaudioprocess=e=>{const l=e.outputBuffer.getChannelData(0),r=e.outputBuffer.getChannelData(1);if(!api||document.hidden){l.fill(0);r.fill(0);return;}const s=api.fg_sound(l.length);for(let i=0;i<l.length;i++){l[i]=s[2*i];r[i]=s[2*i+1];}};n.connect(ac.destination);window.fgAc=ac;}if(ac.state!=='running')ac.resume();}catch(e){console.warn(e);}};
@@ -31,7 +31,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden){if(song)so
 addEventListener('contextmenu',e=>e.preventDefault());for(const e of ['gesturestart','dblclick'])addEventListener(e,x=>x.preventDefault());
 let had=false,pick=-1;const pads=()=>{if(api){const l=[...(navigator.getGamepads?navigator.getGamepads():[])].filter(p=>p&&p.connected);for(const p of l)if(p.buttons.some(b=>b.pressed))pick=p.index;const p=l.find(p=>p.index===pick)||l.find(p=>p.mapping==='standard')||l[0];if(p){had=true;api.fg_pad(p.id||'pad',Float32Array.from(p.axes),Float32Array.from(p.buttons,b=>b.value||+b.pressed));}else if(had){had=false;api.fg_pad('',new Float32Array(4),new Float32Array(16));}}requestAnimationFrame(pads);};pads();
 try{
-  const r=await fetch('game_bg.wasm?'+V);if(!r.ok)throw Error('download '+r.status);const all=17612860;let got=0;const rd=r.body.getReader(),l=[];for(;;){const {done,value}=await rd.read();if(done)break;l.push(value);got+=value.length;$('bar').firstChild.style.width=Math.min(100,got/all*100)+'%';}
+  const r=await fetch('game_bg.wasm?'+V);if(!r.ok)throw Error('download '+r.status);const all=17615854;let got=0;const rd=r.body.getReader(),l=[];for(;;){const {done,value}=await rd.read();if(done)break;l.push(value);got+=value.length;$('bar').firstChild.style.width=Math.min(100,got/all*100)+'%';}
   const m=await import('./game.js?'+V);await m.default({module_or_path:await new Blob(l,{type:'application/wasm'}).arrayBuffer()});await m.fg_start('game');api=m;$('wait').style.display='none';game.focus();window.fgOn=true;
 }catch(e){fail(e);}
 </script></body></html>

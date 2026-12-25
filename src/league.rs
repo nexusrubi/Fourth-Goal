@@ -6,7 +6,7 @@ fn mix(mut h: u32) -> u32 { h ^= h >> 15; h = h.wrapping_mul(0x2C1B_3C6D); h ^= 
 fn dice(seed: u32, k: u32) -> f32 { (mix(seed ^ k.wrapping_mul(0x9E37_79B9)) >> 8) as f32 / 16777216.0 }
 /// Colors to choose from in the team builder.
 pub const PAINT: [&str; 36] = ["FFFFFF", "D9DCE0", "A5ACB4", "6B7178", "2B2E34", "101114", "FFE14A", "FFB612", "C9A24A", "8A6A34", "5A3A1E", "3A1F12", "FF8A3C", "FB4F14", "D8431F", "E0142C", "B0102A", "6E0F22", "FF7FB0", "E0358C", "A02CC8", "5B2C9C", "33175E", "1B1240", "9CD8FF", "4BA3F0", "0A6CD6", "0B3FA8", "0A2560", "071430", "7CF0C8", "12A08A", "08605A", "5AD040", "14803C", "0E4028"];
-pub fn paint(i: usize) -> Rgb { teams::hex(PAINT[i.min(35)]) }
+pub fn paint(i: usize) -> Rgb { teams::own(i).unwrap_or_else(|| teams::hex(PAINT[i.min(35)])) }
 /// The parts of a uniform he can color, home then away.
 pub const PARTS: [&str; 8] = ["Jersey", "Numbers", "Number edge", "Sleeve stripe", "Second stripe", "Pants", "Pants stripe", "Socks"];
 /// A team someone made. It takes the place of one of the 32 while it is in the league.

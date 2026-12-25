@@ -116,7 +116,7 @@ impl App {
             "arms" => { for (i, m) in self.models.iter_mut().enumerate() { m.hands = [Hands::Block, Hands::Reach(vec3(m.at.x, -0.4, 2.3)), Hands::Carry, Hands::Reach(vec3(m.at.x, -0.6, 1.2)), Hands::Ready][i % 5]; } }
             "ball" => { let l = self.me.clone(); self.line(by(v), vec![(l, false)], 1.0); self.models[0].ball = true; self.models[0].hands = Hands::Show; self.models[0].yaw = 0.3; self.screen = Screen::Uniforms; self.title = Some("ball"); }
             "bugs" => { self.screen = Screen::Bugs; }
-            "make" => { self.team = by("DET"); self.open_maker(true, true, v.parse().unwrap()); if v == "5" { let m = self.maker.as_mut().unwrap(); for n in ["SPD", "CTH", "RTE"] { let i = crate::career::stat(n); while m.points >= m.build.price(&m.look, i) + 3 && m.build.spent[i] < 3 { m.points -= m.build.price(&m.look, i); m.build.spent[i] += 1; } } } }
+            "make" => { self.team = by("DET"); self.open_maker(true, true, v.parse().unwrap()); if let Some(c) = std::env::var("FG_HEX").ok().and_then(|c| crate::teams::code(&c)) { let l = &mut self.maker.as_mut().unwrap().look; l.gloves = c; l.sleeve_col = c; } if v == "5" { let m = self.maker.as_mut().unwrap(); for n in ["SPD", "CTH", "RTE"] { let i = crate::career::stat(n); while m.points >= m.build.price(&m.look, i) + 3 && m.build.spent[i] < 3 { m.points -= m.build.price(&m.look, i); m.build.spent[i] += 1; } } } }
             "draft" => { let l = Look { height: 73, weight: 205, ..self.me.clone() }; let c = crate::career::Career::new(l, Default::default(), 6, 4242); self.team = c.team; self.save.career = Some(c); self.drafted = true; self.open_career(); }
             "season" => { self.drafted = false; let n: u32 = v.parse().unwrap(); if let Some(c) = &mut self.save.career { for _ in 0..n { c.sim(); } } self.open_career(); }
             "set" => { self.save.bug = v.parse().unwrap(); self.screen = Screen::Settings; }
@@ -125,7 +125,7 @@ impl App {
             // A controller in his hands, for a picture: make, then buttons held.
             "pad" => { let (k, h) = v.split_once(',').unwrap_or((v, "0")); crate::pad::set(k, [0.4, 0.8, 0.0, 0.0], &(0..16).map(|i| if h.parse::<u32>().unwrap_or(0) >> i & 1 == 1 { 1.0 } else { 0.0 }).collect::<Vec<f32>>()); if let Some(m) = &mut self.game { m.want = false; } }
             "quick" => { self.open_quick(); self.desk.game = [by("KC"), by("DET")]; }
-            "own" => { let (a, b) = v.split_once(',').unwrap_or((v, "")); if self.save.owns.is_empty() { let mut o = crate::league::Own::new(by("CAR"), 99); if let Ok(f) = std::fs::read(std::env::var("FG_LOGO").unwrap_or_default()) { o.pics[0] = crate::league::clean(&f).unwrap_or_default(); } o.kits[0] = [22, 6, 0, 6, 0, 0, 22, 22]; o.shell = 22; o.mask = 6; o.seats = 21; self.save.owns.push(o); } self.edit_own(0); self.desk.tab = a.parse().unwrap(); self.desk.pick = b.parse().ok(); }
+            "own" => { let (a, b) = v.split_once(',').unwrap_or((v, "")); if self.save.owns.is_empty() { let mut o = crate::league::Own::new(by("CAR"), 99); if let Ok(f) = std::fs::read(std::env::var("FG_LOGO").unwrap_or_default()) { o.pics[0] = crate::league::clean(&f).unwrap_or_default(); } o.kits[0] = [22, 6, 0, 6, 0, 0, 22, 22]; if let Ok(c) = std::env::var("FG_HEX") { let c = crate::teams::code(&c).unwrap(); o.kits[0][0] = c; o.kits[0][6] = c; } o.shell = 22; o.mask = 6; o.seats = 21; self.save.owns.push(o); } self.edit_own(0); self.desk.tab = a.parse().unwrap(); self.desk.pick = b.parse().ok(); }
             "build" => self.open_builder(),
             "office" => { let (a, b) = v.split_once(',').unwrap_or((v, "0")); if self.save.franchise.is_none() && a != "x" { let mut f = crate::league::Franchise::new(by("DET"), 77, &self.save.owns); for _ in 0..b.parse().unwrap_or(0) { f.play(None); } self.save.franchise = Some(f); } self.open_office(); self.desk.tab = a.parse().unwrap_or(0); self.desk.pick = Some(3); self.desk.theirs = Some(9); if a == "8" || a == "9" { let f = self.save.franchise.as_mut().unwrap(); f.finish(); if a == "9" { f.open_draft(); } } }
             "low" => { self.save.quality = Some(v.parse().unwrap()); }
@@ -150,7 +150,7 @@ impl App {
             // One of those catches, played out unseen up to the booth's replay of it.
             "var" => { self.start_game([10, 11], 0, 1, false, 5); let rig = self.rig.clone(); if let Some(m) = &mut self.game { m.t = 100.0; m.called = true; let mut g = crate::review::close_one(v.split('/').next().unwrap().parse().unwrap(), &rig); let dt = 1.0 / 60.0 * crate::game::PACE[1]; while g.t <= 0.8 { g.tick(&rig, dt); } g.act(crate::play::Act::Snap); let mut late = 0; for _ in 0..1400 { g.ev.clear(); g.tick(&rig, dt); m.tape.roll(&g, &rig, dt); if g.review.is_some() { late += 1; if late > 95 { break; } } } if let Some(r) = g.review { let mut w = m.tape.booth(r); if let Some((_, l)) = v.split_once('/') { w.cue(l.parse().unwrap(), 99.0); } m.watch = Some(w); } else { eprintln!("no review: {}", g.say); } m.g = g; } }
             "booth" => { if let Some(m) = &mut self.game { let r = crate::review::Review { truth: false, call: true, score: false, y: 0.0, spot: vec3(-24.4, 53.63, 0.05), ago: 0.0, i: 6, since: 0.5, marks: [None; 3] }; m.g.review = Some(r); m.watch = Some(m.tape.booth(r)); } }
-            "clip" => { if let Some(m) = &mut self.game { let mut w = m.tape.watch(); w.save = Some(crate::clip::Saver::new()); m.watch = Some(w); } }
+            "clip" => { if let Some(m) = &mut self.game { let mut w = m.tape.watch(); if let Ok(s) = v.parse() { w.short(s); } w.save = Some(crate::clip::Saver::new()); m.watch = Some(w); } }
             "drips" => { let k: usize = v[2..].parse().unwrap(); let l = (0..5).map(|i| { let b = Look { body: 3, last: String::new(), sleeves: 3, visor: 0, bands: 0, num: i as u32 + 1, skin: [6, 4, 2, 5, 1][i], hang: true, ..Look::default() }; (match k { 0 => Look { glove_kind: i + 1, gloves: [0, 0, 5, 2, 11][i], glove_col2: [1, 1, 2, 10, 0][i], sleeves: 0, last: GLOVES[i + 1].into(), ..b }, 1 => Look { sleeve_kind: i, sleeve_col: [1, 2, 0, 0, 1][i], sleeve_col2: [0, 1, 1, 1, 2][i], last: SLEEVES[i].into(), ..b }, _ => Look { sleeve_kind: (i + 5).min(7), sleeve_col: [2, 1, 0, 1, 1][i], sleeve_col2: [0, 2, 1, 0, 0][i], glove_kind: [6, 7, 5, 3, 2][i], last: SLEEVES[(i + 5).min(7)].into(), ..b } }, false) }).take(if k == 2 { 3 } else { 5 }).collect(); self.line(by(&v[..2]), l, 0.72); self.screen = Screen::Uniforms; self.title = Some("hair"); }
             // The five helmets in a row: team, then "side", "back" or "masks".
             // Seven gloves from a number on: team/from.
@@ -201,9 +201,19 @@ impl App {
     }
     /// Out to the edges of the glass, behind the notch.
     pub fn glass(&self, r: Rect) -> Rect { let e = self.safe; Rect::from_min_max(r.min - vec2(e[0], e[1]), r.max + vec2(e[2], e[3])) }
+    /// One picture of a clip: drawn by itself in full HD at the best quality, whatever the game runs at, then shown here too.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn film(&self, ui: &Ui, r: Rect, mut s: Shot, to: &crate::clip::Saver) {
+        s.fine = 2; s.scale = 1.0; s.film = true; let (g, rig, to) = (self.gfx.clone(), self.rig.clone(), to.lens());
+        ui.painter().add(egui::PaintCallback { rect: self.glass(r), callback: Arc::new(egui_glow::CallbackFn::new(move |i, p| {
+            let mut g = g.lock().unwrap(); let gl = p.gl(); if g.is_none() { match Gfx::new(gl, rig.clone()) { Ok(x) => *g = Some(x), Err(e) => { eprintln!("Graphics: {e}"); return; } } }
+            let v = i.viewport_in_pixels(); let fb = p.intermediate_fbo().or_else(|| unsafe { crate::gfx::screen(gl) });
+            unsafe { to.take(gl, g.as_mut().unwrap(), &s, [v.left_px, v.from_bottom_px, v.width_px, v.height_px], fb); }
+        })) });
+    }
     /// Draws the 3D picture under everything else.
     pub fn scene(&self, ui: &Ui, r: Rect, mut s: Shot) {
-        s.fine = self.save.fine(); s.scale *= self.ease.fit();
+        if !s.film { s.fine = self.save.fine(); s.scale *= self.ease.fit(); }
         if self.shot.as_ref().is_some_and(|h| h.wait < h.need) { return; }
         let (g, rig) = (self.gfx.clone(), self.rig.clone());
         let r = self.glass(r);
@@ -214,7 +224,7 @@ impl App {
             g.as_mut().unwrap().paint(gl, &s, [v.left_px, v.from_bottom_px, v.width_px, v.height_px], fb);
         })) });
     }
-    pub fn stage(&self, eye: Vec3, at: Vec3, fov: f32, men: Vec<Man>, balls: Vec<(Vec3, glam::Quat)>) -> Shot { Shot { eye, at, fov, men, balls, home: self.team, time: self.t as f32, night: true, cheer: 0.5, lines: None, flip: false, stage: true, open: false, blur: 0.012, scale: 1.0, fine: 2, score: [0, 0, self.team as i32, self.team as i32, 0, 0], rings: vec![] } }
+    pub fn stage(&self, eye: Vec3, at: Vec3, fov: f32, men: Vec<Man>, balls: Vec<(Vec3, glam::Quat)>) -> Shot { Shot { eye, at, fov, men, balls, home: self.team, time: self.t as f32, night: true, cheer: 0.5, lines: None, flip: false, stage: true, open: false, blur: 0.012, scale: 1.0, film: false, fine: 2, score: [0, 0, self.team as i32, self.team as i32, 0, 0], rings: vec![] } }
 
     fn menu(&mut self, ui: &mut Ui, r: Rect, dt: f32) {
         let u = (r.height() / 720.0).min(r.width() / 1200.0); let t = self.t as f32; let into = if self.shot.is_some() { 9.0 } else { (self.t - self.born) as f32 };

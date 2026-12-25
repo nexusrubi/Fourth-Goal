@@ -6,7 +6,7 @@ use glam::{vec3, Mat4, Quat, Vec3, Vec4};
 type Prog = glow::Program;
 struct Mesh { vao: glow::VertexArray, n: i32 }
 #[derive(Clone)] pub struct Man { pub pose: Box<Pose>, pub dress: Dress, pub tall: f32, pub heft: f32, /** 0 finest. */ pub lod: usize, /** 0 none, or a ring under his feet of this color. */ pub mark: Option<[f32; 4]> }
-#[derive(Clone)] pub struct Shot { pub eye: Vec3, pub at: Vec3, pub fov: f32, pub men: Vec<Man>, pub balls: Vec<(Vec3, Quat)>, pub home: usize, pub time: f32, pub night: bool, pub cheer: f32, /** Line to gain and of scrimmage, along the field in metres. */ pub lines: Option<(f32, f32)>, pub flip: bool, pub stage: bool, /** An open field, no stadium. */ pub open: bool, /** How soft the background is, as a part of the picture's height. */ pub blur: f32, pub scale: f32, /** 0 low to 2 high. */ pub fine: usize, pub score: [i32; 6], pub rings: Vec<(Vec3, f32, [f32; 4])> }
+#[derive(Clone)] pub struct Shot { pub eye: Vec3, pub at: Vec3, pub fov: f32, pub men: Vec<Man>, pub balls: Vec<(Vec3, Quat)>, pub home: usize, pub time: f32, pub night: bool, pub cheer: f32, /** Line to gain and of scrimmage, along the field in metres. */ pub lines: Option<(f32, f32)>, pub flip: bool, pub stage: bool, /** An open field, no stadium. */ pub open: bool, /** How soft the background is, as a part of the picture's height. */ pub blur: f32, pub scale: f32, /** For a video: drawn at its full size and at its best, however long that takes. */ pub film: bool, /** 0 low to 2 high. */ pub fine: usize, pub score: [i32; 6], pub rings: Vec<(Vec3, f32, [f32; 4])> }
 pub struct Gfx { men: Prog, sun: Prog, world: Prog, sky: Prog, ball: Prog, blit: Prog, ring: Prog, lods: Vec<Mesh>, /** Where each setting of each program is, once asked. */ at: std::cell::RefCell<std::collections::HashMap<(Prog, usize, usize), Option<glow::UniformLocation>>>, /** Every haircut, and where each lies. */ hair: (Mesh, Vec<[[(i32, i32); 3]; 2]>), /** The other helmets, and where each of their shells and masks lies. */ helms: Helm, bones: glow::Texture, atlas: glow::Texture, head: glow::Texture, logos: Vec<Option<glow::Texture>>, turn: u32, place: Option<(usize, Mesh, Vec<Block>)>, balls: Mesh, empty: glow::VertexArray, shadow: (glow::Framebuffer, glow::Texture), target: Option<Target>, pub rig: std::sync::Arc<Rig> }
 type Helm = (Mesh, [[(i32, i32); 2]; 7], [[(i32, i32); 2]; 8]);
 /// A piece of the stadium: first corner, how many, and the box round it.
@@ -433,11 +433,11 @@ impl Gfx {
     pub fn paint(&mut self, gl: &glow::Context, s: &Shot, at: [i32; 4], fbo: Option<glow::Framebuffer>) { let bench = std::env::var("FG_BENCH").is_ok(); if bench { unsafe { gl.finish(); } } let t0 = web_time::Instant::now(); if let Err(e) = unsafe { self.draw(gl, s, at, fbo) } { eprintln!("Drawing failed: {e}"); } if bench { unsafe { gl.finish(); } eprintln!("drawn in {:.1} ms", t0.elapsed().as_secs_f64() * 1000.0); } }
     unsafe fn draw(&mut self, gl: &glow::Context, s: &Shot, at: [i32; 4], fbo: Option<glow::Framebuffer>) -> Result<(), String> {
         static PART: std::sync::OnceLock<f32> = std::sync::OnceLock::new(); let k = s.scale * *PART.get_or_init(|| std::env::var("FG_SMALL").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0));
-        let k = k * (ROWS[s.fine] / (at[3] as f32).max(1.0)).min(1.0); let (w, h) = (((at[2] as f32 * k) as i32).max(16), ((at[3] as f32 * k) as i32).max(16));
+        let k = if s.film { 1.0 } else { k * (ROWS[s.fine] / (at[3] as f32).max(1.0)).min(1.0) }; let (w, h) = (((at[2] as f32 * k) as i32).max(16), ((at[3] as f32 * k) as i32).max(16));
         if self.turn != teams::turn() { self.turn = teams::turn(); for l in &mut self.logos { if let Some(l) = l.take() { gl.delete_texture(l); } } if let Some((_, o, _)) = self.place.take() { gl.delete_vertex_array(o.vao); } }
         for i in s.men.iter().map(|m| m.dress.logo).map(|i| i + 32).chain([s.home + 64]) { if self.logos[i].is_none() { self.logos[i] = image(gl, teams::logo(i % 32, i / 32)); } }
         if self.place.as_ref().is_none_or(|p| p.0 != s.home + if s.open { 100 } else { 0 }) { let mut sh = if s.open { stadium::open() } else { stadium::build(&all()[s.home]) }; let bl = blocks(&mut sh); let m = world_mesh(gl, &sh)?; if let Some((_, o, _)) = self.place.take() { gl.delete_vertex_array(o.vao); } self.place = Some((s.home + if s.open { 100 } else { 0 }, m, bl)); }
-        crate::mobile::step_done(gl, "stadium built"); self.size(gl, w, h, if s.fine == 0 { 0 } else if s.fine == 2 && !SMALL { 4 } else { 2 })?;
+        crate::mobile::step_done(gl, "stadium built"); self.size(gl, w, h, if s.fine == 0 { 0 } else if s.fine == 2 && (!SMALL || s.film) { 4 } else { 2 })?;
         let t = &all()[s.home]; let closed = matches!(t.roof, teams::Roof::Dome);
         let night = if !s.open && (s.night || closed) { 1.0 } else { 0.0 };
         let sun = if night > 0.5 { vec3(0.52, -0.80, 0.60) } else { vec3(0.55, -0.45, 0.62) }.normalize();
@@ -449,7 +449,7 @@ impl Gfx {
         // Who can be seen, and how finely he has to be drawn: by how tall he stands in the picture.
         let cut = sides(&vp); let shut = sides(&shade); let hip = self.rig.id.pelvis; let near_to = |m: &Man, r: f32, s: &[Vec4; 6]| { let p = m.pose.at[hip]; seen(s, p - Vec3::splat(r), p + Vec3::splat(r)) };
         let tall = |m: &Man| h as f32 * 2.0 / (2.0 * (m.pose.at[hip] - s.eye).length().max(0.5) * (s.fov.to_radians() * 0.5).tan());
-        let grade = |m: &Man| { let t = tall(m) * [0.6, 0.85, 1.0][s.fine]; if t > if SMALL { 900.0 } else { 560.0 } && s.fine > 0 { 0 } else if t > 135.0 { 1 } else if t > 62.0 { 2 } else { 3 } };
+        let grade = |m: &Man| { let t = tall(m) * [0.6, 0.85, 1.0][s.fine]; if t > if SMALL && !s.film { 900.0 } else { 560.0 } && s.fine > 0 { 0 } else if t > 135.0 { 1 } else if t > 62.0 { 2 } else { 3 } };
         let show: Vec<Option<usize>> = s.men.iter().take(MOST as usize).map(|m| near_to(m, 1.5, &cut).then(|| grade(m))).collect();
         // Where every bone has gone.
         let mut b = vec![[0.0f32; 4]; NB * 3 * s.men.len().min(MOST as usize)];

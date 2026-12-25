@@ -135,6 +135,16 @@ mod t {
         for h in l { let (s, over, pos, to, got) = h.join().unwrap(); println!("{s}"); assert!(over); if pos == 2 { assert!(to > 0 && got > 0); } }
     }
     #[test] fn taken_away_to_win_it() { let rig = Rig::load(); let mut g = Game::new([10, 11], 1, 180.0, 77, &rig); g.stage_steal(&rig); for _ in 0..60 { g.tick(&rig, 1.0 / 60.0); } g.snap(); let mut k = 0; while g.phase == Phase::Live && k < 900 { g.tick(&rig, 1.0 / 60.0); k += 1; } assert!(g.say.starts_with("Intercepted"), "{}", g.say); assert!(g.guys[17].p.y > 50.0 * YD); g.advance(); assert!(g.phase == Phase::Over && g.pts[1] > g.pts[0]); }
+    #[test] fn any_color_by_its_code() { use crate::teams::{code, own}; assert_eq!(code("#0A64f0"), code("0a64F0")); assert_eq!(code("#1AF"), code("11AAFF")); assert!(code("#12345").is_none() && code("red").is_none() && code("").is_none());
+        let c = crate::league::paint(code("#336699").unwrap()); assert!((c[0] - 0.2).abs() < 0.01 && (c[1] - 0.4).abs() < 0.01 && (c[2] - 0.6).abs() < 0.01); assert!(own(35).is_none());
+        let mut o = crate::league::Own::new(3, 9); o.kits[0][0] = code("#336699").unwrap(); let b: crate::league::Own = serde_json::from_str(&serde_json::to_string(&o).unwrap()).unwrap(); assert_eq!(b.kits[0][0], o.kits[0][0]); assert!((b.rest()[0].len()) == 8); }
+    #[test] fn a_code_can_be_typed() { use egui::*; let ctx = Context::default(); crate::ui::fonts(&ctx); let q = Rect::from_min_size(pos2(20.0, 20.0), vec2(120.0, 32.0)); let mut now = [1.0, 0.0, 0.0]; let mut got = vec![]; let mut t = 0.0;
+        let mut step = |ev: Vec<Event>| { t += 0.05; let raw = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(800.0, 400.0))), time: Some(t), events: ev, ..Default::default() }; let _ = ctx.run(raw, |c| { CentralPanel::default().show(c, |ui| { if let Some(k) = crate::ui::hex_box(ui, q, "x", now, 1.0) { now = crate::teams::own(k).unwrap(); got.push(k & 0xFFFFFF); } }); }); };
+        let tap = |p: Pos2, down: bool| vec![Event::PointerMoved(p), Event::PointerButton { pos: p, button: PointerButton::Primary, pressed: down, modifiers: Modifiers::NONE }]; let c = q.center();
+        step(vec![]); step(tap(c, true)); step(tap(c, false)); step(vec![]); for k in "1a2b3c".chars() { step(vec![Event::Text(k.into())]); } step(vec![]);
+        // The short kind counts once he is done with it.
+        let off = pos2(600.0, 300.0); step(tap(off, true)); step(tap(off, false)); step(vec![]); step(tap(c, true)); step(tap(c, false)); step(vec![]); for k in "#0f8".chars() { step(vec![Event::Text(k.into())]); } step(tap(off, true)); step(tap(off, false)); step(vec![]);
+        assert_eq!(got, vec![0x1A2B3C, 0x00FF88]); }
     /// After a pick everyone on the offense goes after him: nobody stands about or keeps blocking.
     #[test] fn everyone_chases_a_pick() {
         let rig = Rig::load(); let (mut still, mut n, mut gap, mut home, mut plays) = (0, 0, 0.0, 0, 0);
