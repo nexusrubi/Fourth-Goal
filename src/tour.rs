@@ -3,12 +3,12 @@ use crate::{app::*, teams::*, ui::*};
 use egui::*;
 use glam::{vec3, Vec3};
 /// Where the camera is, seconds into the flight: high round the outside, down one end, and low along the turf.
-pub fn way(t: f32) -> (Vec3, Vec3, f32) { let l = [((118.0, -146.0, 74.0), (0.0, 0.0, 6.0), 46.0), ((-20.0, -128.0, 78.0), (0.0, 10.0, 6.0), 48.0), ((-8.0, -66.0, 30.0), (0.0, 20.0, 4.0), 56.0), ((9.0, -30.0, 5.0), (0.0, 40.0, 9.0), 60.0), ((16.0, 20.0, 9.0), (-24.0, 40.0, 14.0), 62.0), ((0.0, 44.0, 18.0), (0.0, -40.0, 7.0), 60.0), ((-70.0, 96.0, 62.0), (0.0, 0.0, 6.0), 52.0), ((-128.0, 60.0, 98.0), (0.0, 0.0, 6.0), 46.0), ((40.0, -170.0, 104.0), (0.0, 0.0, 6.0), 46.0)];
+pub fn way(t: f32) -> (Vec3, Vec3, f32) { let l = [((172.0, -196.0, 92.0), (0.0, -4.0, 10.0), 46.0), ((-34.0, -168.0, 94.0), (0.0, 10.0, 6.0), 50.0), ((-8.0, -66.0, 30.0), (0.0, 20.0, 4.0), 56.0), ((9.0, -30.0, 5.0), (0.0, 40.0, 9.0), 60.0), ((16.0, 20.0, 9.0), (-24.0, 40.0, 14.0), 62.0), ((0.0, 44.0, 18.0), (0.0, -40.0, 7.0), 60.0), ((-70.0, 96.0, 62.0), (0.0, 0.0, 6.0), 52.0), ((-190.0, 90.0, 104.0), (0.0, 0.0, 10.0), 46.0), ((30.0, -236.0, 112.0), (0.0, 0.0, 10.0), 46.0)];
     let v = |k: usize| { let a = l[k % l.len()]; (Vec3::from(a.0), Vec3::from(a.1), a.2) }; let t = t / 3.6; let k = t as usize; let f = t.fract(); let (a, b, c, d) = (v(k + l.len() - 1), v(k), v(k + 1), v(k + 2));
     let mix = |p: Vec3, q: Vec3, r: Vec3, s: Vec3| 0.5 * (2.0 * q + (r - p) * f + (2.0 * p - 5.0 * q + 4.0 * r - s) * f * f + (3.0 * q - p - 3.0 * r + s) * f * f * f); (mix(a.0, b.0, c.0, d.0), mix(a.1, b.1, c.1, d.1), b.2 + (c.2 - b.2) * f) }
 impl App {
     pub fn tour(&mut self, ui: &mut Ui, r: Rect, dt: f32) {
-        self.flight.0 += dt; let shut = matches!(all()[self.team].roof, Roof::Dome | Roof::Glass | Roof::Canopy); let (mut eye, at, mut fov) = way(self.flight.0);
+        self.flight.0 += dt; let shut = crate::arena::soul(&all()[self.team]).shut() && { /* Round the outside first, then in. */ let k = self.flight.0 / 3.6 % 9.0; (1.2..7.0).contains(&k) }; let (mut eye, at, mut fov) = way(self.flight.0);
         // Under a roof he can't go up over it.
         if shut { eye = vec3((eye.x * 0.26).clamp(-28.0, 28.0), (eye.y * 0.46).clamp(-66.0, 66.0), (eye.z * 0.34 + 1.6).min(33.0)); fov = 66.0; }
         let mut s = self.stage(eye, at, fov, vec![], vec![]); s.stage = false; s.blur = 0.0; s.night = !self.flight.1; s.cheer = 0.7; self.scene(ui, r, s);

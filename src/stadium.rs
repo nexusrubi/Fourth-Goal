@@ -65,12 +65,12 @@ pub fn open() -> Shape {
 pub fn build(t: &Team) -> Shape {
     if t.kind == 2 { return school(t); }
     let mut s = Shape::default();
-    let (main, second) = (t.main(), t.second()); let pl = crate::places::plan(&t.site);
+    let (main, second) = (t.main(), t.second()); let pl = crate::places::plan(&t.site); let soul = crate::arena::soul(t); let conc = soul.conc; let edge = conc.map(|x| x * 0.82);
     // Field and what lies around it.
-    let g = 82.0; let l = HL + 42.0;
+    let g = HW + SIDE + 1.5; let l = HL + BACK + 1.5;
     s.quad([vec3(-g, -l, 0.0), vec3(g, -l, 0.0), vec3(g, l, 0.0), vec3(-g, l, 0.0)], if t.turf { [0.0, 1.0, 0.0] } else { [0.0, 0.0, 0.0] }, [[0.0; 2]; 4], 1.0);
     const N: usize = 96;
-    let at = |out: f32| ring(out, N, pl.round);
+    let at = |out: f32| { let mut r = ring(out, N, pl.round); for p in &mut r { p.0 = soul.form.bend(p.0, out); } r };
     // Wall round the field, with boards on it.
     let low = 1.25; let base = at(0.0);
     let long = |r: &[(Vec2, Vec2)]| { let mut d = vec![0.0]; for i in 0..N { d.push(d[i] + r[i].0.distance(r[(i + 1) % N].0)); } d };
@@ -80,7 +80,7 @@ pub fn build(t: &Team) -> Shape {
     let (mut out, mut z) = (0.0, low);
     let plan = pl.decks; let mids: Vec<Vec2> = { let r = at(8.0); (0..N).map(|i| r[i].0.lerp(r[(i + 1) % N].0, 0.5)).collect() };
     // How far out and how high the stands really go at each step round.
-    let mut tops = vec![(0.0f32, low); N]; let gone = |deck: usize, i: usize| deck > 0 && pl.open(deck, mids[i]);
+    let mut tops = vec![(0.0f32, low); N]; let foot = soul; let gone = |deck: usize, i: usize| deck > 0 && (pl.open(deck, mids[i]) || foot.low(mids[i]) < 0.95);
     for (deck, &(rows, tread, rise, gap)) in plan.iter().enumerate() {
         if deck > 0 {
             // Suites and a ribbon board under the next deck.
@@ -92,7 +92,7 @@ pub fn build(t: &Team) -> Shape {
                 s.plain([a.extend(z + gap - 1.2), b.extend(z + gap - 1.2), b2.extend(z + gap - 1.2), a2.extend(z + gap - 1.2)], [0.30, 0.31, 0.33], 0.0);
                 // Lamps in the ceiling, columns, and the ledge the glass stands on.
                 let m = a.lerp(b, 0.5).lerp(a2.lerp(b2, 0.5), 0.5); s.block(m.extend(z + gap - 1.23), vec3(0.45, 0.45, 0.03), [1.0, 0.93, 0.80], 3.0);
-                if i % 4 == 0 { s.bar(a.lerp(a2, 0.80).extend(z - 0.3), a.lerp(a2, 0.80).extend(z + gap - 1.2), 0.24, CONC, 0.0); }
+                if i % 4 == 0 { s.bar(a.lerp(a2, 0.80).extend(z - 0.3), a.lerp(a2, 0.80).extend(z + gap - 1.2), 0.24, conc, 0.0); }
                 s.plain([a.lerp(a2, 0.86).extend(z + 0.95), b.lerp(b2, 0.86).extend(z + 0.95), b2.extend(z + 0.95), a2.extend(z + 0.95)], [0.12, 0.12, 0.13], 0.0); s.plain([b.lerp(b2, 0.86).extend(z), a.lerp(a2, 0.86).extend(z), a.lerp(a2, 0.86).extend(z + 0.95), b.lerp(b2, 0.86).extend(z + 0.95)], [0.16, 0.165, 0.18], 0.0);
             }
             z += gap; out = front;
@@ -105,23 +105,23 @@ pub fn build(t: &Team) -> Shape {
             let k = if deck + 1 < plan.len() { let x = ((out - (back - 8.5)) / 8.0).clamp(0.0, 1.0); 1.0 - 0.62 * x * x * (3.0 - 2.0 * x) } else { 1.0 }; let dim = |c: Rgb| c.map(|x| x * k.sqrt());
             let r2 = at(out + tread); let d2 = long(&r2); let up = z + rise;
             for i in 0..N { let j = (i + 1) % N;
-                let last = deck + 1 == plan.len(); let short = |i: usize| gone(deck, i) || last && pl.wave > 0.0 && row as f32 > rows as f32 * pl.rim(mids[i]); if short(i) { continue; }
+                let last = deck + 1 == plan.len(); let short = |i: usize| gone(deck, i) || deck == 0 && row as f32 >= rows as f32 * soul.low(mids[i]) || last && pl.wave > 0.0 && row as f32 > rows as f32 * pl.rim(mids[i]); if short(i) { continue; }
                 let (a, b, a2, b2) = (r[i].0, r[j].0, r2[i].0, r2[j].0); tops[i] = (out + tread, up);
                 // A wall where a deck ends.
-                if deck > 0 { let foot = z - row as f32 * rise * 0.55 - 1.4; if short((i + N - 1) % N) { s.plain([a.extend(foot), a2.extend(foot), a2.extend(up + 0.9), a.extend(z + 0.9)], [0.34, 0.35, 0.38], 0.0); } if short(j) { s.plain([b2.extend(foot), b.extend(foot), b.extend(z + 0.9), b2.extend(up + 0.9)], [0.34, 0.35, 0.38], 0.0); } }
+                if deck > 0 { let foot = z - row as f32 * rise * 0.55 - 1.4; if short((i + N - 1) % N) { s.plain([a.extend(foot), a2.extend(foot), a2.extend(up + 0.9), a.extend(z + 0.9)], edge, 0.0); } if short(j) { s.plain([b2.extend(foot), b.extend(foot), b.extend(z + 0.9), b2.extend(up + 0.9)], edge, 0.0); } }
                 // Ways in: a doorway through the seats, with a wall round it.
-                if i % 6 == 3 && (gate..gate + 5).contains(&row) {
-                    if row == gate { let f = at(out + 5.0 * tread); let (c, e) = (f[i].0, f[j].0); let zz = z + 5.0 * rise; let w = [0.50, 0.51, 0.53]; let top = zz + 0.95;
-                        s.plain([b.extend(z), e.extend(z), c.extend(z), a.extend(z)], CONC, 0.0);
+                if i % 6 == 3 && (gate..gate + 5).contains(&row) && (deck > 0 || soul.low(mids[i]) * rows as f32 > (gate + 6) as f32) {
+                    if row == gate { let f = at(out + 5.0 * tread); let (c, e) = (f[i].0, f[j].0); let zz = z + 5.0 * rise; let w = conc.map(|x| (x * 1.15).min(0.85)); let top = zz + 0.95;
+                        s.plain([b.extend(z), e.extend(z), c.extend(z), a.extend(z)], conc, 0.0);
                         s.plain([a.extend(z - 0.1), c.extend(z), c.extend(top), a.extend(z + 1.0)], w, 0.0); s.plain([e.extend(z), b.extend(z - 0.1), b.extend(z + 1.0), e.extend(top)], w, 0.0);
                         s.quad([e.extend(z), c.extend(z), c.extend(top), e.extend(top)], w, [[1.0, 0.0], [0.0, 0.0], [0.0, 1.0], [1.0, 1.0]], 11.0);
                         s.bar(a.extend(z + 1.05), c.extend(top + 0.05), 0.03, [0.75; 3], 0.0); s.bar(b.extend(z + 1.05), e.extend(top + 0.05), 0.03, [0.75; 3], 0.0); s.bar(c.extend(top + 0.05), e.extend(top + 0.05), 0.03, [0.75; 3], 0.0); }
                     continue;
                 }
-                s.quad([b.extend(z), b2.extend(z), a2.extend(z), a.extend(z)], dim(CONC), [[d[i + 1], 0.0], [d2[i + 1], 1.0], [d2[i], 1.0], [d[i], 0.0]], 6.0);
+                s.quad([b.extend(z), b2.extend(z), a2.extend(z), a.extend(z)], dim(conc), [[d[i + 1], 0.0], [d2[i + 1], 1.0], [d2[i], 1.0], [d[i], 0.0]], 6.0);
                 s.quad([b2.extend(z), a2.extend(z), a2.extend(up), b2.extend(up)], dim(pl.seat(t, i, row, rows, deck, N)), [[d2[i + 1], 0.0], [d2[i], 0.0], [d2[i], 1.0], [d2[i + 1], 1.0]], 6.0);
                 let (am, bm) = (a.lerp(a2, 0.6), b.lerp(b2, 0.6));
-                s.quad([bm.extend(z), am.extend(z), am.extend(z + 1.32), bm.extend(z + 1.32)], [k, 0.0, 0.0], [[d2[i + 1], 0.0], [d2[i], 0.0], [d2[i], 1.0], [d2[i + 1], 1.0]], 20.0 + (row + deck * 40) as f32);
+                s.quad([bm.extend(z), am.extend(z), am.extend(z + 1.32), bm.extend(z + 1.32)], [k, soul.crowd as f32 / 10.0, 0.0], [[d2[i + 1], 0.0], [d2[i], 0.0], [d2[i], 1.0], [d2[i + 1], 1.0]], 20.0 + (row + deck * 40) as f32);
             }
             r = r2; d = d2; out += tread; z = up;
         }
@@ -133,47 +133,24 @@ pub fn build(t: &Team) -> Shape {
     let screen = |s: &mut Shape, m: Vec3, w: f32, h: f32, to: Vec2| { let f = to.normalize(); let x = vec3(-f.y, f.x, 0.0); let u = Vec3::Z; let n = f.extend(0.0);
         s.quad([m - x * w - u * h, m + x * w - u * h, m + x * w + u * h, m - x * w + u * h].map(|p| p + n * 0.35), [0.0; 3], [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]], 5.0);
         let (w, h) = (w + 0.8, h + 0.8); s.plain([m + x * w - u * h, m - x * w - u * h, m - x * w + u * h, m + x * w + u * h].map(|p| p - n * 0.5), DARK, 0.0); s.plain([m - x * w - u * h, m + x * w - u * h, m + x * w + u * h, m - x * w + u * h], DARK, 0.0); };
-    let inside = t.roof == Roof::Dome || t.roof == Roof::Glass || t.roof == Roof::Canopy;
+    let inside = soul.shut();
     let roof_z = z + if inside { 13.0 } else { 9.0 };
     match t.board {
-        Board::Ends => for y in [-1.0, 1.0] { let (out, z) = end[if y > 0.0 { 0 } else { 1 }]; let big = if y > 0.0 { 1.0 } else { 0.82 }; let zz = if inside { z + 3.0 } else { z + 9.5 }; screen(&mut s, vec3(0.0, y * (HL + BACK + out - if inside { 9.0 } else { 0.0 }), zz), 24.0 * big, 7.0 * big, vec2(0.0, -y)); if !inside { for x in [-17.0, 17.0] { s.bar(vec3(x * big, y * (HL + BACK + 1.0 + out), z - 3.0), vec3(x * big, y * (HL + BACK + 1.0 + out), z + 9.0), 0.55, CONC, 0.0); } } },
+        Board::Ends => for y in [-1.0, 1.0] { let (out, z) = end[if y > 0.0 { 0 } else { 1 }]; let big = if y > 0.0 { 1.0 } else { 0.82 }; let zz = if inside { z + 3.0 } else { z + 9.5 }; screen(&mut s, vec3(0.0, y * (HL + BACK + out - if inside { 9.0 } else { 0.0 }), zz), 24.0 * big, 7.0 * big, vec2(0.0, -y)); if !inside { for x in [-17.0, 17.0] { s.bar(vec3(x * big, y * (HL + BACK + 1.0 + out), z - 3.0), vec3(x * big, y * (HL + BACK + 1.0 + out), z + 9.0), 0.55, conc, 0.0); } } },
         Board::Corner => for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] { let p = vec2(x * (HW + 5.0 + out * 0.80), y * (HL + 7.0 + out * 0.66)); screen(&mut s, p.extend(z + 7.0), 15.0, 5.4, -p); },
-        Board::Hung => { for x in [-1.0, 1.0] { screen(&mut s, vec3(x * 7.5, 0.0, 31.0), 27.0, 6.6, vec2(x, 0.0)); } for y in [-1.0, 1.0] { screen(&mut s, vec3(0.0, y * 27.5, 31.0), 7.0, 6.2, vec2(0.0, y)); } for x in [-6.0, 6.0] { for y in [-20.0, 20.0] { s.bar(vec3(x, y, 37.0), vec3(x, y, roof_z + 6.0), 0.18, CONC, 0.0); } } }
+        Board::Hung => { for x in [-1.0, 1.0] { screen(&mut s, vec3(x * 7.5, 0.0, 31.0), 27.0, 6.6, vec2(x, 0.0)); } for y in [-1.0, 1.0] { screen(&mut s, vec3(0.0, y * 27.5, 31.0), 7.0, 6.2, vec2(0.0, y)); } for x in [-6.0, 6.0] { for y in [-20.0, 20.0] { s.bar(vec3(x, y, 37.0), vec3(x, y, roof_z + 6.0), 0.18, conc, 0.0); } } }
         Board::Halo => { let (a, b) = (26.0, 45.0); const M: usize = 64; let q = |i: usize, k: f32| { let t = i as f32 / M as f32 * TAU; vec2(t.cos() * a * k, t.sin() * b * k) }; let h = z + 1.0;
             for i in 0..M { let (p, r) = (q(i, 1.0), q(i + 1, 1.0)); let (u0, u1) = (i as f32 / 16.0, (i + 1) as f32 / 16.0);
                 s.quad([p.extend(h), r.extend(h), r.extend(h + 9.0), p.extend(h + 9.0)], [1.0; 3], [[u0, 0.0], [u1, 0.0], [u1, 1.0], [u0, 1.0]], 5.0);
-                let (p2, r2) = (q(i, 0.965), q(i + 1, 0.965)); s.quad([r2.extend(h), p2.extend(h), p2.extend(h + 9.0), r2.extend(h + 9.0)], [1.0; 3], [[u1, 0.0], [u0, 0.0], [u0, 1.0], [u1, 1.0]], 5.0); s.plain([p.extend(h), p2.extend(h), r2.extend(h), r.extend(h)], DARK, 0.0);
-                if i % 8 == 0 { s.bar(p.extend(h + 9.0), p.extend(roof_z + 9.0), 0.12, CONC, 0.0); } } }
+                let (p2, r2) = (q(i, 0.965), q(i + 1, 0.965)); s.quad([r2.extend(h), p2.extend(h), p2.extend(h + 9.0), r2.extend(h + 9.0)], [1.0; 3], [[-u1, 0.0], [-u0, 0.0], [-u0, 1.0], [-u1, 1.0]], 5.0); s.plain([p.extend(h), p2.extend(h), r2.extend(h), r.extend(h)], DARK, 0.0);
+                if i % 8 == 0 { s.bar(p.extend(h + 9.0), p.extend(roof_z + 9.0), 0.12, conc, 0.0); } } }
     }
-    // Roofs.
-    let edge = at(out + 1.0);
-    match t.roof {
-        Roof::Open | Roof::Ring => {
-            let dep = if t.roof == Roof::Ring { 24.0 } else { 0.0 };
-            if dep > 0.0 { let inn = at(out - dep); for i in 0..N { let j = (i + 1) % N; let (a, b, a2, b2) = (edge[i].0, edge[j].0, inn[i].0, inn[j].0); let (h, h2) = (z + 8.0, z + 13.0); s.plain([a.extend(h), b.extend(h), b2.extend(h2), a2.extend(h2)], [0.58, 0.60, 0.63], 0.0); s.plain([a2.extend(h2 - 0.6), b2.extend(h2 - 0.6), b.extend(h - 0.6), a.extend(h - 0.6)], [0.55, 0.57, 0.6], 0.0); s.plain([a2.extend(h2 - 0.6), b2.extend(h2 - 0.6), b2.extend(h2), a2.extend(h2)], [1.0, 1.0, 1.0], 0.0); if i % 6 == 0 { s.bar(a.extend(z), a.extend(h), 0.4, CONC, 0.0); s.bar(a.extend(h + 7.0), a2.extend(h2), 0.16, [0.9; 3], 0.0); s.bar(a.extend(h), a.extend(h + 7.0), 0.3, [0.9; 3], 0.0); } if i % 3 == 0 { let m = a2.lerp(b2, 0.5); s.block(m.extend(h2 - 0.9), vec3(0.9, 0.9, 0.2), [1.0, 0.98, 0.92], 3.0); } } }
-            else { // Light towers.
-                for i in 0..8 { let a = (i as f32 + 0.5) / 8.0 * TAU; let p = vec2(a.cos().signum() * a.cos().abs().powf(0.7) * (HW + SIDE + 1.5 + out), a.sin().signum() * a.sin().abs().powf(0.7) * (HL + BACK + 1.5 + out)); let h = z + 17.0; let f = (-p).normalize(); let x = vec3(-f.y, f.x, 0.0);
-                    s.bar(p.extend(z - 6.0), p.extend(h), 0.55, [0.6, 0.62, 0.65], 0.0); s.bar(p.extend(z - 6.0) + x * 5.0, p.extend(h), 0.25, [0.6, 0.62, 0.65], 0.0); s.bar(p.extend(z - 6.0) - x * 5.0, p.extend(h), 0.25, [0.6, 0.62, 0.65], 0.0);
-                    for u in -5..=5 { for v in 0..4 { let c = p.extend(h - 2.0 + v as f32 * 1.45) + x * u as f32 * 1.5 + f.extend(-0.35) * 0.6; let (a, b) = (x * 0.62, vec3(0.0, 0.0, 0.58) + f.extend(0.0) * 0.2); s.plain([c - a - b, c + a - b, c + a + b, c - a + b], [1.0, 0.98, 0.92], 3.0); } } s.plain([p.extend(h - 3.0) + x * 9.0, p.extend(h - 3.0) - x * 9.0, p.extend(h + 3.5) - x * 9.0, p.extend(h + 3.5) + x * 9.0], DARK, 0.0); }
-            }
-        }
-        _ => {
-            // A closed roof on trusses. Glass and canopy roofs let the sky through.
-            let clear = t.roof != Roof::Dome; const R: usize = 9; let bow = if t.roof == Roof::Canopy { 9.0 } else { 14.0 };
-            let h = |k: f32| roof_z + bow * (1.0 - k * k); let c0 = [0.62, 0.64, 0.67];
-            for i in 0..N { let j = (i + 1) % N; let (a, b) = (edge[i].0, edge[j].0);
-                s.plain([b.extend(z), a.extend(z), a.extend(roof_z), b.extend(roof_z)], if clear { [0.5, 0.62, 0.75] } else { [0.36, 0.37, 0.40] }, if clear && i % 4 != 0 { 7.0 } else { 0.0 });
-                for k in 0..R { let (u, v) = (1.0 - k as f32 / R as f32, 1.0 - (k + 1) as f32 / R as f32); let pane = clear && (2..7).contains(&k) && i % 4 != 0; s.plain([a * u, b * u, b * v, a * v].into_iter().zip([u, u, v, v]).map(|(p, w)| p.extend(h(w))).collect::<Vec<_>>().try_into().unwrap(), if pane { [0.5, 0.62, 0.75] } else { [0.30, 0.31, 0.34] }, if pane { 7.0 } else { 0.0 }); }
-                if i % 6 == 0 { for k in 0..R { let (u, v) = (1.0 - k as f32 / R as f32, 1.0 - (k + 1) as f32 / R as f32); let lo = |w: f32| (a * w).extend(h(w) - 2.6); let hi = |w: f32| (a * w).extend(h(w) - 0.2); s.bar(lo(u), lo(v), 0.28, c0, 0.0); s.bar(lo(u), hi(v), 0.14, c0, 0.0); s.bar(lo(v), hi(v), 0.14, c0, 0.0); if k > 1 && k < R - 1 { s.block(lo(v) - Vec3::Z * 0.6, vec3(1.3, 1.3, 0.18), [1.0, 0.98, 0.93], 3.0); } } }
-            }
-            // Banners along the rafters.
-            for i in 0..14 { let y = (i as f32 - 6.5) * 6.0; for x in [-1.0, 1.0] { let p = vec3(x * 30.0, y, roof_z + 3.0); s.plain([p - vec3(0.0, 1.5, 4.5), p + vec3(0.0, 1.5, -4.5), p + vec3(0.0, 1.5, 0.0), p - vec3(0.0, 1.5, 0.0)], if i % 2 == 0 { main } else { second }, 0.0); } }
-        }
-    }
+    // Roofs and lights.
+    let rim = at(out + 1.0).into_iter().map(|x| x.0).collect::<Vec<_>>(); crate::arena::cover(&mut s, t, &soul, out, z, roof_z, &|o| at(o).into_iter().map(|x| x.0).collect(), &tops); crate::arena::rig(&mut s, &soul, out, z, &rim, &tops);
     gear(&mut s, t);
     sideline(&mut s, t);
-    crate::places::shell(&mut s, t, &tops, &|o| at(o).into_iter().map(|x| x.0).collect(), 2.4);
-    crate::places::around(&mut s, t, &pl, out, z, [end[0].1, end[1].1], roof_z);
+    crate::places::shell(&mut s, t, &tops, &|o| at(o).into_iter().map(|x| x.0).collect(), 2.4, &soul);
+    crate::places::around(&mut s, t, &pl, out, z, [end[0].1, end[1].1], roof_z); crate::arena::land(&mut s, t, &soul, out, z, &crate::places::building);
     if t.site == "DAL" { for y in [-24.0, 24.0] { for i in 0..24 { let q = |i: usize| { let a = i as f32 / 24.0 * PI; vec3(-a.cos() * (HW + out + 4.0), y, roof_z - 4.0 + a.sin() * 22.0) }; s.bar(q(i), q(i + 1), 1.1, [0.88, 0.89, 0.91], 0.0); } } }
     s
 }

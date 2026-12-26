@@ -4,6 +4,7 @@
 - Announcer by chfox1, CC BY-NC 4.0. Crowd by Quistard, CC BY 3.0. Kick by dersuperanton, CC BY 4.0. All from freesound.org
 - Music by coolrealistic, RokZRooM and Kontraa Music (kontraamusic on freesound.org), CC0
 - Menu lettering: Archivo by Omnibus-Type, SIL Open Font License 1.1 (`assets/fonts/OFL-Archivo.txt`)
+- Menu and scoreboard lettering: Barlow by Jeremy Tribby, SIL Open Font License 1.1 (`assets/fonts/OFL-Barlow.txt`)
 - Saving replays as video uses OpenH264, Copyright (c) 2013 Cisco Systems, BSD 2-Clause
 - Head from the MakeHuman base mesh, CC0 (makehumancommunity.org)
 

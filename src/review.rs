@@ -67,7 +67,7 @@ impl Game {
     /// The booth has seen it: what really happened is what counts.
     pub fn judge(&mut self) { if let Some(r) = self.review.take() { self.phase = Phase::Live; self.stand(r); } }
     fn stand(&mut self, r: Review) {
-        if !r.truth { if let Some(i) = self.holder() { if self.guys[i].me { let k = if self.guys[i].who.pos == "RB" { 3 } else { 0 }; self.stat[k] = self.stat[k].saturating_sub(1); self.worth -= 3.0; } } if self.guys[5].me { self.stat[0] = self.stat[0].saturating_sub(1); self.worth -= 1.0; } self.caught = false; self.down_by = None; self.whistle(None, true); self.say = "No catch, foot was out".into(); }
+        if !r.truth { if let Some(i) = self.holder() { if self.guys[i].me { let k = if self.guys[i].who.pos == "RB" { 3 } else { 0 }; self.stat[k] = self.stat[k].saturating_sub(1); self.worth -= 3.0; } } if self.guys[5].me { self.stat[0] = self.stat[0].saturating_sub(1); self.worth -= 1.0; } self.caught = false; self.down_by = None; self.whistle(None, true); if !self.say.starts_with("Two point") { self.say = "No catch, foot was out".into(); } }
         else if let (true, Some(h)) = (r.score, self.holder()) { self.score_td(h); } else { self.down_by = None; self.whistle(Some(r.y), false); self.stop = true; }
     }
 }
