@@ -7,19 +7,19 @@ pub const SLOTS: usize = 34;
 pub const SKIN: [&str; 8] = ["F1C9A5", "E0AC7E", "C68A5C", "A66B42", "8A5636", "6E4128", "4F2D1C", "382015"];
 pub fn color_name(c: usize) -> &'static str { if c >= crate::teams::OWN { "Custom" } else { COLORS[c.min(11)].0 } }
 pub const COLORS: [(&str, &str); 12] = [("Team", ""), ("White", "F2F3F5"), ("Black", "111114"), ("Red", "D01628"), ("Blue", "1C5FD0"), ("Green", "17803D"), ("Gold", "E2B13C"), ("Orange", "F2650F"), ("Purple", "6B2FC4"), ("Pink", "FF5FA8"), ("Volt", "D8FF2E"), ("Chrome", "C9CFD6")];
-pub const VISORS: [&str; 8] = ["None", "Clear", "Smoke", "Black", "Gold", "Blue", "Pink", "Rainbow"];
-pub const MOUTHS: [&str; 13] = ["None", "White", "Black", "Red", "Gold grill", "Volt", "Pink", "Team", "Iced out", "Blue", "Fangs", "Flame", "Camo"];
+pub const VISORS: [&str; 11] = ["None", "Clear", "Smoke", "Black", "Gold", "Blue", "Pink", "Rainbow", "Ruby", "Emerald", "Frost"];
+pub const MOUTHS: [&str; 17] = ["None", "White", "Black", "Red", "Gold grill", "Volt", "Pink", "Team", "Iced out", "Blue", "Fangs", "Flame", "Camo", "Diamond grill", "Shark", "Galaxy", "Toxic"];
 pub const HAIRS: [&str; 25] = ["Bald", "Fade", "Long dreads", "Short dreads", "Braids", "Afro", "Long hair", "Curls", "Ponytail", "Mohawk", "Twists", "Cornrows", "Waves", "High top", "Man bun", "Two braids", "Tied dreads", "Mullet", "Frohawk", "Messy curls", "Curly top", "Curly mullet", "Middle part", "Textured crop", "Side part"];
 pub const HAIR_COLS: [&str; 7] = ["Black", "Brown", "Blond", "Red", "Grey", "Platinum", "Pink"];
 /// How soft and how muscled each body is.
 pub const BODIES: [(&str, f32, f32); 5] = [("Slim", 0.0, -0.22), ("Lean", 0.03, 0.14), ("Standard", 0.06, 0.38), ("Muscle", 0.05, 1.15), ("Heavy", 0.42, 0.30)];
-pub const GLOVES: [&str; 17] = ["None", "Classic", "Striped", "Camo", "Two tone", "Chrome", "Padded", "Bolt", "Flames", "Tiger", "Drip", "Carbon", "Ice", "Team palms", "Checker", "Scales", "Bones"];
-pub const SLEEVES: [&str; 16] = ["Full", "Half", "Forearm", "Rings", "Camo", "Fade", "Padded", "Wave", "Drip", "Bolts", "Scales", "Flames", "Carbon", "Checker", "Stars", "Splatter"];
+pub const GLOVES: [&str; 21] = ["None", "Classic", "Striped", "Camo", "Two tone", "Chrome", "Padded", "Bolt", "Flames", "Tiger", "Drip", "Carbon", "Ice", "Team palms", "Checker", "Scales", "Bones", "Galaxy", "Leopard", "Toxic", "24K gold"];
+pub const SLEEVES: [&str; 20] = ["Full", "Half", "Forearm", "Rings", "Camo", "Fade", "Padded", "Wave", "Drip", "Bolts", "Scales", "Flames", "Carbon", "Checker", "Stars", "Splatter", "Galaxy", "Lightning", "Leopard", "24K gold"];
 /// Ink on his bare arms.
 pub const INKS: [&str; 7] = ["None", "Bands", "Tribal", "Geometric", "Waves", "Full sleeve", "His name"];
 /// What he wears on his calves.
-pub const CALVES: [&str; 9] = ["Team rings", "Plain", "Compression", "Camo", "Bolts", "Fade", "Scales", "Flames", "Taped"];
-pub const BOOTS: [&str; 10] = ["Classic", "Speed", "High top", "Strapped", "Spatted", "Sock knit", "Chrome", "Flames", "Splatter", "Retro"];
+pub const CALVES: [&str; 12] = ["Team rings", "Plain", "Compression", "Camo", "Bolts", "Fade", "Scales", "Flames", "Taped", "Leopard", "Lightning", "Galaxy"];
+pub const BOOTS: [&str; 14] = ["Classic", "Speed", "High top", "Strapped", "Spatted", "Sock knit", "Chrome", "Flames", "Splatter", "Retro", "Galaxy", "24K gold", "Leopard", "Ice"];
 /// How a knee or elbow brace is built.
 pub const BRACES: [&str; 3] = ["Hinged", "Sleeve", "Straps"];
 pub const SIDES: [&str; 4] = ["None", "Left", "Right", "Both"];
@@ -51,14 +51,14 @@ pub fn dress(team: usize, kit: usize, l: &Look) -> Dress {
     let mut col = [[0.0, 0.0, 0.0, 1.0]; SLOTS];
     let mut set = |i: usize, c: Rgb, a: f32| col[i] = [c[0], c[1], c[2], a];
     set(0, k.jersey, 1.0 + k.weave as f32); set(1, k.num, 1.0); set(2, k.edge, 1.0); set(3, k.sleeve[0], k.cut[0] as f32); set(4, k.sleeve[1], 1.0);
-    set(5, k.pants, k.cut[1] as f32); let [two, gap] = k.trim(); set(30, two, 1.0); set(31, gap, 1.0); set(9, k.block(), 1.0); set(6, k.stripe, 1.0); set(7, k.socks, 1.0); set(8, pick(l.socks, k.socks), l.calf.min(8) as f32);
+    set(5, k.pants, k.cut[1] as f32); let [two, gap] = k.trim(); set(30, two, 1.0); set(31, gap, 1.0); set(9, k.block(), 1.0); set(6, k.stripe, 1.0); set(7, k.socks, 1.0); set(8, pick(l.socks, k.socks), l.calf.min(11) as f32);
     set(10, w.shell, 1.0); set(11, w.band.unwrap_or(w.shell), if w.band.is_some() { 1.0 } else { 0.0 }); set(12, w.mask, 1.0);
-    set(13, if l.bare { if l.tone.is_empty() { hex(SKIN[l.skin.min(7)]) } else { hex(&l.tone) } } else { pick(l.gloves, k.sleeve[0]) }, if l.bare { 0.0 } else { l.glove_kind.clamp(1, 16) as f32 }); set(27, pick(l.glove_col2, k.jersey), 1.0); set(28, pick(l.sleeve_col2, k.jersey), l.ink.min(6) as f32); set(14, k.jersey, 1.0);
+    set(13, if l.bare { if l.tone.is_empty() { hex(SKIN[l.skin.min(7)]) } else { hex(&l.tone) } } else { pick(l.gloves, k.sleeve[0]) }, if l.bare { 0.0 } else { l.glove_kind.clamp(1, 20) as f32 }); set(27, pick(l.glove_col2, k.jersey), 1.0); set(28, pick(l.sleeve_col2, k.jersey), l.ink.min(6) as f32); set(14, k.jersey, 1.0);
     set(15, if l.tone.is_empty() { hex(SKIN[l.skin.min(7)]) } else { hex(&l.tone) }, if l.black { 1.0 } else { 0.0 });
-    let sl = pick(l.sleeve_col, k.sleeve[0]); let sk = (l.sleeve_kind.min(15) + 1) as f32; set(16, sl, (l.sleeves & 1) as f32 * sk); set(17, sl, (l.sleeves >> 1 & 1) as f32 * sk);
-    let (knee, elbow, kind) = (l.knee.min(3), l.elbow.min(3), l.brace.min(2)); let bands = l.bands & !elbow; let bc = pick(l.brace_col, k.jersey); set(32, bc, (knee | kind << 2) as f32); set(33, bc, (elbow | kind << 2) as f32); set(18, pick(l.band_col, k.sleeve[0]), bands as f32); set(19, pick(l.cleats, k.jersey), l.boot.min(9) as f32); { let (a, b) = (pick(l.cleats, k.jersey), k.sleeve[0]); let far = |x: [f32; 3]| (0..3).map(|i| (a[i] - x[i]).abs()).sum::<f32>(); set(20, if l.boot_col2 > 0 { pick(l.boot_col2, b) } else if far(b) > 0.5 { b } else { *[k.jersey, k.pants, [0.03; 3]].iter().find(|x| far(**x) > 0.5).unwrap_or(&[0.9; 3]) }, 1.0); }
-    let v = [("000000", 0.0), ("BFD4E0", 0.16), ("1A1D22", 0.72), ("050507", 0.96), ("C98A1E", 0.80), ("1F62C8", 0.80), ("D9479A", 0.78), ("7A3FE0", 1.80)][l.visor.min(7)]; set(21, hex(v.0), v.1);
-    let mc = if l.mouth == 7 { k.sleeve[0] } else { hex(["F4F4F4", "F4F4F4", "131316", "D01628", "E8B23A", "D8FF2E", "FF5FA8", "", "DCE6F0", "2C7BFF", "9C0A14", "F2650F", "4E6B2E"][l.mouth.min(12)]) }; set(22, mc, match l.mouth { 4 => 1.0, 8 => 2.0, 10 => 3.0, 11 => 4.0, 12 => 5.0, _ => 0.0 });
+    let sl = pick(l.sleeve_col, k.sleeve[0]); let sk = (l.sleeve_kind.min(19) + 1) as f32; set(16, sl, (l.sleeves & 1) as f32 * sk); set(17, sl, (l.sleeves >> 1 & 1) as f32 * sk);
+    let (knee, elbow, kind) = (l.knee.min(3), l.elbow.min(3), l.brace.min(2)); let bands = l.bands & !elbow; let bc = pick(l.brace_col, k.jersey); set(32, bc, (knee | kind << 2) as f32); set(33, bc, (elbow | kind << 2) as f32); set(18, pick(l.band_col, k.sleeve[0]), bands as f32); set(19, pick(l.cleats, k.jersey), l.boot.min(13) as f32); { let (a, b) = (pick(l.cleats, k.jersey), k.sleeve[0]); let far = |x: [f32; 3]| (0..3).map(|i| (a[i] - x[i]).abs()).sum::<f32>(); set(20, if l.boot_col2 > 0 { pick(l.boot_col2, b) } else if far(b) > 0.5 { b } else { *[k.jersey, k.pants, [0.03; 3]].iter().find(|x| far(**x) > 0.5).unwrap_or(&[0.9; 3]) }, 1.0); }
+    let v = [("000000", 0.0), ("BFD4E0", 0.16), ("1A1D22", 0.72), ("050507", 0.96), ("C98A1E", 0.80), ("1F62C8", 0.80), ("D9479A", 0.78), ("7A3FE0", 1.80), ("B00A1E", 0.84), ("0A8F45", 0.82), ("CFEFFF", 0.60)][l.visor.min(10)]; set(21, hex(v.0), v.1);
+    let mc = if l.mouth == 7 { k.sleeve[0] } else { hex(["F4F4F4", "F4F4F4", "131316", "D01628", "E8B23A", "D8FF2E", "FF5FA8", "", "DCE6F0", "2C7BFF", "9C0A14", "F2650F", "4E6B2E", "E8F4FF", "20262E", "3A1460", "0C2A10"][l.mouth.min(16)]) }; set(22, mc, match l.mouth { 4 => 1.0, 8 => 2.0, 10 => 3.0, 11 => 4.0, 12 => 5.0, k @ 13..=16 => k as f32 - 7.0, _ => 0.0 });
     set(26, if l.mouth == 2 { [0.9; 3] } else { hex("131316") }, 1.0);
     set(23, pick(l.towel, k.jersey), 1.0); set(24, hex(["1A1310", "4A2D18", "C9A45C", "A33A1C", "8F9398", "E9E4D6", "FF7AB8"][l.hair_col.min(6)]), match l.hair { 0 => 0.0, 12 => 2.0, _ => 1.0 });
     set(25, pick(l.tights, k.jersey), if l.tights > 0 { 1.0 } else { 0.0 });
@@ -67,5 +67,5 @@ pub fn dress(team: usize, kit: usize, l: &Look) -> Dress {
     let eye = if dark { ["3B2314", "2E1A10", "4A2C18", "3B2314"] } else { ["5B7F9C", "6B4A2A", "5E7350", "4A2C18"] }[(own % 4) as usize]; let e = hex(eye); col[29] = [e[0], e[1], e[2], [0.0, 0.30, 0.55, 0.80, 0.95, 0.42][(own >> 4) as usize % 6]];
     let mut hide = 0; for (p, on) in [(19, l.visor > 0 && !l.no_helmet), (20, l.mouth > 0 && !l.hang), (23, l.mouth > 0 && l.hang && !l.no_helmet), (21, !l.no_towel), (22, false), (6, bands > 0), (11, false), (15, !l.no_helmet), (16, !l.no_helmet && l.mask != 5), (17, !l.no_helmet), (18, !l.no_helmet)] { if !on { hide |= 1 << p; } }
     let mut name = [39; 14]; for (i, c) in l.last.chars().take(14).enumerate() { name[i] = letter(c); }
-    Dress { col, hide, num: l.num % 100, name, logo: team, flip: t.flip, band: w.band.is_some(), hair: if l.hair < 2 { -1 } else { l.hair.min(HAIRS.len() - 1) as i32 }, buff: l.buff(), brace: { let s = match l.sleeve_kind { 1 => 2, 2 => 3, _ => 1 }; (if knee | elbow > 0 { knee | elbow << 2 | kind << 4 } else { 0 } | l.boot.min(9) << 8 | (l.sleeves & 1) * s << 12 | (l.sleeves >> 1 & 1) * s << 14) as i32 }, open: l.no_helmet, helm: if l.no_helmet { [0; 2] } else { [l.helmet.min(6), l.mask.min(7)] } }
+    Dress { col, hide, num: l.num % 100, name, logo: team, flip: t.flip, band: w.band.is_some(), hair: if l.hair < 2 { -1 } else { l.hair.min(HAIRS.len() - 1) as i32 }, buff: l.buff(), brace: { let s = match l.sleeve_kind { 1 => 2, 2 => 3, _ => 1 }; (if knee | elbow > 0 { knee | elbow << 2 | kind << 4 } else { 0 } | l.boot.min(13) << 8 | (l.sleeves & 1) * s << 12 | (l.sleeves >> 1 & 1) * s << 14) as i32 }, open: l.no_helmet, helm: if l.no_helmet { [0; 2] } else { [l.helmet.min(6), l.mask.min(7)] } }
 }

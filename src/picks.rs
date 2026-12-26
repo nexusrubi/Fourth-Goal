@@ -45,7 +45,7 @@ impl App {
             grass(&p, q, hot, u); let d = Rect::from_min_max(q.min + vec2(6.0, 8.0) * u, q.max - vec2(6.0, 46.0) * u);
             if off { offense(&p, d, coded(code), mine); } else { defense(&p, d, COVERS[code].2); }
             label(&p, q, name, hot, u);
-            if hit { m.g.pick_plays(Some(code)); m.g.line_up(&self.rig); done = true; }
+            if hit { m.g.pick_plays(Some(code)); if !m.guest() { m.g.line_up(&self.rig); } done = true; }
         }
         if mine.is_some() && off { text(&p, pos2(c - 558.0 * u, r.top() + 612.0 * u), Align2::LEFT_CENTER, "YOU ARE THE GOLD ONE", semi(20.0 * u), GOLD); }
         done
@@ -56,5 +56,5 @@ impl App {
         for i in 6..11 { let g = &m.g.guys[i]; let mine = i == m.g.ctl; let mut l: Vec<Pos2> = vec![]; let mut a = g.p; for b in &g.route { let n = (a.distance(*b) / 1.0).ceil().max(1.0) as usize; for s in 0..=n { let w = a.lerp(*b, s as f32 / n as f32); let q = vp * w.extend(0.03).extend(1.0); if q.w > 0.4 { l.push(pos2(r.center().x + q.x / q.w * r.width() * 0.5, r.center().y - q.y / q.w * r.height() * 0.5)); } } a = *b; }
             if l.len() > 1 { p.add(Shape::line(l, Stroke::new(r.height() * if mine { 0.008 } else { 0.004 }, fade(if mine { GOLD } else { W }, k * if mine { 0.95 } else { 0.5 })))); } }
     }
-    pub fn snap_now(m: &mut Match) { m.g.act(Act::Snap); }
+    pub fn snap_now(m: &mut Match) { if m.both() { m.act(Act::Snap) }; }
 }

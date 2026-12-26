@@ -4,13 +4,13 @@ use glam::{vec2, vec3, Vec2, Vec3};
 use crate::{app::App, game::Match, ui::*};
 use egui::{pos2, Align2, Color32, Pos2, Rect, Shape, Stroke};
 /// A kick that has to come next, whatever anyone would rather do.
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Must { Kickoff, Point, Punt, Field }
 /// A kick that is away.
-#[derive(Clone, Copy, PartialEq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Boot { /** He waved: he may not run, and nobody may touch him. */ pub fair: bool, /** The returning side has had it. */ pub held: bool, /** It has hit the grass. */ pub down: bool, /** One of the returning side got a hand on it. */ pub touched: bool, /** Where he took it. */ pub from: f32, pub t: f32 }
 /// The two taps: which way, then how hard.
-#[derive(Clone, Copy, PartialEq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Meter { pub t: f32, pub aim: Option<f32>, pub power: Option<f32> }
 pub static KICKOFF: Play = Play { name: "Kickoff", kind: Kind::Kickoff, gun: true, set: PUNT.set, go: [&[], &[], &[], &[], &[]] };
 pub static POINT: Play = Play { name: "Extra Point", kind: Kind::Kick, gun: true, set: KICK.set, go: [&[], &[], &[], &[], &[]] };
@@ -40,10 +40,12 @@ impl Game {
     /// How fast the ball can come off his foot.
     fn leg(&self) -> f32 { 22.4 + 2.9 * self.rate("KPW") }
     /// One tap of the meter. The second starts the play.
-    pub fn press(&mut self) { if self.t < 0.45 { return; } let (a, p) = (self.aim_now(), self.power_now()); let Some(m) = &mut self.meter else { return }; if m.aim.is_none() { m.aim = Some(a); m.t = 0.0; } else if m.power.is_none() && m.t > 0.12 { m.power = Some(p); self.snap(); } }
+    pub fn press(&mut self) { let l = (self.aim_now(), self.power_now()); self.press_at(l); }
+    /// The same, where the needles were on his own screen.
+    pub fn press_at(&mut self, (a, p): (f32, f32)) { if self.t < 0.45 || !a.is_finite() || !p.is_finite() { return; } let (a, p) = (a.clamp(-self.swing(), self.swing()), p.clamp(0.0, 1.0)); let Some(m) = &mut self.meter else { return }; if m.aim.is_none() { m.aim = Some(a); m.t = 0.0; } else if m.power.is_none() && m.t > 0.12 { m.power = Some(p); self.snap(); } }
     /// Everyone where he belongs for a kickoff or a punt.
     pub fn places(&mut self) {
-        let y0 = self.los(); self.boot = None; self.meter = (self.special() && self.on_offense()).then(Meter::default);
+        let y0 = self.los(); self.boot = None; self.meter = (self.special() && (self.on_offense() || self.rival.is_some())).then(Meter::default);
         let mut put = |i: usize, x: f32, y: f32, j: Job| { let g = &mut self.guys[i]; g.p = vec2(x * YD, y0 + y * YD); g.job = j; };
         match self.play.kind {
             Kind::Kickoff if self.onside => { // Five on each side of the ball, and the other side's best hands ten yards off.
@@ -56,7 +58,7 @@ impl Game {
             Kind::Kick => { put(5, -2.0, -9.6, Job::Kicker); put(10, 0.35, -7.0, Job::Quarter); }
             _ => {}
         }
-        if self.my_return() { self.ctl = self.guys.iter().position(|g| g.me && !g.off).unwrap_or(21); } else if self.my_kick() { self.ctl = 5; }
+        for s in 0..2 { if self.rival.is_some() { self.seat_for(s); } else if s > 0 { break; } if self.my_return() { self.ctl = self.guys.iter().position(|g| g.me && !g.off).unwrap_or(21); } else if self.my_kick() { self.ctl = 5; } } self.seat_home();
     }
     /// Where the ball sits before it is kicked.
     fn tee(&self) -> Vec3 { vec3(0.0, self.start - if self.play.kind == Kind::Kick { 7.0 * YD } else { 0.0 }, 0.15) }
@@ -85,8 +87,8 @@ impl Game {
         let (p, v) = self.flight(aim, pow);
         self.ball = Ball::Kicked { p, v }; self.boot = Some(Boot::default()); self.ev.push(if self.play.kind == Kind::Punt { Ev::Punt } else { Ev::Kick });
         if self.play.kind != Kind::Kick { if let Some((at, _)) = self.landing() {
-            if self.my_kick() && !self.guys[self.ctl.min(21)].me { self.ctl = (0..11).filter(|i| *i != 5).min_by(|a, b| self.guys[*a].p.distance(at).total_cmp(&self.guys[*b].p.distance(at))).unwrap_or(5); }
-            if self.my_return() && !self.guys[self.ctl.min(21)].me { self.ctl = self.taker(); } } }
+            self.seat_for(self.has); if self.my_kick() && !self.guys[self.ctl.min(21)].me { self.ctl = (0..11).filter(|i| *i != 5).min_by(|a, b| self.guys[*a].p.distance(at).total_cmp(&self.guys[*b].p.distance(at))).unwrap_or(5); }
+            self.seat_for(1 - self.has); if self.my_return() && !self.guys[self.ctl.min(21)].me { self.ctl = self.taker(); } } }
     }
     /// Where a kick comes down into a man's hands, and how long until then.
     pub fn landing(&self) -> Option<(Vec2, f32)> { let Ball::Kicked { p, v } = self.ball else { return None }; if self.play.kind == Kind::Kick { return None; } let t = (v.z + (v.z * v.z + 2.0 * G * (p.z - 1.35)).max(0.0).sqrt()) / G; Some((p.truncate() + v.truncate() * t, t)) }
@@ -150,7 +152,7 @@ impl Game {
     }
     /// A kickoff or a punt in the air. True when it has been dealt with.
     pub fn fly_kick(&mut self, rig: &Rig, p: Vec3, v: Vec3) {
-        let Some(b) = self.boot else { return }; let i = self.taker(); let punt = self.play.kind == Kind::Punt;
+        self.seat_for(1 - self.has); let Some(b) = self.boot else { return }; let i = self.taker(); let punt = self.play.kind == Kind::Punt;
         let who = [i, self.ctl.min(21)].into_iter().find(|k| { let g = &self.guys[*k]; !g.off && g.up() && g.p.distance(p.truncate()) < 0.95 && p.z < 1.95 * g.look.tall() && p.z > 0.35 && !(*k != self.ctl || self.auto).then_some(p.y > GOAL).unwrap_or(false) });
         if let (Some(k), true) = (who, v.z < 0.0) {
             let sure = 0.975 + 0.024 * self.guys[k].skill.hands; if !b.fair && self.dice() > sure { self.boot = Some(Boot { held: true, from: p.y, ..b }); self.ev.push(Ev::Fumble); self.ball = Ball::Loose { p, v: vec3(v.x * 0.2, v.y * 0.25, 2.2), t: 0.0 }; return; }
@@ -172,7 +174,7 @@ impl Game {
     pub fn can_onside(&self) -> bool { self.phase == Phase::Set && self.play.kind == Kind::Kickoff && self.my_kick() && self.meter.is_some_and(|m| m.aim.is_none()) }
     /// On the grass and nobody has had it yet. True while that is so.
     pub fn roll_kick(&mut self, rig: &Rig, p: Vec3, v: Vec3, t: f32) -> bool {
-        let Some(b) = self.boot.filter(|b| !b.held) else { return false }; let q = p.truncate(); let punt = self.play.kind == Kind::Punt;
+        self.seat_for(1 - self.has); let Some(b) = self.boot.filter(|b| !b.held) else { return false }; let q = p.truncate(); let punt = self.play.kind == Kind::Punt;
         if p.x.abs() > HW || p.y > GOAL { self.off_field(p, v, true); return true; }
         if self.onside {
             if t < if b.touched { 0.30 } else { 0.0 } || p.z > 1.9 { return true; } let ten = b.touched || p.y >= self.start + 10.0 * YD;

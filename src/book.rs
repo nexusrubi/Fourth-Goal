@@ -1,6 +1,6 @@
 //! The playbook, and how good each man is.
 use crate::roster::Player;
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Kind { Pass, /** How far right of the ball the hole is, in yards. */ Run(f32), Punt, Kick, Kickoff }
 /// Spots and routes are in yards from the ball: right, then upfield. In order: left receiver, right receiver, slot, tight end, back.
 pub struct Play { pub name: &'static str, pub kind: Kind, pub gun: bool, pub set: [(f32, f32); 5], pub go: [&'static [(f32, f32)]; 5] }
@@ -106,7 +106,7 @@ pub fn learn(l: &[Draw]) { let mut m = MADE.write().unwrap(); let new = l.iter()
 pub fn coded(k: usize) -> &'static Play { static P: [Play; 61] = PLAYS; match k { 100 => { static K: Play = PUNT; &K } 101 => { static K: Play = KICK; &K } k if k >= OWN => MADE.read().unwrap().get(k - OWN).map_or(&P[0], |x| x.1), k => &P[k.min(P.len() - 1)] } }
 pub const PUNT: Play = Play { name: "Punt", kind: Kind::Punt, gun: true, set: SPREAD, go: [&[], &[], &[], &[], &[]] };
 pub const KICK: Play = Play { name: "Field Goal", kind: Kind::Kick, gun: true, set: [(-5.2, -0.6), (5.2, -0.6), (-6.4, -1.4), (4.0, -0.6), (6.4, -1.4)], go: [&[], &[], &[], &[], &[]] };
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Cover { Two, Three, Man, Blitz, Goal, Four, Under, Nickel }
 pub const COVERS: [(&str, &str, Cover); 8] = [("Cover 2", "Two deep, safe against the deep ball", Cover::Two), ("Cover 3", "Three deep, balanced", Cover::Three), ("Man", "Everyone takes a man", Cover::Man), ("Blitz", "Send the house at the quarterback", Cover::Blitz), ("Goal Line", "Stack the box and stop the run", Cover::Goal), ("Cover 4", "Four deep, nothing over the top", Cover::Four), ("2 Man Under", "Man to man with two safeties behind it", Cover::Under), ("Corner Blitz", "The slot corner comes off the edge", Cover::Nickel)];
 /// How good he is at things, 0 to 1, and his top speed in metres a second.

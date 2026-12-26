@@ -1,6 +1,6 @@
 [package]
 name = "fourth-goal"
-version = "1.0.29"
+version = "1.0.30"
 edition = "2021"
 description = "Fourth & Goal, a football game"
 
@@ -10,6 +10,8 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 ehttp = "0.5"
+ewebsock = { version = "0.8", features = ["tls"] }
+postcard = { version = "1", features = ["use-std"] }
 flate2 = "1"
 egui = { version = "0.31", default-features = false, features = ["default_fonts"] }
 egui_glow = "0.31"

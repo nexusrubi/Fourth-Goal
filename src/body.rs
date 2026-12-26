@@ -530,7 +530,7 @@ impl Doll {
         rig.place(p[0], &rot, self.tall)
     }
 }
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Tackle { /** Arms round the waist, driving through. */ Wrap, /** Arms round the waist from the side or behind, then his own weight dropped behind the legs. */ HipDrop, /** Pulled down by the shoulders from behind. */ Drag, /** Both feet, diving. */ Ankle, /** A shoulder and no arms. */ Stick, /** Low into the thighs, up off the ground over the shoulder, a few steps, and down. */ Lift, /** Locked round the waist, up, and back over his own head. */ Suplex, /** Up off his feet and round over the hip, onto his back. */ Toss }
 impl Tackle {
     /// Ends with the man picked up and put down.

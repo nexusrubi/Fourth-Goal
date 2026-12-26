@@ -1,7 +1,7 @@
 //! The ways to throw it, and the plays built on fooling someone: screens, play action, and the pass he may hand off instead.
 use crate::{body::*, book::{Kind, Play}, play::*, stadium::HW};
 use glam::*;
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Pass { /** On a line but catchable. */ Touch, /** As hard as he can. */ Bullet, /** High, dropped in over the top. */ Lob, /** Behind the receiver, away from the man running with him. */ Back, /** Down where only his man can get it. */ Low, /** Underhand, to someone close. */ Shovel }
 pub const PASSES: [(Pass, &str); 6] = [(Pass::Touch, "TOUCH"), (Pass::Bullet, "BULLET"), (Pass::Lob, "LOB"), (Pass::Back, "BACK SHLDR"), (Pass::Low, "LOW"), (Pass::Shovel, "SHOVEL")];
 impl Pass {
@@ -50,7 +50,7 @@ impl Game {
     pub fn give(&mut self) { if !self.can_give() { return; } if self.guys[10].p.distance(self.guys[5].p) > 1.6 { self.gives = true; return; } self.gives = false; self.ball = Ball::Held(10); self.handed = true; self.ran = true; self.ev.push(Ev::Hand(10)); if self.on_offense() && self.solo.is_none() { self.ctl = 10; } }
     /// Where he acts as if he had it: the back comes past, and the hands go to his belly.
     pub fn mesh(&mut self, dt: f32) -> bool {
-        if !fakes(self.play) || self.t > 0.95 || self.guys[5].throw.is_some() { return false; } if (self.ctl != 5 || self.auto || !self.on_offense()) && self.t >= 0.30 && self.t - dt < 0.30 && self.can_give() && self.dice() < 0.42 { self.gives = true; } if self.gives { self.give(); if self.ran { return true; } }
+        if !fakes(self.play) || self.t > 0.95 || self.guys[5].throw.is_some() { return false; } if (!self.user(5) || self.auto) && self.t >= 0.30 && self.t - dt < 0.30 && self.can_give() && self.dice() < 0.42 { self.gives = true; } if self.gives { self.give(); if self.ran { return true; } }
         let (me, b) = (self.guys[5].p, self.guys[10].p); let g = &mut self.guys[5]; let near = 1.0 - ramp(b.distance(me), 0.9, 2.0); if near > 0.1 { let to = (b - me).normalize_or(way_of(g.yaw)); g.hands = Hands::Reach((me + to * 0.48).extend(1.02)); g.bend = 0.28 * near; g.crouch = 0.06; } self.go(5, Vec2::ZERO, dt); true
     }
     /// The back runs his fake first, right past the passer, and only then his route.
