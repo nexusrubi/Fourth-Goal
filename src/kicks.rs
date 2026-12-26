@@ -61,7 +61,7 @@ impl Game {
         for s in 0..2 { if self.rival.is_some() { self.seat_for(s); } else if s > 0 { break; } if self.my_return() { self.ctl = self.guys.iter().position(|g| g.me && !g.off).unwrap_or(21); } else if self.my_kick() { self.ctl = 5; } } self.seat_home();
     }
     /// Where the ball sits before it is kicked.
-    fn tee(&self) -> Vec3 { vec3(0.0, self.start - if self.play.kind == Kind::Kick { 7.0 * YD } else { 0.0 }, 0.15) }
+    pub fn tee(&self) -> Vec3 { vec3(0.0, self.start - if self.play.kind == Kind::Kick { 7.0 * YD } else { 0.0 }, 0.15) }
     /// Out of the snapper's hands, back to the holder or the punter.
     pub fn snapped(&mut self) {
         let from = vec3(0.0, self.start, 0.30); let k = (self.t / 0.45).min(1.0);
@@ -69,14 +69,14 @@ impl Game {
             Kind::Kickoff => self.ball = Ball::Dead(self.tee()),
             Kind::Kick => { let up = vec3(0.0, 0.0, 0.55 * (k * 3.14).sin()); self.ball = Ball::Dead(from.lerp(self.tee(), k) + up); }
             Kind::Punt if k < 1.0 => { let to = self.guys[5].p.extend(1.0); self.ball = Ball::Dead(from.lerp(to, k) + vec3(0.0, 0.0, 0.5 * (k * 3.14).sin())); }
-            Kind::Punt => self.ball = Ball::Held(5), _ => {} }
+            Kind::Punt if self.t < 1.42 + crate::strike::DROP => self.ball = Ball::Held(5), _ => {} }
     }
     /// Where a kick starts and how it leaves his foot.
     pub fn flight(&self, aim: f32, pow: f32) -> (Vec3, Vec3) {
         let way = vec2(aim.sin(), aim.cos());
         match self.play.kind {
             Kind::Kick => { let v = self.leg() * (0.55 + 0.45 * pow); (self.tee(), (way * v * LIFT.cos()).extend(v * LIFT.sin())) }
-            Kind::Punt => { let t = 3.7 + 0.9 * pow; let from = self.guys[5].p.extend(0.85); let far = (28.0 + 26.0 * pow) * YD + (self.start - from.y); (from, (way * far / t).extend(0.5 * G * t)) }
+            Kind::Punt => { let t = 3.7 + 0.9 * pow; let from = self.foot.unwrap_or(self.guys[5].p + vec2(0.10, 0.78)).extend(0.75); let far = (28.0 + 26.0 * pow) * YD + (self.start - from.y); (from, (way * far / t).extend(0.5 * G * t)) }
             _ if self.onside => (self.tee(), (way * (9.0 + 6.5 * pow)).extend(3.1)),
             _ => { let t = 3.5 + 0.6 * pow; (self.tee(), (way * (30.0 + 45.0 * pow) * YD / t).extend(0.5 * G * t)) }
         }
@@ -103,12 +103,12 @@ impl Game {
     pub fn kick_man(&mut self, i: usize, user: bool, dt: f32) -> bool {
         if !self.special() { return false; } let me = self.guys[i].p; let hold = self.holder(); let off = self.guys[i].off;
         if self.play.kind == Kind::Kick {
-            if i == 5 { if self.boot.is_none() { let to = self.tee().truncate() + vec2(-0.30, -0.35); if self.t > 1.08 { self.boot_it(); } else { let v = if self.t > 0.40 { ((to - me) / (1.08 - self.t).max(0.06)).clamp_length_max(6.0) } else { Vec2::ZERO }; self.shift(i, v, dt); } } else { let v = self.guys[5].v * 0.4; self.shift(i, v, dt); } return true; }
+            if i == 5 { if self.boot.is_none() { let to = self.tee().truncate() + crate::strike::start(false); if self.t > 1.08 { self.boot_it(); } else { let v = if self.t < 0.42 { ((to - me) / (0.44 - self.t).max(0.10)).clamp_length_max(2.0) } else { Vec2::ZERO }; self.shift(i, v, dt); } } else { let v = self.guys[5].v * 0.4; self.shift(i, v, dt); } return true; }
             if i == 10 { let t = self.tee(); let g = &mut self.guys[i]; g.crouch = 0.46; g.bend = 0.85; g.hands = if self.boot.is_none() { Hands::Reach(t + vec3(0.05, 0.0, 0.16)) } else { Hands::Free }; g.v = Vec2::ZERO; return true; }
             if !off && self.boot.is_some() { let v = self.guys[i].v * 0.9; self.shift(i, v, dt); return true; } return false;
         }
         let Some(b) = self.boot else { // Not kicked yet.
-            if i == 5 { if self.play.kind == Kind::Punt { self.guys[5].hands = if hold == Some(5) { Hands::Hold } else { Hands::Ready }; let v = if self.t > 0.75 { vec2(0.0, 2.6) } else { Vec2::ZERO }; self.shift(i, v, dt); if self.t > 1.42 { self.boot_it(); } } else { let to = vec2(-0.30, self.start - 0.35); if self.t > 1.35 { self.boot_it(); } else { let v = ((to - me) / (1.35 - self.t).max(0.10)).clamp_length_max(7.0); self.shift(i, v, dt); } } return true; }
+            if i == 5 { if self.play.kind == Kind::Punt { self.guys[5].hands = if hold == Some(5) && self.t < 1.42 + crate::strike::DROP { Hands::Hold } else { Hands::Ready }; let v = if self.t > 0.75 { vec2(0.0, 2.6) } else { Vec2::ZERO }; self.shift(i, v, dt); if self.t > 1.42 { self.boot_it(); } } else { let to = vec2(0.0, self.start) + crate::strike::start(false); if self.t > 1.60 { self.boot_it(); } else { let v = ((to - me) / (0.96 - self.t).max(0.10)).clamp_length_max(7.0); self.shift(i, v, dt); } } return true; }
             if self.play.kind == Kind::Kickoff { self.guys[i].hands = Hands::Ready; self.guys[i].crouch = 0.08; self.guys[i].bend = 0.25; self.shift(i, Vec2::ZERO, dt); return true; }
             if i == 21 { self.guys[i].hands = Hands::Ready; self.shift(i, Vec2::ZERO, dt); return true; }
             // The two outside get off the line, and the two over them go with them.
@@ -193,6 +193,7 @@ fn ui_time(p: &egui::Painter) -> f32 { (p.ctx().input(|i| i.time) % 1000.0) as f
 impl App {
     /// The ball's whole flight drawn ahead of time, what it will do at the other end, and the dial for how hard.
     pub fn meter(&self, p: &egui::Painter, r: Rect, m: &Match, vp: glam::Mat4, u: f32) {
+        if self.shot.is_some() && std::env::var("FG_KICK").is_ok() { return; }
         let g = &m.g; let Some(k) = g.meter else { return }; if !g.my_kick() || g.boot.is_some_and(|b| b.t > 0.8) { return; } let w = Color32::WHITE; let green = Color32::from_rgb(60, 226, 116); let amber = Color32::from_rgb(255, 176, 40);
         let see = |x: Vec3| { let q = vp * x.extend(1.0); (q.w > 0.6).then(|| (pos2(r.center().x + q.x / q.w * r.width() * 0.5, r.center().y - q.y / q.w * r.height() * 0.5), r.height() / q.w)) };
         let goal = g.play.kind == Kind::Kick; let (lo, hi) = g.sweet(); let v = g.power_now(); let show = if k.aim.is_some() { v } else { (lo + hi) * 0.5 }; let (from, go) = g.flight(g.aim_now(), show);

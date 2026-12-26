@@ -5,15 +5,22 @@ use std::sync::OnceLock;
 
 static PACK: &[u8] = include_bytes!("../assets/dance.bin");
 /// One time round, so that the last picture runs into the first. Turns are the bones' own against the one they hang from, facing -Y.
-struct Dance { fps: f32, /** Beats in one time round. */ beats: f32, bones: Vec<usize>, hips: Vec<Vec3>, rot: Vec<Vec<Quat>> }
+pub struct Dance { fps: f32, /** Beats in one time round. */ beats: f32, bones: Vec<usize>, hips: Vec<Vec3>, rot: Vec<Vec<Quat>> }
 fn dance() -> &'static Dance {
     static D: OnceLock<Dance> = OnceLock::new();
-    D.get_or_init(|| {
-        let b = PACK; let f = |i: usize| f32::from_le_bytes(b[i..i + 4].try_into().unwrap()); let n = |i: usize| u16::from_le_bytes([b[i], b[i + 1]]) as usize; let s = |i: usize| i16::from_le_bytes([b[i], b[i + 1]]) as f32;
+    D.get_or_init(|| open(PACK))
+}
+/// The three who did the touchdown dance, each his own way.
+pub fn team(k: usize) -> &'static Dance {
+    static D: OnceLock<Vec<Dance>> = OnceLock::new();
+    &D.get_or_init(|| { let mut b: &[u8] = include_bytes!("../assets/party.bin"); let mut l = vec![]; while b.len() > 4 { let n = u32::from_le_bytes(b[..4].try_into().unwrap()) as usize; l.push(open(&b[4..4 + n])); b = &b[4 + n..]; } l }).as_slice()[k]
+}
+impl Dance { pub fn long(&self) -> f32 { (self.hips.len() - 1) as f32 / self.fps } }
+fn open(b: &[u8]) -> Dance {
+        let f = |i: usize| f32::from_le_bytes(b[i..i + 4].try_into().unwrap()); let n = |i: usize| u16::from_le_bytes([b[i], b[i + 1]]) as usize; let s = |i: usize| i16::from_le_bytes([b[i], b[i + 1]]) as f32;
         let (nf, nb) = (n(8), n(10)); let bones: Vec<usize> = (0..nb).map(|k| b[12 + k] as usize).collect(); let mut i = 12 + nb; let (mut hips, mut rot) = (vec![], vec![]);
         for _ in 0..nf { hips.push(vec3(s(i), s(i + 2), s(i + 4)) / 8000.0); i += 6; rot.push((0..nb).map(|_| { let q = Quat::from_xyzw(s(i), s(i + 2), s(i + 4), s(i + 6)).normalize(); i += 8; q }).collect()); }
         Dance { fps: f(0), beats: f(4), bones, hips, rot }
-    })
 }
 /// The song it goes with, by number: where to come in, when the beat drops, and how many beats a minute.
 pub const SONG: usize = crate::sound::ROLL; pub const DROP: f32 = 15.47; const BPM: f32 = 70.0;
@@ -23,7 +30,11 @@ pub const EARLY: f32 = 3.45; pub const FROM: f32 = DROP - EARLY;
 pub const CHANCE: f32 = 0.05;
 /// How he stands so many seconds after the drop, at this place and turned this way.
 pub fn pose(rig: &Rig, t: f32, bpm: Option<f32>, at: Vec2, yaw: f32, tall: f32) -> Pose {
-    let d = dance(); let n = d.hips.len(); let round = d.beats * 60.0 / bpm.unwrap_or(BPM); let x = (t / round).rem_euclid(1.0) * n as f32; let i = x as usize % n; let u = x.fract(); let k = |j: i32| (i as i32 + j).rem_euclid(n as i32) as usize; let (a, b, c, e) = (k(-1), i, k(1), k(2));
+    let d = dance(); let n = d.hips.len(); let round = d.beats * 60.0 / bpm.unwrap_or(BPM); let x = (t / round).rem_euclid(1.0) * n as f32; let i = x as usize % n; let k = |j: i32| (i as i32 + j).rem_euclid(n as i32) as usize; between(rig, d, x.fract(), (k(-1), i, k(1), k(2)), at, yaw, tall)
+}
+/// Someone so many seconds into a dance that is done once.
+pub fn step(rig: &Rig, d: &Dance, t: f32, at: Vec2, yaw: f32, tall: f32) -> Pose { let n = d.hips.len(); let x = (t * d.fps).clamp(0.0, n as f32 - 1.001); let i = x as usize; between(rig, d, x.fract(), (i.saturating_sub(1), i, (i + 1).min(n - 1), (i + 2).min(n - 1)), at, yaw, tall) }
+fn between(rig: &Rig, d: &Dance, u: f32, (a, b, c, e): (usize, usize, usize, usize), at: Vec2, yaw: f32, tall: f32) -> Pose {
     // A smooth curve through the pictures, whatever the frame rate.
     let w = [-0.5 * u + u * u - 0.5 * u * u * u, 1.0 - 2.5 * u * u + 1.5 * u * u * u, 0.5 * u + 2.0 * u * u - 1.5 * u * u * u, -0.5 * u * u + 0.5 * u * u * u];
     let hips = d.hips[a] * w[0] + d.hips[b] * w[1] + d.hips[c] * w[2] + d.hips[e] * w[3];

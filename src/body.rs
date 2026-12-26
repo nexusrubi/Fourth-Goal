@@ -90,7 +90,7 @@ pub fn ease(dt: f32, t: f32) -> f32 { 1.0 - (-3.0 * dt / t.max(1e-4)).exp() }
 pub fn yaw_of(d: Vec2) -> f32 { d.x.atan2(-d.y) }
 pub fn way_of(y: f32) -> Vec2 { Vec2::new(y.sin(), -y.cos()) }
 pub fn turn_to(a: f32, b: f32, most: f32) -> f32 { a + ((b - a + PI).rem_euclid(TAU) - PI).clamp(-most, most) }
-fn frame(d: Vec3, h: Vec3) -> Quat { let d = d.normalize_or(Vec3::Z); let h = (h - d * h.dot(d)).normalize_or(d.any_orthonormal_vector()); Quat::from_mat3(&Mat3::from_cols(d, h, d.cross(h))) }
+pub fn frame(d: Vec3, h: Vec3) -> Quat { let d = d.normalize_or(Vec3::Z); let h = (h - d * h.dot(d)).normalize_or(d.any_orthonormal_vector()); Quat::from_mat3(&Mat3::from_cols(d, h, d.cross(h))) }
 /// From the forearm to the ball he carries on it: up off the arm and in against his ribs. His palm faces that way too, under the ball.
 pub fn cradle(chest: Quat, along: Vec3) -> Vec3 { let v = chest * vec3(0.42, -0.22, 0.88); (v - along * v.dot(along)).normalize_or(Vec3::Z) }
 /// His right forearm and hand turned so far under the ball.
@@ -99,7 +99,7 @@ pub fn roll_under(rig: &Rig, chest: Quat, along: Vec3, low: Quat, hand: Quat, k:
     ((Quat::from_axis_angle(along, turn * 0.5) * low).normalize(), hand.slerp(frame(along + up * 0.30, up) * frame(f, n).inverse(), k).normalize())
 }
 /// Where the elbow or knee goes, bending toward `pole`, and where the end gets to.
-fn reach(a: Vec3, l1: f32, l2: f32, to: Vec3, pole: Vec3) -> (Vec3, Vec3) {
+pub fn reach(a: Vec3, l1: f32, l2: f32, to: Vec3, pole: Vec3) -> (Vec3, Vec3) {
     let d = to - a; let far = d.length().clamp((l1 - l2).abs() + 0.02, (l1 + l2) * 0.9995); let d = d.normalize_or(-Vec3::Z);
     let p = (pole - d * pole.dot(d)).normalize_or(d.any_orthonormal_vector());
     let x = (l1 * l1 - l2 * l2 + far * far) / (2.0 * far);
@@ -118,8 +118,8 @@ fn stride(ph: f32) -> [f32; 3] {
 pub enum Hands { /** Free to swing. */ Free, /** Out in front of the chest, pushing. */ Block, /** One flat on top of the other: time out. */ Time, /** Both on the ball, before a throw. */ Hold, /** Tucked under the right arm. */ Carry, /** Ball held to the belly for a picture. */ Show, /** Carried, with the left arm held out, or its palm on a man here. */ Stiff(Option<Vec3>), /** Both to a place in the world. */ Reach(Vec3), /** Just caught: the ball, and how far it has come in under his arm. */ Tuck(Vec3, f32), /** One arm to a place in the world. */ One(usize, Vec3), /** One hand down, ready to go. */ Down, /** Loose and ready. */ Ready, /** Both arms open, then round someone's waist, here. */ Wrap(Vec3), /** Folded in behind a lowered shoulder. */ Ram, /** Thrown out and round to keep his balance, so far into it. */ Flail(f32) }
 /// What the body should be doing now.
 #[derive(Clone, Copy)]
-pub struct Drive { /** Seconds since his foot met the ball, less than nothing before it does. */ pub kick: Option<f32>, /** Seconds since he left the ground in a jump. */ pub leap: Option<f32>, pub pos: Vec2, /** Height of the feet over the ground, when jumping. */ pub z: f32, pub vel: Vec2, pub yaw: f32, pub hands: Hands, pub crouch: f32, pub bend: f32, pub wide: f32, pub look: Vec3, /** The ball is coming to him: he turns his head and shoulders to follow it. */ pub track: bool, /** Laid out backwards rather than forwards. */ pub back: bool, /** Seconds into the throw, if throwing. */ pub throw: Option<f32>, /** 0 upright to 1 flat out in the air. */ pub flat: f32, pub spin: f32, /** Shoulder down to run through someone, 0 to 1. */ pub ram: f32, pub tall: f32, pub heft: f32 }
-impl Default for Drive { fn default() -> Self { Drive { kick: None, leap: None, pos: Vec2::ZERO, z: 0.0, vel: Vec2::ZERO, yaw: 0.0, hands: Hands::Free, crouch: 0.0, bend: 0.0, wide: 0.0, look: Vec3::ZERO, track: false, back: false, throw: None, flat: 0.0, spin: 0.0, ram: 0.0, tall: 1.0, heft: 0.0 } } }
+pub struct Drive { /** Seconds since he left the ground in a jump. */ pub leap: Option<f32>, pub pos: Vec2, /** Height of the feet over the ground, when jumping. */ pub z: f32, pub vel: Vec2, pub yaw: f32, pub hands: Hands, pub crouch: f32, pub bend: f32, pub wide: f32, pub look: Vec3, /** The ball is coming to him: he turns his head and shoulders to follow it. */ pub track: bool, /** Laid out backwards rather than forwards. */ pub back: bool, /** Seconds into the throw, if throwing. */ pub throw: Option<f32>, /** 0 upright to 1 flat out in the air. */ pub flat: f32, pub spin: f32, /** Shoulder down to run through someone, 0 to 1. */ pub ram: f32, pub tall: f32, pub heft: f32 }
+impl Default for Drive { fn default() -> Self { Drive { leap: None, pos: Vec2::ZERO, z: 0.0, vel: Vec2::ZERO, yaw: 0.0, hands: Hands::Free, crouch: 0.0, bend: 0.0, wide: 0.0, look: Vec3::ZERO, track: false, back: false, throw: None, flat: 0.0, spin: 0.0, ram: 0.0, tall: 1.0, heft: 0.0 } } }
 
 #[derive(Clone, Copy, Default)]
 struct Foot { at: Vec2, from: Vec2, stand: bool, yaw: f32 }
@@ -371,9 +371,6 @@ impl Anim {
             let kick = (TAU * self.phase + PI * i as f32).sin() * 0.10;
             let trail = hip + lay * face * vec3(s * 0.04, 0.10 + kick, -0.86) * t;
             let ankle = if air { foot[i].0.lerp(trail, ramp(self.flat, 0.0, 0.6).max(ramp(d.z, 0.0, 0.25) * 0.6)) } else { foot[i].0.lerp(hip + legs[i].0, running) }; let ankle = if running > 0.0 && !air { ankle.with_z(ankle.z.max(ank0 * 0.9)) } else { ankle }; let lift = lerp(foot[i].1, legs[i].1, running);
-            // The kicking leg: drawn back with the knee bent, down through the ball, and up in front of him.
-            let swing = d.kick.filter(|k| i == 1 && *k > -0.32 && *k < 0.85 && !air).map(|k| { let (up, down) = (ramp(k, -0.20, 0.0), ramp(k, 0.0, 0.24)); let h = lerp(lerp(-0.62, 0.20, up), 1.38, down); let n = lerp(lerp(1.55, 0.12, up), 0.10, down); (ramp(k, -0.32, -0.14) * (1.0 - ramp(k, 0.40, 0.85)), h, n) });
-            let ankle = if let Some((w, h, n)) = swing { let x = h.sin() * l1 + (h - n).sin() * l2; let z = -h.cos() * l1 - (h - n).cos() * l2; let p = hip + (fwd * x).extend(z); ankle.lerp(p.with_z(p.z.max(ank0)), w) } else { ankle };
             let f = Quat::from_rotation_z(self.feet[i].yaw + s * 0.16 * (1.0 - ramp(v, 0.2, 1.5)));
             let pole = if self.flat > 0.3 { lay * face * -Vec3::Y } else { face * vec3(s * (0.02 + 0.75 * (self.crouch - 0.08).max(0.0)), -1.0, 0.15) };
             let (kn, end) = reach(hip, l1, l2, ankle, pole);
@@ -384,7 +381,6 @@ impl Anim {
             let f = f.slerp(Quat::from_rotation_z(d.yaw), running); let fq = f * Quat::from_rotation_x(lift);
             // The ankle gives as far as an ankle can. Past that the foot goes with the leg, however he plants it.
             rot[id.foot[i]] = if air { fq.slerp(rot[id.calf[i]] * Quat::from_rotation_x(0.9), self.flat.min(1.0)) } else { fq };
-            if let Some((w, ..)) = swing { rot[id.foot[i]] = rot[id.foot[i]].slerp(rot[id.calf[i]] * Quat::from_rotation_x(0.55), w); }
             rot[id.toes[i]] = if ((self.phase + 0.5 * i as f32).fract() < 0.32 || running < 0.5) && foot[i].2 > 0.0 { rot[id.foot[i]] * Quat::from_rotation_x(-lift * 0.85) } else { rot[id.foot[i]] };
         }
         rig.place(at, &rot, t)

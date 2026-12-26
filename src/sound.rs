@@ -16,14 +16,14 @@ fn unpack(b: impl AsRef<[u8]> + Send + Sync + 'static, kind: &str) -> Option<Vec
 #[derive(Clone)] pub struct Own { pub clip: Clip, /** When the beat drops, in seconds. */ pub drop: f32, pub bpm: f32 }
 impl Own {
     /// Where he puts it: a folder he can open on the phone or the computer.
-    pub fn place() -> Option<std::path::PathBuf> {
-        if let Ok(d) = std::env::var("FG_DANCE") { return Some(d.into()); }
-        #[cfg(target_os = "ios")] { return Some(std::path::PathBuf::from(std::env::var("HOME").ok()?).join("Documents/Dance Song")); }
-        #[cfg(any(target_os = "macos", windows, all(target_os = "linux", not(target_arch = "wasm32"))))] { return dirs::video_dir().or_else(dirs::home_dir).map(|d| d.join("Fourth & Goal").join("Dance Song")); }
+    pub fn place(name: &str) -> Option<std::path::PathBuf> {
+        if let Some(d) = std::env::var("FG_DANCE").ok().filter(|_| name == "Dance Song") { return Some(d.into()); }
+        #[cfg(target_os = "ios")] { return Some(std::path::PathBuf::from(std::env::var("HOME").ok()?).join("Documents").join(name)); }
+        #[cfg(any(target_os = "macos", windows, all(target_os = "linux", not(target_arch = "wasm32"))))] { return dirs::video_dir().or_else(dirs::home_dir).map(|d| d.join("Fourth & Goal").join(name)); }
         #[allow(unreachable_code)] None
     }
-    pub fn find() -> Option<Own> {
-        let d = Self::place()?; if std::env::var("FG_SHOT").is_err() { let _ = std::fs::create_dir_all(&d); } let mut l: Vec<_> = std::fs::read_dir(d).ok()?.flatten().map(|e| e.path()).collect(); l.sort();
+    pub fn find(name: &str) -> Option<Own> {
+        let d = Self::place(name)?; if std::env::var("FG_SHOT").is_err() { let _ = std::fs::create_dir_all(&d); } let mut l: Vec<_> = std::fs::read_dir(d).ok()?.flatten().map(|e| e.path()).collect(); l.sort();
         for p in l { let kind = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase(); if !["mp3", "m4a", "mp4", "mov", "aac"].contains(&kind.as_str()) || p.metadata().is_ok_and(|m| m.len() > 200_000_000) { continue; } let Ok(b) = std::fs::read(&p) else { continue }; let Some(c) = unpack(b, &kind) else { continue }; if c.len() < RATE as usize * 6 { continue; } let (drop, bpm) = drop_of(&c); return Some(Own { clip: Arc::new(c), drop, bpm }); } None
     }
 }
@@ -62,7 +62,7 @@ impl rodio::Source for Out { fn current_frame_len(&self) -> Option<usize> { None
 /// The mix, for the page to pull from.
 #[cfg(target_arch = "wasm32")] static WEB: Mutex<Option<Arc<Mutex<Desk>>>> = Mutex::new(None);
 #[cfg(target_arch = "wasm32")] pub fn pull(n: usize) -> Vec<f32> { let d = WEB.lock().unwrap(); let Some(d) = &*d else { return vec![0.0; n * 2] }; let mut d = d.lock().unwrap(); (0..n).flat_map(|_| d.next()).collect() }
-pub struct Sound { /** Where the next song comes in, in seconds. */ skip: f32, desk: Arc<Mutex<Desk>>, have: HashMap<&'static str, Clip>, n: usize, busy: f32, song: usize, /** Asked for by name: comes before the next in line. */ ask: Option<usize>, /** Goes up with every song asked for, so one still being unpacked knows it is too late. */ turn: Arc<std::sync::atomic::AtomicUsize>, loading: Arc<Mutex<bool>>, /** A song of his own for the dance, and where it drops. */ pub own: Arc<Mutex<Option<Own>>>, /** The song that just started and how long ago. */ pub now: Option<(usize, f32)> }
+pub struct Sound { /** His own touchdown song. */ pub td: Arc<Mutex<Option<Own>>>, /** It is on for a touchdown. */ party: bool, /** Where the next song comes in, in seconds. */ skip: f32, desk: Arc<Mutex<Desk>>, have: HashMap<&'static str, Clip>, n: usize, busy: f32, song: usize, /** Asked for by name: comes before the next in line. */ ask: Option<usize>, /** Goes up with every song asked for, so one still being unpacked knows it is too late. */ turn: Arc<std::sync::atomic::AtomicUsize>, loading: Arc<Mutex<bool>>, /** A song of his own for the dance, and where it drops. */ pub own: Arc<Mutex<Option<Own>>>, /** The song that just started and how long ago. */ pub now: Option<(usize, f32)> }
 /// The song itself. A page gets only its name and fetches it when it is due.
 #[cfg(not(target_arch = "wasm32"))] macro_rules! song { ($n:literal) => { include_bytes!(concat!("../assets/songs/", $n, ".mp3")) } }
 #[cfg(target_arch = "wasm32")] macro_rules! song { ($n:literal) => { $n.as_bytes() } }
@@ -87,7 +87,7 @@ impl Sound {
         let desk = Arc::new(Mutex::new(Desk { duck: 1.0, vol: [0.8, 1.0, 1.0], ..Default::default() }));
         #[cfg(target_arch = "wasm32")] if play { *WEB.lock().unwrap() = Some(desk.clone()); }
         #[cfg(not(target_arch = "wasm32"))] if play { let d = desk.clone(); std::thread::spawn(move || { if let Ok((_o, h)) = rodio::OutputStream::try_default() { if h.play_raw(rodio::source::Source::convert_samples(Out(d, VecDeque::new()))).is_ok() { loop { std::thread::park(); } } } }); }
-        Sound { desk, have: HashMap::new(), n: 0, busy: 0.0, song: 0, ask: None, turn: Default::default(), own: Default::default(), loading: Default::default(), now: None, skip: 0.0 }
+        Sound { desk, have: HashMap::new(), n: 0, busy: 0.0, song: 0, ask: None, turn: Default::default(), own: Default::default(), td: Default::default(), party: false, loading: Default::default(), now: None, skip: 0.0 }
     }
     fn get(&mut self, n: &str) -> Option<Clip> { let (k, b) = index().get_key_value(n)?; if let Some(c) = self.have.get(k) { return Some(c.clone()); } let c = Arc::new(open(b)?); self.have.insert(k, c.clone()); Some(c) }
     pub fn volumes(&mut self, sfx: f32, talk: f32) { let mut d = self.desk.lock().unwrap(); d.vol[0] = sfx; d.vol[1] = talk; }
@@ -105,6 +105,11 @@ impl Sound {
     }
     /// This song next, from here. The one before it stops.
     pub fn start(&mut self, k: usize, from: f32) { self.ask = Some(k); self.skip = from; self.now = None; self.turn.fetch_add(1, std::sync::atomic::Ordering::SeqCst); *self.loading.lock().unwrap() = false; self.desk.lock().unwrap().tune = None; #[cfg(target_arch = "wasm32")] crate::web::next(k, from); }
+    /// The song for a touchdown: his own if he put one there, else the one that goes at the same speed as the dance.
+    pub fn cheer(&mut self) { self.party = true; self.start(crate::emote::SONG, crate::emote::DROP); }
+    pub fn cheer_off(&mut self) { if std::mem::take(&mut self.party) { let k = self.song % ROLL; self.start(k, 0.0); } }
+    /// How far the touchdown song has come.
+    pub fn cheered(&self) -> Option<f32> { if !self.party { return None; } let (k, t) = self.at()?; let from = if self.td.lock().unwrap().is_some() { 0.0 } else { crate::emote::DROP }; (k == crate::emote::SONG && t >= from).then_some(t - from) }
     /// Skips to the one after this.
     pub fn skip(&mut self) { let k = self.now.map_or(0, |n| n.0); self.start((k + 1) % ROLL, 0.0); }
     /// Which song is on, and how far it has come.
@@ -113,9 +118,9 @@ impl Sound {
     pub fn music(&mut self, vol: f32, dt: f32) {
         #[cfg(target_arch = "wasm32")] { if let Some(n) = &mut self.now { n.1 += dt; } if let Some(k) = crate::web::song(vol) { self.now = Some((k, 0.0)); } return; }
         #[cfg(not(target_arch = "wasm32"))] { if let Some(n) = &mut self.now { n.1 += dt; } if SONGS.is_empty() { return; } let idle = { let mut d = self.desk.lock().unwrap(); d.tune_want = vol; d.tune.is_none() }; if !idle || vol <= 0.0 || std::mem::replace(&mut *self.loading.lock().unwrap(), true) { return; }
-        if self.song == 0 { self.song = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as usize) % ROLL; } let k = self.ask.take().unwrap_or(self.song % ROLL); if k < ROLL { self.song = k + ROLL + 1; } self.now = Some((k, 0.0)); let from = std::mem::take(&mut self.skip); let (desk, busy, turn) = (self.desk.clone(), self.loading.clone(), self.turn.clone()); let mine = turn.load(std::sync::atomic::Ordering::SeqCst); let own = if k == crate::emote::SONG { self.own.lock().unwrap().clone() } else { None };
+        if self.song == 0 { self.song = web_time::SystemTime::now().duration_since(web_time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as usize) % ROLL; } let k = self.ask.take().unwrap_or(self.song % ROLL); if k < ROLL { self.song = k + ROLL + 1; } self.now = Some((k, 0.0)); let from = std::mem::take(&mut self.skip); let (desk, busy, turn) = (self.desk.clone(), self.loading.clone(), self.turn.clone()); let mine = turn.load(std::sync::atomic::Ordering::SeqCst); let party = self.party && k == crate::emote::SONG; let own = if party { self.td.lock().unwrap().clone() } else if k == crate::emote::SONG { self.own.lock().unwrap().clone() } else { None };
         // Unpacking a whole song takes a moment, so it happens to one side.
-        std::thread::spawn(move || { let (c, from) = match own { Some(o) => (Some(o.clip.clone()), (o.drop - crate::emote::EARLY).max(0.0)), None => (open(SONGS[k].2).map(Arc::new), from) }; if turn.load(std::sync::atomic::Ordering::SeqCst) != mine { return; } if let Some(c) = c.filter(|c| !c.is_empty()) { desk.lock().unwrap().tune = Some({ let at = ((from * RATE as f32) as usize).min(c.len() - 1); (c, at) }); *busy.lock().unwrap() = false; } }); }
+        std::thread::spawn(move || { let (c, from) = match own { Some(o) if party => (Some(o.clip.clone()), 0.0), Some(o) => (Some(o.clip.clone()), (o.drop - crate::emote::EARLY).max(0.0)), None => (open(SONGS[k].2).map(Arc::new), from) }; if turn.load(std::sync::atomic::Ordering::SeqCst) != mine { return; } if let Some(c) = c.filter(|c| !c.is_empty()) { desk.lock().unwrap().tune = Some({ let at = ((from * RATE as f32) as usize).min(c.len() - 1); (c, at) }); *busy.lock().unwrap() = false; } }); }
     }
     pub fn mute(&mut self, on: bool) { self.desk.lock().unwrap().off = on; }
     pub fn quiet(&self) -> bool { let d = self.desk.lock().unwrap(); d.talk.is_empty() && d.talking.is_none() }
@@ -127,7 +132,7 @@ impl Sound {
 mod t { use super::*; #[test] fn songs_play() { for (n, a, b) in SONGS { let c = open(b).unwrap(); assert!(!a.is_empty() && c.len() > 55 * 44100 && c.iter().any(|x| x[0].abs() > 0.1), "{n}"); }
         let loud = |s: &mut Sound| s.take(1.0).iter().map(|x| x[0].abs()).fold(0.0, f32::max); let mut s = Sound::new(false); let mut t = 0.0; while s.desk.lock().unwrap().tune.is_none() && t < 60.0 { s.music(0.5, 0.02); std::thread::sleep(std::time::Duration::from_millis(20)); t += 0.02; } for _ in 0..3 { s.take(1.0); } assert!(loud(&mut s) > 0.05); s.music(0.0, 0.1); for _ in 0..5 { s.take(1.0); } assert!(loud(&mut s) < 0.01); }
     /// The drop is found where it was measured by hand, in the song that comes with the game.
-    #[test] fn the_drop_is_found() { let (d, b) = drop_of(&open(SONGS[crate::emote::SONG].2).unwrap()); println!("drop {d:.2} s, {b:.1} beats"); assert!((d - crate::emote::DROP).abs() < 0.06 && (b - 70.0).abs() < 0.6, "{d} {b}"); if let Ok(x) = std::env::var("FG_DANCE") { let o = Own::find().unwrap(); println!("{x}: {:.0} s, drop {:.2} s, {:.1} beats", o.clip.len() as f32 / RATE as f32, o.drop, o.bpm); } }
+    #[test] fn the_drop_is_found() { let (d, b) = drop_of(&open(SONGS[crate::emote::SONG].2).unwrap()); println!("drop {d:.2} s, {b:.1} beats"); assert!((d - crate::emote::DROP).abs() < 0.06 && (b - 70.0).abs() < 0.6, "{d} {b}"); if let Ok(x) = std::env::var("FG_DANCE") { let o = Own::find("Dance Song").unwrap(); println!("{x}: {:.0} s, drop {:.2} s, {:.1} beats", o.clip.len() as f32 / RATE as f32, o.drop, o.bpm); } }
     /// A song asked for while another is still being unpacked is the one that plays.
     #[test] fn the_last_one_asked_for_plays() { let mut s = Sound::new(false); s.music(0.5, 0.02); s.start(crate::emote::SONG, crate::emote::FROM); let mut t = 0.0; while s.at().is_none() && t < 60.0 { s.music(0.5, 0.02); std::thread::sleep(std::time::Duration::from_millis(20)); t += 0.02; } std::thread::sleep(std::time::Duration::from_millis(1500)); s.music(0.5, 0.02); let (k, at) = s.at().unwrap(); assert!(k == crate::emote::SONG && at < crate::emote::DROP, "{k} {at}"); let n = s.desk.lock().unwrap().tune.as_ref().unwrap().0.len(); assert!(n < 62 * 44100); }
     /// The dance waits for its own song, which comes in just before the drop.

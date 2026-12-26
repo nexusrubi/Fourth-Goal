@@ -6,6 +6,7 @@ pub mod bug;
 pub mod career;
 pub mod clip;
 pub mod shelf;
+pub mod party; pub mod strike;
 pub mod game;
 pub mod gfx;
 pub mod grip;
