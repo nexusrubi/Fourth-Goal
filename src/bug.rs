@@ -10,7 +10,7 @@ impl Score {
     fn time(&self) -> String { if self.quarter == 0 { return String::new(); } let s = self.clock.max(0.0).ceil() as u32; format!("{}:{:02}", s / 60, s % 60) }
     /// The play clock, gone once the game is over.
     fn wait(&self, a: &str) -> String { if self.quarter == 0 { String::new() } else { format!("{a}{:02}", self.play.ceil() as u32) } }
-    fn downs(&self) -> String { if self.quarter == 0 { "Final".into() } else if self.down == 9 { "Kickoff".into() } else if self.down == 8 { "Extra Pt".into() } else if self.goal { format!("{} & Goal", nth(self.down)) } else { format!("{} & {}", nth(self.down), self.to_go.max(1)) } }
+    fn downs(&self) -> String { if self.quarter == 0 { "Final".into() } else if self.down == 9 { "Kickoff".into() } else if self.down == 7 { "2 Pt Try".into() } else if self.down == 8 { "Extra Pt".into() } else if self.goal { format!("{} & Goal", nth(self.down)) } else { format!("{} & {}", nth(self.down), self.to_go.max(1)) } }
 }
 struct Pen<'a> { p: &'a Painter, o: Pos2, k: f32, a: f32 }
 impl Pen<'_> {

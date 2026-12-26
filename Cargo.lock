@@ -1005,7 +1005,7 @@ dependencies = [
 
 [[package]]
 name = "fourth-goal"
-version = "1.0.30"
+version = "1.0.31"
 dependencies = [
  "arboard",
  "base64",

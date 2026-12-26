@@ -25,7 +25,7 @@ impl Game {
     pub fn now(&self) -> Then { Then { has: self.has, at: self.at, down: self.down, gain: self.gain, pts: self.pts, must: self.must, next: self.next, stat: self.stat.to_vec(), worth: self.worth } }
     fn go_to(&mut self, t: &Then) { (self.has, self.at, self.down, self.gain, self.pts, self.must, self.next, self.worth) = (t.has, t.at, t.down, t.gain, t.pts, t.must, t.next, t.worth); for (a, b) in self.stat.iter_mut().zip(&t.stat) { *a = *b; } }
     /// Whether a referee is watching: never in drills or when a play is only looked at.
-    fn refs(&self) -> bool { self.calls > 0.0 && self.drill.is_none() && !self.moss && self.steal.is_none() && self.flag.is_none() && self.before.is_some() }
+    fn refs(&self) -> bool { !self.two && self.calls > 0.0 && self.drill.is_none() && !self.moss && self.steal.is_none() && self.flag.is_none() && self.before.is_some() }
     /// One goes up, so often.
     pub fn flag(&mut self, foul: Foul, by: usize, on: Option<usize>, odds: f32) -> bool {
         if !self.refs() || self.dice() >= odds * self.calls { return false; } let spot = on.map_or(self.guys[by].p, |o| self.guys[o].p); self.throw_flag(foul, by, on, spot); true
