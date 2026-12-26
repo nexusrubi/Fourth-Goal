@@ -549,6 +549,8 @@ impl Game {
     fn check(&mut self) {
         if self.phase != Phase::Live { return; } let Some(h) = self.holder() else { return }; let g = &self.guys[h]; let up = if g.off { 1.0 } else { -1.0 }; let p = g.p; let y = p.y * up;
         if self.toes.is_some_and(|q| q.i == h) && inside_only(p) { return; }
+        // Over a line from inside the end zone: he was in with it first, so it is a touchdown. Unless he caught it in the air and never came down in there.
+        if inside_only(p) && y > GOAL { if self.caught && g.jump.is_some() { let spot = p.extend(0.0); self.rule(crate::review::Toes { i: h, t: 0.0, feet: [false; 2], good: false, when: 0.0, gap: 9.0, spot, marks: [None; 3] }, false); } else { self.score_td(h); } return; }
         if (p.x.abs() > HW || p.y.abs() > GOAL + 10.0 * YD) && self.phase == Phase::Live { self.ev.push(Ev::Out); self.whistle(Some(p.y), false); self.stop = true; return; }
         if y > GOAL && match &g.anim.doll { Some(d) => d.p[0].z < 0.62 || d.t > 1.1 || g.jump.is_none() && d.body.trip.is_some(), None => g.jump.is_none() } { if let Some(q) = self.toes { self.rule(q, true); } else { self.score_td(h); } return; }
         if g.anim.loose() && self.down_by.is_some() { self.got_to = Some(self.got_to.map_or(y, |b| b.max(y))); } else { self.got_to = None; }
