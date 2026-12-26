@@ -1,6 +1,6 @@
 name: Build
 # Finished iPhone and Mac builds go straight onto the test page in docs.
-on: { push: { branches: [main], paths-ignore: ['docs/**'] }, workflow_dispatch: {} }
+on: { push: { branches: [main], paths-ignore: ['docs/**', 'server/**'] }, workflow_dispatch: {} }
 permissions: { contents: read }
 concurrency: { group: build, cancel-in-progress: true }
 jobs:
