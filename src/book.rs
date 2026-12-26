@@ -119,7 +119,7 @@ impl Skill {
     pub fn of(p: &Player) -> Skill {
         let Some(v) = (p.rates.len() >= 34).then(|| |n: &str| p.rate(n).unwrap_or(30) as f32) else { return Skill::guess(p) };
         let k = |x: f32| (0.30 + x * 0.0068).clamp(0.40, 0.99); let line = matches!(p.pos.as_str(), "LT" | "LG" | "C" | "RG" | "RT");
-        Skill { top: 9.3 + (v("SPD") - 92.0) * 0.080, quick: ((v("ACC") + v("AGI")) * 0.5 * 0.0125 - 0.24).clamp(0.45, 0.99), strong: (0.24 + (v("STR") + if line { (v("PBK") + v("RBK")) * 0.5 } else { v("BSH").max(v("RBK")) }) * 0.0039).min(0.99), arm: k((v("SAC") + v("MAC") + v("DAC")) / 3.0), hands: k(v("CTH")), cover: k(v("MCV").max(v("ZCV"))), tackle: k(v("TAK")), power: (0.15 + v("POW").max(v("TRK")) * 0.0055 + p.pounds as f32 / 1100.0).min(0.99), elude: k((v("JKM") + v("SPM") + v("BTK")) / 3.0) }
+        Skill { top: 9.3 + (v("SPD") - 92.0) * if v("SPD") > 78.0 { 0.088 } else { 0.080 } - if v("SPD") > 78.0 { 0.0 } else { 0.112 }, quick: ((v("ACC") + v("AGI")) * 0.5 * 0.0125 - 0.24).clamp(0.45, 0.99), strong: (0.24 + (v("STR") + if line { (v("PBK") + v("RBK")) * 0.5 } else { v("BSH").max(v("RBK")) }) * 0.0039).min(0.99), arm: k((v("SAC") + v("MAC") + v("DAC")) / 3.0), hands: k(v("CTH")), cover: k(v("MCV").max(v("ZCV"))), tackle: k(v("TAK")), power: (0.15 + v("POW").max(v("TRK")) * 0.0055 + p.pounds as f32 / 1100.0).min(0.99), elude: k((v("JKM") + v("SPM") + v("BTK")) / 3.0) }
     }
     /// For a man without ratings: from his position, size, draft pick and place on the depth chart.
     fn guess(p: &Player) -> Skill {

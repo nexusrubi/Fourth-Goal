@@ -23,6 +23,7 @@ pub mod phys;
 pub mod picks;
 pub mod places;
 pub mod helm;
+pub mod pads;
 pub mod hair;
 pub mod tour;
 pub mod play;
