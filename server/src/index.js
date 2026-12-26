@@ -114,7 +114,7 @@ export class Board extends DurableObject {
     const bad = this.bad(b); if (bad) return no(400, bad);
     if (b.pass.toLowerCase() === user.toLowerCase()) return no(400, "Don't use your name as the password.");
     if (this.one("SELECT id FROM users WHERE user=?", user)) return no(409, "That name is taken.");
-    if (!this.may("signup", ip, 5, DAY)) return no(429, "Too many new accounts from here today.");
+    if (!this.may("signup", ip, 20, DAY)) return no(429, "Too many new accounts from here today.");
     const salt = secret(16), code = recovery(), pass = await scramble(b.pass, salt), kept = await hash(plain(code));
     // Someone may have taken it while this one was being scrambled.
     const u = this.one("INSERT INTO users(user,salt,pass,code,at) VALUES(?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING id", user, salt, pass, kept, Date.now()); if (!u) return no(409, "That name is taken.");

@@ -17,7 +17,7 @@ pub mod look;
 pub mod mobile;
 #[cfg(target_arch = "wasm32")]
 pub mod mobile { pub fn step_done(_: &egui_glow::glow::Context, _: &str) {} pub fn telling() -> bool { false } }
-pub mod office;
+pub mod office; pub mod online;
 pub mod pad;
 pub mod phys;
 pub mod picks;

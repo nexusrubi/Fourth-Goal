@@ -1,6 +1,6 @@
 [package]
 name = "fourth-goal"
-version = "1.0.28"
+version = "1.0.29"
 edition = "2021"
 description = "Fourth & Goal, a football game"
 
@@ -9,6 +9,7 @@ name = "fourthgoal"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+ehttp = "0.5"
 flate2 = "1"
 egui = { version = "0.31", default-features = false, features = ["default_fonts"] }
 egui_glow = "0.31"
