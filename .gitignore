@@ -1,3 +1,5 @@
 target/
 *.keystore
 *.jks
+server/node_modules
+server/.wrangler
