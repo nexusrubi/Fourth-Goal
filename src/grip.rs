@@ -11,8 +11,8 @@ const PALM: f32 = 0.017;
 #[derive(Clone, Copy, PartialEq)]
 pub enum Grab { Off, /** It is on its way: open, then close as it comes in. */ Wait, /** In both hands. */ Both, /** In under his arm. */ Carry }
 #[derive(Clone)]
-pub struct Grip { /** How much his head is on the ball, and how it is turned for it. */ eyes: f32, turn: Quat, on: f32, arm: [f32; 2], bend: [f32; NB] }
-impl Default for Grip { fn default() -> Self { Grip { eyes: 0.0, turn: Quat::IDENTITY, on: 0.0, arm: [0.0; 2], bend: [0.15; NB] } } }
+pub struct Grip { /** How much his head is on the ball, and how it is turned for it. */ eyes: f32, turn: Quat, on: f32, /** How far his palm is turned up under it as he falls. */ under: f32, arm: [f32; 2], bend: [f32; NB] }
+impl Default for Grip { fn default() -> Self { Grip { eyes: 0.0, turn: Quat::IDENTITY, on: 0.0, under: 0.0, arm: [0.0; 2], bend: [0.15; NB] } } }
 
 fn ramp(x: f32, a: f32, b: f32) -> f32 { let t = ((x - a) / (b - a)).clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }
 /// How far a point is outside the ball, and which way is out.
@@ -40,14 +40,16 @@ impl Grip {
         let mut rot = p.rot; for b in 0..NB { if under(rig, b, h) { rot[b] = (full * rot[b]).normalize(); } else if under(rig, b, n) { rot[b] = (half * rot[b]).normalize(); } } let tall = p.at[id.calf[0]].distance(p.at[id.thigh[0]]) / rig.bones[id.calf[0]].at.distance(rig.bones[id.thigh[0]].at); *p = rig.place(p.at[0], &rot, tall);
     }
     /// Moves his hands to the outside of the ball and closes his fingers on it.
-    pub fn hold(&mut self, rig: &Rig, p: &mut Pose, ball: (Vec3, Quat), what: Grab, tall: f32, dt: f32) {
+    pub fn hold(&mut self, rig: &Rig, p: &mut Pose, ball: (Vec3, Quat), what: Grab, tall: f32, fell: bool, dt: f32) {
         let id = &rig.id; let want = if what == Grab::Off || what == Grab::Wait && p.at[id.neck].distance(ball.0) > 5.0 { 0.0 } else { 1.0 };
         self.on += (want - self.on) * (1.0 - (-dt / 0.07).exp()); if self.on < 0.01 { return; }
+        // Falling with it, the same: palm up under it.
+        if fell { self.under += (if what == Grab::Carry { 1.0 } else { 0.0 } - self.under) * (1.0 - (-dt / 0.06).exp()); if self.under > 0.01 { let (l, h) = (id.low[1], id.hand[1]); let along = (p.at[h] - p.at[l]).normalize_or(-Vec3::Y); let (a, b) = crate::body::roll_under(rig, p.rot[id.spine[2]], along, p.rot[l], p.rot[h], self.under); let by = b * p.rot[h].inverse(); let mut rot = p.rot; for k in 0..NB { if under(rig, k, h) { rot[k] = (by * rot[k]).normalize(); } } rot[l] = a; *p = rig.place(p.at[0], &rot, tall); } } else { self.under = if what == Grab::Carry { 1.0 } else { 0.0 }; }
         for i in 0..2 {
             // Off the ball, or onto it once he has it.
             let least = palm(rig, p, i, tall).map(|x| outside(x, ball)).into_iter().fold((9.0f32, Vec3::Z), |a, b| if b.0 < a.0 { b } else { a });
             let gap = least.0 - PALM; let mut to = Vec3::ZERO;
-            { let pull = if what == Grab::Both { 1.0 - ramp(gap, 0.12, 0.24) } else { 0.0 }; self.arm[i] += (pull - self.arm[i]) * (1.0 - (-dt / 0.05).exp());
+            { let pull = if what == Grab::Both { 1.0 - ramp(gap, 0.12, 0.24) } else if what == Grab::Carry && i == 1 { 1.0 - ramp(gap, 0.08, 0.18) } else { 0.0 }; self.arm[i] += (pull - self.arm[i]) * (1.0 - (-dt / 0.05).exp());
                 if gap < 0.0 || self.arm[i] > 0.01 { let (mut q, w) = (p.clone(), p.at[id.hand[i]]); for _ in 0..4 { let l = palm(rig, &q, i, tall).map(|x| outside(x, ball)).into_iter().fold((9.0f32, Vec3::Z), |a, b| if b.0 < a.0 { b } else { a }); let g = l.0 - PALM; let m = -l.1 * if g > 0.0 { g * self.arm[i] } else { g }; to = (to + m).clamp_length_max(0.16); q.at[id.hand[i]] = w + to; } } }
             if to.length() > 1e-4 { shift(rig, p, i, to, tall); }
             self.fingers(rig, p, ball, what, tall, dt, i);

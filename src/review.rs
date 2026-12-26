@@ -22,11 +22,11 @@ pub fn meets(rig: &Rig, g: &Guy, a: Vec3, b: Vec3) -> Option<(f32, Vec3)> {
     for k in 0..=6 { let t = k as f32 / 6.0; let p = a.lerp(b, t); for (x, y, r) in &l { let (x, y) = (at[*x], at[*y]); let y = if *r == 0.12 { y + (y - x).normalize_or(Vec3::Z) * 0.13 } else { y }; let e = y - x; let q = x + e * ((p - x).dot(e) / e.length_squared().max(1e-5)).clamp(0.0, 1.0); let d = p - q; if d.length() < r * tall + 0.085 { return Some((t, d.normalize_or(Vec3::Z))); } } } None
 }
 /// The boxes a ball can be caught in, as places and sizes: round each hand, between them, and against the chest.
-pub const HANDS: f32 = 0.27;
+pub const HANDS: f32 = 0.19;
 pub fn mitts(rig: &Rig, g: &Guy) -> [(Vec3, f32); 4] {
     let p = &g.anim.pose; let t = g.look.tall(); let palm = |i: usize| { let (f, _) = rig.palm(i); let h = rig.id.hand[i]; p.at[h] + p.rot[h] * (f * 0.08 * t) };
     let (a, b) = (palm(0), palm(1)); let near = a.distance(b); let c = p.rot[rig.id.spine[2]]; let chest = p.at[rig.id.spine[2]] + c * vec3(0.0, -0.30, 0.04) * t;
-    [(a, HANDS * t), (b, HANDS * t), (crate::grip::cup(rig, p, t), if near < 0.75 { 0.30 * t } else { 0.0 }), (chest, 0.24 * t)]
+    [(a, HANDS * t), (b, HANDS * t), (crate::grip::cup(rig, p, t), if near < 0.75 { 0.21 * t } else { 0.0 }), (chest, 0.20 * t)]
 }
 /// Whether the ball went into his hands or chest on its way from one place to the other, seen from the man, who moves too. Never from behind him.
 pub fn caught_in(rig: &Rig, g: &Guy, a: Vec3, b: Vec3, more: f32) -> bool {

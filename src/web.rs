@@ -9,6 +9,8 @@ extern "C" {
     fn fgClip(on: bool) -> bool;
     fn fgDrop();
     fn fgAlbum();
+    /// Keeps a clip in the browser, or throws it away when there is nothing in it.
+    pub fn fgShelf(name: &str, b: &[u8]);
     pub fn fgCopy(s: &str);
     pub fn fgPaste();
 }
@@ -30,6 +32,8 @@ pub fn album() { fgAlbum(); }
 /// How fast the screen is, measured by the page while it loads.
 #[wasm_bindgen] pub fn fg_hertz(n: u32) { crate::screen::set(n); }
 /// A picture he chose.
+/// A clip he kept earlier.
+#[wasm_bindgen] pub fn fg_clip(n: String, b: Vec<u8>) { crate::shelf::disk::give(n, b); }
 #[wasm_bindgen] pub fn fg_image(b: Vec<u8>) { crate::league::album::give(b); }
 /// What was on the clipboard.
 #[wasm_bindgen] pub fn fg_paste(s: String) { crate::league::board::give(s); }

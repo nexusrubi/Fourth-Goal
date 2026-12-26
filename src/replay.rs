@@ -2,20 +2,23 @@
 use crate::{app::App, body::{ramp, Pose}, game::{turn_round, Match}, gfx::{Man, Shot}, live::GOAL, look::Dress, play::{Ev, Phase}, stadium::{HW, YD}, ui::*};
 use egui::{pos2, vec2, Align2, Color32, Pos2, Rect, Sense, Stroke, Ui};
 use glam::{vec3, Quat, Vec3};
-const STEP: f32 = 1.0 / 30.0;
+pub const STEP: f32 = 1.0 / 30.0;
 const MOST: usize = 660;
 /// How much of a play goes in a clip, before the moment worth seeing and after it.
 const CLIP: (f32, f32) = (15.0, 5.5);
 pub const VIEWS: [&str; 4] = ["Side", "Front", "Behind", "High"];
 #[derive(Clone)]
-struct Still { men: Vec<Pose>, ball: (Vec3, Quat) }
+pub struct Still { pub men: Vec<Pose>, pub ball: (Vec3, Quat) }
 /// The last play. The moment worth seeing again: when, who, and how much it is worth.
 #[derive(Default, Clone)]
-pub struct Tape { /** When a flag went up. */ flag: Option<f32>, cast: Vec<(Dress, f32, f32)>, stills: Vec<std::sync::Arc<Still>>, late: f32, turned: bool, lines: (f32, f32), live: bool, key: Option<(f32, u8)>, shown: bool, /** When the whistle went on a catch to be looked at again. */ mark: Option<f32> }
+pub struct Tape { /** When a flag went up. */ flag: Option<f32>, pub cast: Vec<(Dress, f32, f32)>, pub stills: Vec<std::sync::Arc<Still>>, late: f32, pub turned: bool, pub lines: (f32, f32), live: bool, pub key: Option<(f32, u8)>, shown: bool, /** When the whistle went on a catch to be looked at again. */ mark: Option<f32> }
 /// Watching it: where in the play, up to when, from which side, and whether he holds the bar himself.
-pub struct Watch { /** Looking at a foul: who, what, and why. */ foul: Option<(usize, String, String, &'static str)>, /** The man the camera stays with: whoever has the ball at that moment. */ who: usize, t: f32, from: f32, to: f32, pub view: usize, slow: bool, hold: bool, open: f32, eye: Option<(Vec3, Vec3)>, /** Stopped on the moment itself. */ stay: f32, /** Being written to a video. */ pub save: Option<crate::clip::Saver>, done: bool, /** The booth's look at his feet. */ booth: Option<crate::review::Review>, /** The moment that decides it. */ key: f32, /** Which look at it this is: the whole catch, slowly from the front, along the line, then stopped with his feet measured. */ look: usize, /** Opened by hand: it starts over until he leaves. */ pub stays: bool, /** Cut to a length of its own. */ cut: bool }
-impl Watch { /** Only this long round the moment itself, for a quick look. */ pub fn short(&mut self, s: f32) { self.cut = true; self.from = self.key - s * 0.5; self.to = self.key + s * 0.5; self.t = self.from; } }
+pub struct Watch { /** Looking at a foul: who, what, and why. */ foul: Option<(usize, String, String, &'static str)>, /** The man the camera stays with: whoever has the ball at that moment. */ who: usize, t: f32, from: f32, to: f32, pub view: usize, slow: bool, hold: bool, open: f32, eye: Option<(Vec3, Vec3)>, /** Stopped on the moment itself. */ stay: f32, /** Being written to a video. */ pub save: Option<crate::clip::Saver>, done: bool, /** The booth's look at his feet. */ booth: Option<crate::review::Review>, /** The moment that decides it. */ key: f32, /** Which look at it this is: the whole catch, slowly from the front, along the line, then stopped with his feet measured. */ look: usize, /** Opened by hand: it starts over until he leaves. */ pub stays: bool, /** Cut to a length of its own. */ cut: bool, /** Put in the clips folder, and how that went. */ pub kept: Option<crate::shelf::Kept> }
+impl Watch { /** From the start of the play to its end. */ pub fn all(&mut self, t: &Tape) { (self.from, self.to) = (0.0, t.long()); self.t = 0.0; } /** Only this long round the moment itself, for a quick look. */ pub fn short(&mut self, s: f32) { self.cut = true; self.from = self.key - s * 0.5; self.to = self.key + s * 0.5; self.t = self.from; } }
 impl Tape {
+    pub fn from_kept(cast: Vec<(Dress, f32, f32)>, stills: Vec<std::sync::Arc<Still>>, turned: bool, lines: (f32, f32), key: Option<(f32, u8)>) -> Tape { Tape { cast, stills, turned, lines, key, ..Default::default() } }
+    /// Which pictures go in a clip.
+    pub fn kept(&self) -> (usize, usize) { let (a, b) = self.whole(self.key.map_or(self.long() - 1.0, |k| k.0)); ((a / STEP) as usize, ((b / STEP).ceil() as usize + 1).min(self.stills.len())) }
     pub fn ready(&self) -> bool { self.stills.len() > 30 }
     fn long(&self) -> f32 { self.stills.len().saturating_sub(1) as f32 * STEP }
     /// Keeps what was just drawn.
@@ -37,7 +40,7 @@ impl Tape {
     pub fn foul(&mut self, g: &crate::play::Game) -> Watch { let k = self.flag.unwrap_or(0.0); let old = self.key; self.key = Some((k, 9)); let f = g.flag.unwrap(); let who = g.culprit().map_or(String::new(), |c| c.1); let w = self.watch(); self.key = old; let w = Watch { who: f.by, key: k, from: (k - 1.5).max(0.0), to: (k + 1.0).min(self.long()), t: (k - 1.5).max(0.0), foul: Some((f.by, who, f.foul.name().into(), f.foul.why())), view: 0, ..w }; w }
     /// Good enough to be shown without asking.
     pub fn big(&self) -> bool { self.ready() && !self.shown && self.key.is_some_and(|k| k.1 >= 4) }
-    pub fn watch(&mut self) -> Watch { self.shown = true; let end = self.long(); let k = self.key.map_or(end - 1.5, |k| k.0); let from = (k - 3.0).max(0.0); let s = &self.stills[((k / STEP) as usize).min(self.stills.len() - 1)]; let who = (0..s.men.len()).min_by(|a, b| s.men[*a].at[0].distance(s.ball.0).total_cmp(&s.men[*b].at[0].distance(s.ball.0))).unwrap_or(0); Watch { who, t: from, from, to: (k + 2.3).min(end), stays: false, cut: false, view: 0, slow: true, hold: false, open: 0.0, stay: 0.0, eye: None, save: None, done: false, booth: None, key: k, look: 0, foul: None } }
+    pub fn watch(&mut self) -> Watch { self.shown = true; let end = self.long(); let k = self.key.map_or(end - 1.5, |k| k.0); let from = (k - 3.0).max(0.0); let s = &self.stills[((k / STEP) as usize).min(self.stills.len() - 1)]; let who = (0..s.men.len()).min_by(|a, b| s.men[*a].at[0].distance(s.ball.0).total_cmp(&s.men[*b].at[0].distance(s.ball.0))).unwrap_or(0); Watch { who, t: from, from, to: (k + 2.3).min(end), stays: false, cut: false, kept: None, view: 0, slow: true, hold: false, open: 0.0, stay: 0.0, eye: None, save: None, done: false, booth: None, key: k, look: 0, foul: None } }
     /// The booth's looks at a catch by the line, one after the other.
     pub fn booth(&mut self, r: crate::review::Review) -> Watch { let k = (self.mark.unwrap_or(self.long()) - r.ago).max(0.3); self.key = Some((k, 6)); self.shown = false; let w = self.watch(); self.shown = true; let mut w = Watch { who: r.i, booth: Some(r), key: k, ..w }; w.cue(0, self.long()); w }
     fn at(&self, t: f32, rig: &crate::body::Rig) -> (Vec<Pose>, (Vec3, Quat)) {
@@ -47,7 +50,7 @@ impl Tape {
 }
 /// What a replay needs to know about the game it is from.
 #[derive(Clone, Copy)]
-struct About { teams: [usize; 2], pts: [u32; 2], open: bool, time: f32 }
+pub struct About { pub teams: [usize; 2], pub pts: [u32; 2], pub open: bool, pub time: f32 }
 /// A clip on its way to a file: its own copy of the play, drawn a picture at a time between those of the game.
 pub struct Job { tape: Tape, w: Watch, about: About, pub to: crate::clip::Saver, pace: crate::clip::Pace, rush: crate::clip::Rush, /** Its pictures are what he is looking at. */ pub tied: bool, /** Every picture has been drawn. */ drawn: bool, /** How long the outcome has been up. */ told: f32 }
 impl Watch {
@@ -122,10 +125,11 @@ impl App {
             text(&p, pos2(r.left() + 40.0 * u, y), Align2::LEFT_CENTER, line, black(30.0 * u), if over { GOLD } else { Color32::WHITE });
             if !over { let q = Rect::from_center_size(pos2(r.right() - 90.0 * u, y), vec2(140.0, 48.0) * u); let (h, hit) = press(ui, q, "stop"); slab(&p, q, mix(RED, Color32::WHITE, h * 0.2)); text(&p, q.center(), Align2::CENTER_CENTER, "CANCEL", black(24.0 * u), Color32::WHITE); if hit { s.drop_it(); w.save = None; w.done = false; w.stays = true; w.t = w.from; w.eye = None; } }
             if over { let q = Rect::from_center_size(pos2(r.right() - 90.0 * u, y), vec2(140.0, 48.0) * u); let (h, hit) = press(ui, q, "kept"); slab(&p, q, mix(RED, Color32::WHITE, h * 0.2)); text(&p, q.center(), Align2::CENTER_CENTER, "OK", black(26.0 * u), Color32::WHITE); if hit || w.stays { w.save = None; w.done = false; w.stays = true; w.t = w.from; w.eye = None; } } }
-        else if self.shot.is_none() || w.open < 0.0 {
+        else if self.shot.is_none() || w.open < 0.0 || std::env::var("FG_BAR").is_ok() {
             let dark = Color32::from_rgb(34, 37, 47); let b = |x: f32, wd: f32| Rect::from_center_size(pos2(r.right() - x * u, y), vec2(wd, 48.0) * u);
-            for (k, (q, n)) in [(b(74.0, 116.0), "SKIP"), (b(208.0, 136.0), VIEWS[w.view.min(3)]), (b(346.0, 124.0), if w.slow { "SLOW" } else { "FULL" }), (b(498.0, 164.0), if saving { "CANCEL" } else { "SAVE CLIP" })].into_iter().enumerate() { let (h, hit) = press(ui, q, ("rp", k)); slab(&p, q, if k == 0 { mix(RED, Color32::WHITE, h * 0.2) } else { mix(dark, RED, h) }); text(&p, q.center(), Align2::CENTER_CENTER, n.to_uppercase(), black(24.0 * u), Color32::WHITE); if hit { match k { 0 => done = true, 1 => { w.view = (w.view + 1) % 4; w.eye = None; } 2 => w.slow ^= true, _ => { #[cfg(target_arch = "wasm32")] { (w.from, w.to) = m.tape.whole(key); w.save = Some(crate::clip::Saver::new()); w.done = false; w.t = w.from; w.eye = None; } #[cfg(not(target_arch = "wasm32"))] { if saving { if let Some(j) = &mut self.clip { j.stop(); } } else { ask = true; } } done = false; } } } }
-            let l = Rect::from_min_max(pos2(r.left() + 34.0 * u, y - 4.0 * u), pos2(r.right() - 606.0 * u, y + 4.0 * u)); let i = ui.interact(l.expand2(vec2(10.0, 22.0) * u), egui::Id::new("scrub"), Sense::click_and_drag()); let span = (w.to - w.from).max(0.1);
+            let folder = w.kept.as_ref().map(|k| *k.lock().unwrap()); let edge = if m.shelf { 606.0 } else { 812.0 };
+            for (k, (q, n)) in [(b(74.0, 116.0), if m.shelf { "BACK" } else { "SKIP" }), (b(208.0, 136.0), VIEWS[w.view.min(3)]), (b(346.0, 124.0), if w.slow { "SLOW" } else { "FULL" }), (b(498.0, 164.0), if saving { "CANCEL" } else if cfg!(any(target_os = "android", target_os = "ios")) { "TO PHONE" } else { "TO VIDEO" }), (b(686.0, 196.0), match (m.shelf, folder) { (true, _) => "", (_, None) => "SAVE CLIP", (_, Some(None)) => "SAVING", (_, Some(Some(true))) => "IN CLIPS", _ => "NO ROOM" })].into_iter().enumerate().filter(|x| !x.1.1.is_empty()) { let (h, hit) = press(ui, q, ("rp", k)); slab(&p, q, if k == 0 { mix(RED, Color32::WHITE, h * 0.2) } else { mix(dark, RED, h) }); text(&p, q.center(), Align2::CENTER_CENTER, n.to_uppercase(), black(24.0 * u), if k == 4 && folder == Some(Some(true)) { GOLD } else { Color32::WHITE }); if hit { match k { 0 => done = true, 1 => { w.view = (w.view + 1) % 4; w.eye = None; } 2 => w.slow ^= true, 4 => { if !matches!(folder, Some(None | Some(true))) { w.kept = Some(self.shelve(&m.tape, about, &m.g.say)); } } _ => { #[cfg(target_arch = "wasm32")] { (w.from, w.to) = m.tape.whole(key); w.save = Some(crate::clip::Saver::new()); w.done = false; w.t = w.from; w.eye = None; } #[cfg(not(target_arch = "wasm32"))] { if saving { if let Some(j) = &mut self.clip { j.stop(); } } else { ask = true; } } done = false; } } } }
+            let l = Rect::from_min_max(pos2(r.left() + 34.0 * u, y - 4.0 * u), pos2(r.right() - edge * u, y + 4.0 * u)); let i = ui.interact(l.expand2(vec2(10.0, 22.0) * u), egui::Id::new("scrub"), Sense::click_and_drag()); let span = (w.to - w.from).max(0.1);
             if let (true, Some(q)) = (i.is_pointer_button_down_on() || i.dragged(), i.interact_pointer_pos()) { w.t = w.from + ((q.x - l.left()) / l.width()).clamp(0.0, 0.995) * span; w.hold = true; done = false; }
             let at = |t: f32| l.left() + ((t - w.from) / span).clamp(0.0, 1.0) * l.width(); p.rect_filled(l, 4.0 * u, dark); p.rect_filled(Rect::from_min_max(l.min, pos2(at(w.t), l.bottom())), 4.0 * u, RED); p.circle_filled(pos2(at(key), l.center().y), 6.0 * u, GOLD); p.circle(Pos2::new(at(w.t), l.center().y), 11.0 * u, Color32::WHITE, Stroke::NONE);
         }
@@ -136,7 +140,7 @@ impl App {
     /// The replay that is up now, kept as a video from its start.
     #[cfg(not(target_arch = "wasm32"))]
     fn start_clip(&mut self, w: &Watch, tape: &Tape, about: About) {
-        let key = tape.key.map_or(w.to - 1.0, |k| k.0); let (from, to) = if w.cut { (w.from, w.to) } else { tape.whole(key) }; let w = Watch { t: from, from, to, eye: None, save: None, done: false, booth: None, open: 0.5, hold: false, foul: None, ..*w }; self.clip = Some(Box::new(Job { tape: tape.clone(), w, about, to: crate::clip::Saver::new(crate::clip::Cut::fit(self.save.fine(), self.ease.shrunk(), self.rate.min(self.goal()), self.save.quick_clips)), pace: Default::default(), rush: Default::default(), tied: false, drawn: false, told: 0.0 }));
+        let key = tape.key.map_or(w.to - 1.0, |k| k.0); let (from, to) = if w.cut { (w.from, w.to) } else { tape.whole(key) }; let w = Watch { t: from, from, to, eye: None, save: None, done: false, booth: None, open: 0.5, hold: false, foul: None, kept: None, ..*w }; self.clip = Some(Box::new(Job { tape: tape.clone(), w, about, to: crate::clip::Saver::new(crate::clip::Cut::fit(self.save.fine(), self.ease.shrunk(), self.rate.min(self.goal()), self.save.quick_clips)), pace: Default::default(), rush: Default::default(), tied: false, drawn: false, told: 0.0 }));
     }
     pub fn keep_clip(&mut self) { #[cfg(not(target_arch = "wasm32"))] { let Some(m) = self.game.take() else { return }; if let Some(w) = &m.watch { let about = About { teams: m.g.teams, pts: m.g.pts, open: m.g.flip, time: m.t }; self.start_clip(w, &m.tape, about); } self.game = Some(m); } }
     /// The next pictures of a clip, as many as there is room for, and how it went.

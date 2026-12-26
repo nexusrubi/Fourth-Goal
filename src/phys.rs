@@ -153,6 +153,8 @@ impl Body {
     pub fn nudge(&mut self, v: Vec3, k: f32) { for o in &mut self.l { o.v = o.v.lerp(v, k); } }
     /// A hand on his chest: his upper body is driven this way, and the rest of him has to come along.
     pub fn press(&mut self, v: Vec3, k: f32) { for (p, w) in [(CHEST, 1.0), (HEAD, 0.8), (PELVIS, 0.45)] { let o = &mut self.l[p]; o.v = o.v.lerp(v.with_z(o.v.z), (k * w).min(1.0)); } }
+    /// Any part of him but his hands and feet is on the grass: seat, knees, elbows, back or head.
+    pub fn grounded(&self) -> bool { const ON: f32 = 0.020; let l = &self.l; (PELVIS..=HEAD).chain(FORE..FORE + 2).any(|k| { let o = &l[k]; if k >= FORE { o.at(o.a).z - o.r < ON } else { o.low() < ON } }) || (0..2).any(|q| { let (t, s) = (&l[THIGH + q], &l[SHIN + q]); t.low() < ON || s.at(s.a).z - s.r < ON }) }
     pub fn age(&self) -> f32 { self.t }
     pub fn able(&self) -> f32 { self.able }
     /// How high over the grass the fingers of his free hand are.

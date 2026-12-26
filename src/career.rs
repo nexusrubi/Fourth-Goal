@@ -122,7 +122,7 @@ pub struct Save { /** Who he is online. */ pub acct: Option<crate::online::Acct>
 #[derive(Clone, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct Away { pub team: Option<usize>, pub career: Option<Career>, pub careers: Vec<Option<Career>>, pub owns: Vec<crate::league::Own>, pub franchise: Option<crate::league::Franchise> }
-fn spot() -> Option<std::path::PathBuf> {
+pub fn spot() -> Option<std::path::PathBuf> {
     if let Ok(p) = std::env::var("FG_SAVE") { return Some(p.into()); }
     #[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))] { dirs::data_dir().map(|d| d.join("fourth-goal/save.json")) }
     #[cfg(target_arch = "wasm32")] { None }
