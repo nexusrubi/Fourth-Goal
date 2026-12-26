@@ -579,27 +579,27 @@ function __wbg_get_imports() {
             const ret = arg0.fetch(arg1);
             return ret;
         },
-        __wbg_fgAlbum_4467266860a2b521: function() {
+        __wbg_fgAlbum_b6d9f7304b6766ca: function() {
             window.fgAlbum();
         },
-        __wbg_fgAt_e6a4d4b050d916ef: function() {
+        __wbg_fgAt_0e7508b085c03daf: function() {
             const ret = window.fgAt();
             return ret;
         },
-        __wbg_fgClip_ad04910b93df95fa: function(arg0) {
+        __wbg_fgClip_e50a9bfbb2b71339: function(arg0) {
             const ret = window.fgClip(arg0 !== 0);
             return ret;
         },
-        __wbg_fgCopy_ff76f23f6ef90143: function(arg0, arg1) {
+        __wbg_fgCopy_06b3adc7bf0d9cc8: function(arg0, arg1) {
             window.fgCopy(getStringFromWasm0(arg0, arg1));
         },
-        __wbg_fgDrop_219c7196372788a8: function() {
+        __wbg_fgDrop_c1a3a32dc65ca20d: function() {
             window.fgDrop();
         },
-        __wbg_fgPaste_6119d8bca5b75c9a: function() {
+        __wbg_fgPaste_51916491de0f9eb5: function() {
             window.fgPaste();
         },
-        __wbg_fgSong_41cb0d9c25626665: function(arg0, arg1, arg2, arg3) {
+        __wbg_fgSong_91487c58ea2e4c72: function(arg0, arg1, arg2, arg3) {
             const ret = window.fgSong(arg0 >>> 0, getArrayU8FromWasm0(arg1, arg2), arg3);
             return ret;
         },

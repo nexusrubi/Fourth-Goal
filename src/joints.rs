@@ -15,10 +15,10 @@ pub const NAMES: [&str; 15] = ["back", "chest", "neck", "shoulder L", "elbow L",
 impl Kind {
     /// The nearest direction the joint allows.
     fn keep(self, d: Vec3, dir: Vec3) -> Vec3 { match self {
-        Kind::Fold { n, from, most } => { let side = d.dot(n).clamp(-0.07, 0.07); let z = (from - n * from.dot(n)).normalize_or(dir); let f = (d - n * d.dot(n)).normalize_or(z); let a = z.cross(f).dot(n).atan2(z.dot(f)); let a = if a < -1.6 { most } else { a.clamp(0.0, most) }; (Quat::from_axis_angle(n, a) * z * (1.0 - side * side).sqrt() + n * side).normalize() }
-        Kind::Ankle => { let up = d.z.atan2(-d.y); let up = if up > 2.2 { up - std::f32::consts::TAU } else { up }; let up = soft(up, -deg(52.0), deg(32.0)); let side = d.x.clamp(-0.30, 0.30); let c = (1.0 - side * side).sqrt(); vec3(side, -up.cos() * c, up.sin() * c) }
+        Kind::Fold { n, from, most } => { let side = d.dot(n).clamp(-0.035, 0.035); let z = (from - n * from.dot(n)).normalize_or(dir); let f = (d - n * d.dot(n)).normalize_or(z); let a = z.cross(f).dot(n).atan2(z.dot(f)); let a = if a < -1.6 { most } else { a.clamp(0.0, most) }; (Quat::from_axis_angle(n, a) * z * (1.0 - side * side).sqrt() + n * side).normalize() }
+        Kind::Ankle => { let up = d.z.atan2(-d.y); let up = if up > 2.2 { up - std::f32::consts::TAU } else { up }; let up = soft(up, -deg(40.0), deg(24.0)); let side = d.x.clamp(-0.17, 0.17); let c = (1.0 - side * side).sqrt(); vec3(side, -up.cos() * c, up.sin() * c) }
         // Up in front as far as his chest, thirty degrees back, half as far across as out.
-        Kind::Hip(s) => { let mut d = d; for _ in 0..24 { let was = d; d.y = d.y.min(0.36); d.x = s * (d.x * s).clamp(-0.28, 0.62); d.z = d.z.min(0.50 - 0.62 * ramp(d.y, -0.7, -0.1)); d = d.normalize_or(dir); if (d - was).length_squared() < 1e-9 { break; } } d }
+        Kind::Hip(s) => { let mut d = d; for _ in 0..24 { let was = d; d.y = d.y.min(0.36); d.x = s * (d.x * s).clamp(-0.22, 0.58); d.z = d.z.min(0.50 - 0.62 * ramp(d.y, -0.7, -0.1)); d = d.normalize_or(dir); if (d - was).length_squared() < 1e-9 { break; } } d }
         Kind::Arm(s) => { let mut d = d; for _ in 0..24 { let was = d; let back = 0.22 + 0.42 * (-d.z).clamp(0.0, 1.0) + 0.13 * d.z.clamp(0.0, 1.0); d.y = d.y.min(back); d.x = s * (d.x * s).max(-0.64 + 0.45 * ramp(d.y, -0.45, 0.10)); d = d.normalize_or(dir); if (d - was).length_squared() < 1e-9 { break; } } d }
         Kind::Cone(c, most) => { let a = c.angle_between(d); if a <= most { d } else { Quat::from_axis_angle(c.cross(d).normalize_or(c.any_orthonormal_vector()), most) * c } }
     } }
@@ -30,7 +30,7 @@ impl Joints {
         for q in 0..2 { let s = if q == 0 { 1.0 } else { -1.0 }; let (u, v) = ((a(id.low[q]) - a(id.up[q])).normalize(), (a(id.hand[q]) - a(id.low[q])).normalize()); let n = u.cross(v); let n = if n.length() > 0.12 { n } else { u.cross(-Vec3::Y) }.normalize(); let palm = rig.palm(q).0;
             l.push(Joint { up: id.spine[2], b: id.up[q], dir: u, kind: Kind::Arm(s), turn: deg(100.0) }); l.push(Joint { up: id.up[q], b: id.low[q], dir: v, kind: Kind::Fold { n, from: u, most: deg(143.0) }, turn: deg(95.0) }); l.push(Joint { up: id.low[q], b: id.hand[q], dir: palm, kind: Kind::Cone(palm, deg(60.0)), turn: deg(35.0) }); }
         for q in 0..2 { let s = if q == 0 { 1.0 } else { -1.0 }; let (u, v) = ((a(id.calf[q]) - a(id.thigh[q])).normalize(), (a(id.foot[q]) - a(id.calf[q])).normalize());
-            l.push(Joint { up: id.pelvis, b: id.thigh[q], dir: u, kind: Kind::Hip(s), turn: deg(34.0) }); l.push(Joint { up: id.thigh[q], b: id.calf[q], dir: v, kind: Kind::Fold { n: u.cross(Vec3::Y).normalize_or(Vec3::X), from: u, most: deg(136.0) }, turn: deg(8.0) }); l.push(Joint { up: id.calf[q], b: id.foot[q], dir: -Vec3::Y, kind: Kind::Ankle, turn: deg(20.0) }); }
+            l.push(Joint { up: id.pelvis, b: id.thigh[q], dir: u, kind: Kind::Hip(s), turn: deg(34.0) }); l.push(Joint { up: id.thigh[q], b: id.calf[q], dir: v, kind: Kind::Fold { n: u.cross(Vec3::Y).normalize_or(Vec3::X), from: u, most: deg(132.0) }, turn: deg(5.0) }); l.push(Joint { up: id.calf[q], b: id.foot[q], dir: -Vec3::Y, kind: Kind::Ankle, turn: deg(12.0) }); }
         Joints { l }
     }
     fn apart(j: &Joint, rel: Quat) -> (Vec3, Quat, f32) { let d = (rel * j.dir).normalize(); let swing = Quat::from_rotation_arc(j.dir, d); (d, swing, turn_about((rel * swing.inverse()).normalize(), d)) }

@@ -28,8 +28,8 @@ fn put(o: &mut String, rig: &Rig, g: &Game, n: usize, two: [usize; 2]) {
 }
 /// Whoever is brought down has someone's arms on him.
 #[test] fn tackles_get_a_hold() {
-    let rig = std::sync::Arc::new(Rig::load()); let dt = 1.0 / 60.0; let l: Vec<_> = (0..4u64).map(|s| { let rig = rig.clone(); std::thread::spawn(move || { let (mut n, mut held, mut free, mut quick, mut long) = (0, 0, 0, 0, 0.0f32); let mut g = Game::new([10, 11], 0, 900.0, 60 + s, &rig); g.auto = true;
-        for _ in 0..14 { g.must = None; g.at = g.at.clamp(20.0, 60.0); g.down = g.down.min(3); g.pick_plays(None); g.line_up(&rig); g.snap(); let mut now: Option<(usize, usize, f32, bool)> = None;
+    let rig = std::sync::Arc::new(Rig::load()); let dt = 1.0 / 60.0; let l: Vec<_> = (0..8u64).map(|s| { let rig = rig.clone(); std::thread::spawn(move || { let (mut n, mut held, mut free, mut quick, mut long) = (0, 0, 0, 0, 0.0f32); let mut g = Game::new([10, 11], 0, 900.0, 60 + s * 577, &rig); g.auto = true;
+        for _ in 0..22 { g.must = None; g.at = g.at.clamp(20.0, 60.0); g.down = g.down.min(3); g.pick_plays(None); g.line_up(&rig); g.snap(); let mut now: Option<(usize, usize, f32, bool)> = None;
             for _ in 0..900 { g.tick(&rig, dt); g.ev.clear(); if matches!(g.phase, Phase::Dead(t) if t > 1.5) { break; }
                 if let Some((i, h, t, got)) = &mut now { *t += dt; if !*got && g.guys[*i].anim.doll.as_ref().is_some_and(|d| d.body.holds()) { *got = true; held += 1; if *t < 0.36 { quick += 1; } } let low = g.guys[*h].anim.pose.at[0].z < 0.55; if low || *t > 2.5 { if low && !*got { free += 1; } if low { long += *t; } now = None; break; } if g.grab.is_empty() { now = None; } }
                 else if let Some(x) = g.grab.first().filter(|x| !x.2.lifts()) { n += 1; now = Some((x.0, x.1, 0.0, false)); } }

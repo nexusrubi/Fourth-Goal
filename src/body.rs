@@ -58,7 +58,7 @@ impl Rig {
     }
     /// Joints of a body with these turns, hung from its hips.
     /// Which way the fingers and the palm face at rest.
-    pub fn palm(&self, i: usize) -> (Vec3, Vec3) { let s = if i == 0 { "L" } else { "R" }; let at = |n: &str| self.bones[self.bones.iter().position(|b| b.name.starts_with(n) && b.name.ends_with(s)).unwrap()].at; let h = self.bones[self.id.hand[i]].at; let f = (at("middle01") - h).normalize(); let a = at("index01") - at("pinky01"); let n = if i == 0 { a.cross(f) } else { f.cross(a) }; (f, n.normalize()) }
+    pub fn palm(&self, i: usize) -> (Vec3, Vec3) { let s = if i == 0 { "L" } else { "R" }; let at = |n: &str| self.bones[self.bones.iter().position(|b| b.name.starts_with(n) && b.name.ends_with(s)).unwrap()].at; let h = self.bones[self.id.hand[i]].at; let f = (at("middle01") - h).normalize(); let a = at("index01") - at("pinky01"); /* The side the fingers close toward, not the back of the hand. */ let n = if i == 0 { f.cross(a) } else { a.cross(f) }; (f, n.normalize()) }
     /// The hard shoulder cups: bone, turn, where, and where at rest. They lift in one piece when the arm goes up.
     pub fn cups(&self, p: &Pose) -> [(usize, Quat, Vec3, Vec3); 2] {
         let id = &self.id; let chest = p.rot[id.spine[2]];
@@ -100,7 +100,7 @@ fn reach(a: Vec3, l1: f32, l2: f32, to: Vec3, pole: Vec3) -> (Vec3, Vec3) {
 }
 
 /// A sprint, once round: hip, knee and foot angles in degrees. It starts as the foot lands and leaves the ground at 0.30.
-const RUN: [(f32, f32, f32, f32); 11] = [(0.0, 31.0, 22.0, -4.0), (0.08, 20.0, 34.0, 2.0), (0.18, 2.0, 30.0, 16.0), (0.30, -21.0, 16.0, 52.0), (0.40, -18.0, 52.0, 88.0), (0.50, 6.0, 100.0, 92.0), (0.60, 38.0, 116.0, 66.0), (0.70, 60.0, 98.0, 34.0), (0.80, 64.0, 62.0, 8.0), (0.90, 47.0, 26.0, -6.0), (1.0, 31.0, 22.0, -4.0)];
+const RUN: [(f32, f32, f32, f32); 11] = [(0.0, 31.0, 22.0, -8.0), (0.08, 20.0, 34.0, 2.0), (0.18, 2.0, 30.0, 16.0), (0.30, -21.0, 16.0, 52.0), (0.40, -18.0, 52.0, 88.0), (0.50, 6.0, 100.0, 92.0), (0.60, 38.0, 116.0, 64.0), (0.70, 60.0, 98.0, 28.0), (0.80, 64.0, 62.0, -6.0), (0.90, 47.0, 26.0, -16.0), (1.0, 31.0, 22.0, -8.0)];
 /// The sprint at a moment, smoothly between those.
 fn stride(ph: f32) -> [f32; 3] {
     let ph = ph.rem_euclid(1.0); let n = RUN.len() - 1; let i = (0..n).rev().find(|i| RUN[*i].0 <= ph).unwrap_or(0); let at = |k: i32| { let w = (k as f32 / n as f32).floor(); let a = RUN[k.rem_euclid(n as i32) as usize]; (a.0 + w, [a.1, a.2, a.3]) };
@@ -239,7 +239,7 @@ impl Anim {
         // His feet land out to the far side of a cut, behind him when he takes off and ahead of him when he stops, so all of him leans, not just his back.
         self.tip += (turn - self.tip) * ease(dt, 0.14); let out = -(side * self.tip.y.tan() * 0.95 + fwd * self.tip.x.tan() * 0.70) * t * r.max(ramp(v, 1.0, 3.0) * 0.7) * (1.0 - up); let low = (1.0 - (1.0 - out.length_squared()).max(0.5).sqrt()) * 0.95;
         /* A foot on the grass goes back exactly as fast as he goes forward, so it stays where it was put. */ let on = (0.86 * (th + sh_) * size * cadence / v.max(1.0)).clamp(0.17, 0.42); let plant = ((0.30 - on) / (TAU * on).sin().max(0.3)).clamp(-0.10, 0.11) * ramp(v, 2.0, 4.0); let mut legs = [(Vec3::ZERO, 0.0f32); 2]; let mut under = f32::MAX;
-        for i in 0..2 { let ph = (self.phase + 0.5 * i as f32).fract(); let [h, k, f] = stride(ph + plant * (TAU * ph).sin()); let (h, k, f) = (h * size, lerp(0.24, k, size), f * size); let s = if i == 0 { 1.0 } else { -1.0 }; let u = leaps.unwrap_or(0.0) / HANG; let (h1, k1, f1) = if self.lead == Some(i) { (lerp(1.25, 0.45, ramp(u, 0.35, 0.95)), lerp(1.75, 0.30, ramp(u, 0.35, 0.95)), 0.45) } else { (lerp(-0.42, -0.20, ramp(u, 0.3, 0.9)), lerp(0.25, 1.35, ramp(u, 0.15, 0.8)), 1.0) }; let (h, k, f) = (lerp(h, h1, up), lerp(k, k1, up), lerp(f, f1, up)); let x = h.sin() * th + (h - k).sin() * sh_; let z = -h.cos() * th - (h - k).cos() * sh_; legs[i] = ((go * x + out).extend(z + low) + (side * s * lerp(0.0, -0.045, r) * t).extend(0.0), f); under = under.min(z + low - ank0 - lever * f.clamp(0.0, 1.2).sin() * 0.72); }
+        for i in 0..2 { let ph = (self.phase + 0.5 * i as f32).fract(); let [h, k, f] = stride(ph + plant * (TAU * ph).sin()); let (h, k) = (h * size, lerp(0.24, k, size)); /* Backing up or going sideways his foot stays level with the grass, only a little on its toes when it is lifted. */ let f = lerp((k - h).clamp(-0.10, 0.45) * 0.8, f * size, ramp(ahead, 0.0, 0.8)); let s = if i == 0 { 1.0 } else { -1.0 }; let u = leaps.unwrap_or(0.0) / HANG; let (h1, k1, f1) = if self.lead == Some(i) { (lerp(1.25, 0.45, ramp(u, 0.35, 0.95)), lerp(1.75, 0.30, ramp(u, 0.35, 0.95)), 0.45) } else { (lerp(-0.42, -0.20, ramp(u, 0.3, 0.9)), lerp(0.25, 1.35, ramp(u, 0.15, 0.8)), 1.0) }; let (h, k, f) = (lerp(h, h1, up), lerp(k, k1, up), lerp(f, f1, up)); let x = h.sin() * th + (h - k).sin() * sh_; let z = -h.cos() * th - (h - k).cos() * sh_; legs[i] = ((go * x + out).extend(z + low) + (side * s * lerp(0.0, -0.045, r) * t).extend(0.0), f); under = under.min(z + low - ank0 - lever * f.clamp(0.0, 1.2).sin() * 0.72); }
         // --- hips ---
         let bob = (2.0 * TAU * self.phase - 0.6).cos();
         let mut h = (lerp(0.992, 0.975, ramp(v, 0.0, 1.5)) - 0.035 * r - self.crouch) * t + bob * (0.012 + 0.022 * r) * if v > 0.35 { 1.0 } else { 0.0 };
@@ -539,4 +539,8 @@ impl Tackle {
     pub fn throws(self) -> bool { matches!(self, Tackle::Suplex | Tackle::Toss) }
     /// How long he is carried, and how long the way down takes.
     pub fn beats(self) -> (f32, f32) { match self { Tackle::Suplex => (0.42, 0.40), Tackle::Toss => (0.42, 0.38), _ => (0.52, 0.30) } }
+}
+#[cfg(test)] mod palms_in { use super::*;
+    /// A palm is on the side its fingers close toward, and a knee and an ankle fold the way a man's do.
+    #[test] fn hands_close_inward() { let rig = Rig::load(); for i in 0..2 { let (_, n) = rig.palm(i); for f in ["middle", "index", "ring"] { let at = |k: &str| { let s = if i == 0 { "L" } else { "R" }; rig.bones.iter().find(|b| b.name.starts_with(&format!("{f}{k}")) && b.name.ends_with(s)).unwrap().at }; let (a, b) = ((at("01") - rig.bones[rig.id.hand[i]].at).normalize(), (at("03") - at("02")).normalize()); assert!((b - a).dot(n) > 0.05, "{f} {i} bends backwards"); } } }
 }
