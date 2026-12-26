@@ -19,7 +19,7 @@ const no = (status, error) => say({ error }, status);
 /** What the shop sells, in coins. The game knows the names. */
 const SHOP = { "sleeve:16": 600, "sleeve:17": 500, "sleeve:18": 450, "sleeve:19": 900, "glove:17": 600, "glove:18": 450, "glove:19": 550, "glove:20": 1000, "boot:10": 800, "boot:11": 1200, "boot:12": 600, "boot:13": 700, "mouth:13": 1500, "mouth:14": 500, "mouth:15": 600, "mouth:16": 400, "calf:9": 400, "calf:10": 450, "calf:11": 500, "visor:8": 500, "visor:9": 500, "visor:10": 650 };
 /** Twenty ranks of a hundred points each: Bronze 1 to Diamond 4. */
-const TOP = 1999, GAMES = 100;
+const TOP = 1999, GAMES = 1000;
 const PAGE = 24, MOST = 600_000, PHOTO = 60_000, REPORTS = 3, HOUR = 36e5, DAY = 864e5;
 
 export default {
