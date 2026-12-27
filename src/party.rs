@@ -14,7 +14,7 @@ impl Jig { pub fn long() -> f32 { team(0).long() } pub fn dances(&self) -> bool 
 impl Game {
     /// Sets them off once he is on his feet after a touchdown.
     pub fn may_dance(&mut self) {
-        let Phase::Dead(t) = self.phase else { return }; if self.jig.is_some() || t < 0.8 || t > 7.0 || !self.say.starts_with("Touchdown") || self.flag.is_some() || self.review.is_some() || self.rival.is_some() || self.moss { return; }
+        let Phase::Dead(t) = self.phase else { return }; if !self.dances || self.jig.is_some() || t < 0.8 || t > 7.0 || !self.say.starts_with("Touchdown") || self.flag.is_some() || self.review.is_some() || self.rival.is_some() || self.moss { return; }
         let Some(h) = self.holder().filter(|h| self.guys[*h].up() && !self.guys[*h].anim.loose() && self.guys[*h].anim.rise.is_none()) else { return }; let p = self.guys[h].p; let side = if p.y > 0.0 { 1.0 } else { -1.0 };
         let mid = Vec2::new(p.x.clamp(-HW + 4.0, HW - 4.0), side * (p.y * side).clamp(GOAL + 1.6, GOAL + 5.6)); let yaw = if side > 0.0 { 0.0 } else { std::f32::consts::PI }; let f = way_of(yaw);
         let mut l: Vec<usize> = (0..self.guys.len()).filter(|i| *i != h && self.guys[*i].off == self.guys[h].off && self.guys[*i].up() && !self.guys[*i].anim.loose()).collect(); l.sort_by(|a, b| self.guys[*a].p.distance(mid).total_cmp(&self.guys[*b].p.distance(mid))); l.truncate(4); if l.len() < 4 { return; }

@@ -10,3 +10,4 @@
 
 - Lettering on the jerseys: Oxanium by Severin Meyer, SIL Open Font License 1.1 (`assets/OFL-Oxanium.txt`)
 - College and high school names and logos belong to the schools. The colleges' came from ESPN, the high schools' from MaxPreps. The players on those teams are made up.
+- The pro players' names, sizes and ages come from public roster data gathered by nflverse. The names belong to the players. They have nothing to do with this game.

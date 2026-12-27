@@ -5,8 +5,8 @@ use glam::{vec2 as v2, Vec2, Vec3};
 const W: Color32 = Color32::WHITE;
 /// Each in yards from where he stands: to his own sideline, and up the field.
 pub const HOT: [(&str, &[(f32, f32)]); 8] = [("GO", &[(0.6, 9.0), (0.4, 40.0)]), ("SLANT", &[(0.0, 2.6), (-11.0, 9.5)]), ("OUT", &[(0.0, 9.5), (9.0, 10.2)]), ("IN", &[(0.0, 11.0), (-15.0, 11.8)]), ("CURL", &[(0.0, 11.0), (-1.2, 8.4)]), ("POST", &[(0.0, 12.0), (-11.0, 34.0)]), ("CORNER", &[(0.0, 12.0), (11.0, 27.0)]), ("FLAT", &[(3.0, 1.4), (9.0, 3.2)])];
-/// How long after a hurdle starts he leaves the grass, and how long he is off it.
-pub const OFF: f32 = 0.10; pub const HOP: f32 = 0.60;
+/// How long after a hurdle starts he leaves the grass, and how fast he goes up.
+pub const OFF: f32 = 0.09; pub const UP: f32 = 3.65;
 thread_local! { pub static WHO: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) }; }
 impl Game {
     pub fn can_hot(&self, i: usize) -> bool { self.phase == Phase::Set && self.on_offense() && !self.special() && self.play.kind == Kind::Pass && (6..11).contains(&i) && self.guys.len() > i && self.solo.as_ref().is_none_or(|s| s.pos == "QB") }
@@ -14,16 +14,18 @@ impl Game {
         if !self.can_hot(i) || k >= HOT.len() { return; } let g = &mut self.guys[i]; let p = g.p; let s = if p.x < 0.0 { -1.0 } else { 1.0 }; let m = HW - 1.3; g.job = Job::Route; g.leg = 0; g.hands = Hands::Ready;
         g.route = HOT[k].1.iter().map(|q| v2((p.x + q.0 * s * YD).clamp(-m, m), (p.y + q.1 * YD).min(58.5 * YD))).collect();
     }
-    /// Seconds since he left the grass to go over someone, while he is up there.
-    pub fn hopping(&self, i: usize) -> Option<f32> { self.guys[i].hop() }
-    /// Up and over. A man in front of him who has made up his mind to go low goes under him; one who stays tall hits him in the air.
+    /// He is going up. Each man in front of him reads it or he doesn't: one who sees it stays tall and hits him up there, one who expected a runner is already down at his legs.
     pub fn leap_over(&mut self, i: usize) {
-        let (me, v, off) = { let g = &mut self.guys[i]; let f = g.v.normalize_or(crate::body::way_of(g.yaw)); g.v = f * g.v.length().max(4.6); g.cut = (g.v, Vec2::ZERO); (g.p, g.v, g.off) }; self.ev.push(Ev::Hurdle); let f = v.normalize_or(Vec2::Y);
-        for k in 0..self.guys.len() { let g = &self.guys[k]; let d = g.p - me; let l = d.length(); let close = l / (v - g.v).dot(d / l.max(0.01)).max(1.0); if g.off == off || !g.up() || g.foe.is_some() || g.dive.is_some() || g.jump.is_some() || g.beat > 0.0 || self.user(k) || d.dot(f) < 0.72 * l || !(0.16..0.62).contains(&close) || matches!(g.trick, Some((Act::Hit, _))) { continue; }
-            let odds = 0.74 + (self.guys[i].skill.elude - self.guys[k].skill.tackle) * 0.5; if self.dice() < odds.clamp(0.4, 0.88) { /* They meet when he is at his highest. */ let to = me + v * 0.38 - self.guys[k].p; let to = to.normalize_or(-f) * (to.length() / 0.38).clamp(0.6, 6.0) * if to.dot(f) > 0.0 { 0.3 } else { 1.0 }; let g = &mut self.guys[k]; g.dive = Some(0.05); g.v = to; g.trick = None; } }
+        let (me, v, off) = { let g = &mut self.guys[i]; let f = g.v.normalize_or(crate::body::way_of(g.yaw)); g.v = f * g.v.length().max(4.2); (g.p, g.v, g.off) }; self.ev.push(Ev::Hurdle); let f = v.normalize_or(Vec2::Y); let peak = OFF + UP / 9.81;
+        for k in 0..self.guys.len() { let g = &self.guys[k]; let d = g.p - me; let l = d.length(); if g.off == off || !g.up() || g.foe.is_some() || g.dive.is_some() || g.jump.is_some() || g.beat > 0.0 || self.user(k) || d.dot(f) < 0.60 * l || !(1.2..8.0).contains(&l) { continue; }
+            let close = l / (v - g.v).dot(d / l).max(1.0); if close > 1.0 { continue; } /* The longer he has to see it, the better he reads it. */ let reads = 0.22 + (g.skill.tackle - 0.55) * 0.9 + (close - 0.45) * 0.7 - (self.guys[i].skill.elude - 0.72) * 0.5;
+            if self.dice() < reads.clamp(0.12, 0.85) { let to = me + v * (peak + 0.10) - self.guys[k].p; let g = &mut self.guys[k]; let s = g.v.length().clamp(4.0, 7.5); g.v = to.normalize_or(-f) * s; g.trick = Some((Act::Hit, 0.0)); } else { self.guys[k].duck = 0.70; } }
     }
 }
-impl Guy { pub fn hop(&self) -> Option<f32> { match self.trick { Some((Act::Hurdle, t)) if (OFF..OFF + HOP).contains(&t) => Some(t - OFF), _ => None } } }
+impl Guy {
+    /// How high the top of his shoulders is.
+    pub fn crown(&self, rig: &crate::body::Rig) -> f32 { match &self.anim.doll { Some(d) => d.p[0].z.max(d.p[3].z) + 0.12, None => self.anim.pose.at[rig.id.neck].z.max(self.anim.pose.at[0].z) } }
+}
 impl App {
     /// The choices, once a man is picked out. `taps` are where the glass was touched this frame, and `at` puts a place on the field on the glass.
     pub fn hots(&mut self, ui: &mut Ui, r: Rect, m: &mut Match, taps: &[Pos2], at: impl Fn(Vec3) -> Option<Pos2>, u: f32, using: bool) {
@@ -46,6 +48,8 @@ impl App {
 #[cfg(test)] mod t { use super::*; use crate::body::Rig;
     /// Every route can be put on every receiver, and he runs it instead of the one in the play.
     #[test] fn routes_change_at_the_line() { let rig = Rig::load(); for k in 0..HOT.len() { let mut g = Game::new([10, 11], 0, 900.0, 40 + k as u64, &rig); g.auto = true; g.must = None; g.at = 30.0; g.has = g.mine; g.play = &crate::book::PLAYS[1]; g.line_up(&rig); assert!(g.can_hot(6) && !g.can_hot(3) && !g.can_hot(12)); let from = g.guys[6].p; g.act(Act::Hot(6, k)); let end = *g.guys[6].route.last().unwrap(); g.snap(); let mut best = 99.0f32; while g.t < 6.0 && matches!(g.ball, Ball::Held(5)) && g.phase == Phase::Live { g.guys[5].throw = None; g.tick(&rig, 1.0 / 60.0); best = best.min(g.guys[6].p.distance(end)); } assert!(best < (from.distance(end) * 0.5).clamp(2.0, 20.0), "{} {from} {best} {end}", HOT[k].0); assert!(!g.can_hot(6)); } }
-    /// A runner who goes over a man a few steps in front of him mostly gets away with it, and comes down running.
-    #[test] fn hurdles_clear_a_low_man() { let rig = Rig::load(); let (mut clear, mut down, mut late, mut n) = (0, 0, 0, 0); for far in [3.4f32, 3.9, 4.4] { for s in 0..16u64 { let mut g = Game::new([10, 11], 0, 900.0, 70 + s, &rig); g.stage_drill(&rig, crate::body::Tackle::Wrap); g.drill = None; g.auto = true; g.ran = true; g.guys[16].p = v2(0.15, far + 3.0); for _ in 0..200 { let d = g.guys[16].p.distance(g.guys[10].p); if g.guys[10].trick.is_none() && d < far && g.guys[10].hop().is_none() && g.guys[16].up() { g.trick_for(10, Act::Hurdle); } g.tick(&rig, 1.0 / 60.0); if g.guys[10].anim.loose() || g.phase != Phase::Live { break; } if g.guys[10].p.y > g.guys[16].p.y + 1.5 { break; } } n += 1; if g.guys[10].anim.loose() || g.phase != Phase::Live { down += 1; if g.guys[10].hop().is_none() { late += 1; } } else { clear += 1; assert!(g.guys[10].v.length() > 3.0); } } } println!("{clear} of {n} got over, {down} brought down, {late} after landing"); assert!(clear * 2 > n && down > 0); }
+    /// Timed well against a man who goes low he gets over and comes down running. Too soon, too late, or against one who stays tall, he is hit up there or comes down badly.
+    #[test] fn hurdles_are_real() { let rig = Rig::load(); let mut t = [[0; 4]; 2]; for tall in [false, true] { for far in [2.0f32, 3.2, 4.0, 4.6, 5.2, 7.0] { let mut n = [0; 4]; for s in 0..10u64 { let mut g = Game::new([10, 11], 0, 900.0, 70 + s, &rig); g.stage_drill(&rig, crate::body::Tackle::Wrap); g.drill = None; g.auto = true; g.ran = true; g.guys[16].p = v2(0.15, far + 3.0); g.guys[16].skill.tackle = if tall { 2.0 } else { -1.0 }; let (mut went, mut air) = (false, false); let mut hi = 0.0f32;
+        for _ in 0..200 { let d = g.guys[16].p.distance(g.guys[10].p); if !went && d < far && g.guys[16].up() { g.trick_for(10, Act::Hurdle); went = true; if tall { g.guys[16].duck = 0.0; } else { g.guys[16].duck = 0.7; g.guys[16].trick = None; } } g.tick(&rig, 1.0 / 60.0); if let Some(d) = &g.guys[10].anim.doll { hi = hi.max(d.p[14].z.min(d.p[15].z)); air |= d.body.clipped; } if g.phase != Phase::Live || g.guys[10].p.y > g.guys[16].p.y + 2.5 { break; } }
+        let ok = g.phase == Phase::Live && g.down_by.is_none() && g.guys[10].p.y > g.guys[16].p.y; n[0] += ok as i32; n[1] += air as i32; n[2] += (hi * 100.0) as i32; if ok { n[3] += 1; } } println!("{} jumps at {far}: over {} hit in the air {} feet {} cm", if tall { "tall" } else { "low " }, n[0], n[1], n[2] / 10); for k in 0..4 { t[tall as usize][k] += n[k]; } } } println!("{t:?}"); assert!(t[0][0] > t[1][0] + 10 && t[1][1] > 12); }
 }

@@ -87,6 +87,14 @@ impl Grip {
             }
     }
 }
+/// The last moment before it gets there: his eyes have it, and his hands go to the very place it comes past him. `v` is how fast it comes at him.
+pub fn meet(rig: &Rig, p: &mut Pose, ball: Vec3, v: Vec3, one: Option<usize>, tall: f32, tip: bool) {
+    let at = |p: &Pose, i: usize| { let (f, n) = rig.palm(i); let h = rig.id.hand[i]; p.at[h] + p.rot[h] * (f * 0.075 + n * 0.075) * tall }; let c = match one { Some(k) => at(p, k), None => cup(rig, p, tall) };
+    let v = v - Vec3::Z * if tip { 0.8 } else { 0.0 }; let s = ((c - ball).dot(v) / v.length_squared().max(1.0)).max(0.0); if s > 0.26 { return; } let s = s.max(0.0); let q = ball + v * s - Vec3::Z * 4.905 * s * s;
+    // Out in front of his chest, never round behind it.
+    let id = &rig.id; let chest = p.at[id.spine[2]]; let f = p.rot[id.spine[2]] * -Vec3::Y; let q = q + f * (0.20 * tall - (q - chest).dot(f)).max(0.0); let w = (1.0 - ramp(s, 0.05, 0.24)) * (1.0 - ramp(q.distance(c), 0.45, 0.75)); let by = (q - c).clamp_length_max(0.42 * tall) * w; if by.length() < 0.004 { return; }
+    for i in 0..2 { if one.is_none_or(|k| k == i) { shift(rig, p, i, by, tall); } }
+}
 /// Moves a hand by this much, bending the shoulder and elbow, with the hand turned as it was.
 fn shift(rig: &Rig, p: &mut Pose, i: usize, by: Vec3, tall: f32) {
     let id = &rig.id; let (u, l, h) = (id.up[i], id.low[i], id.hand[i]); let (sh, el, w) = (p.at[u], p.at[l], p.at[h]); let (l1, l2) = (el.distance(sh), w.distance(el));
