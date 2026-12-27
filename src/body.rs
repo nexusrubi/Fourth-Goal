@@ -548,7 +548,7 @@ impl Tackle {
     /// Thrown over him rather than driven down in front of him.
     pub fn throws(self) -> bool { matches!(self, Tackle::Suplex | Tackle::Toss) }
     /// How long he is carried, and how long the way down takes.
-    pub fn beats(self) -> (f32, f32) { match self { Tackle::Suplex => (0.42, 0.40), Tackle::Toss => (0.42, 0.38), _ => (0.52, 0.30) } }
+    pub fn beats(self) -> (f32, f32) { match self { Tackle::Suplex => (0.58, 0.40), Tackle::Toss => (0.58, 0.38), _ => (0.70, 0.30) } }
 }
 #[cfg(test)] mod palms_in { use super::*;
     /// A palm is on the side its fingers close toward, and a knee and an ankle fold the way a man's do.

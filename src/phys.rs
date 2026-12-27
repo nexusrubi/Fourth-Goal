@@ -161,7 +161,7 @@ impl Body {
     /// How high over the grass the fingers of his free hand are.
     pub fn palm(&self) -> f32 { let h = &self.l[HAND]; h.at(h.b).z.min(h.at(h.a).z) - h.r }
     /// Starts what he is doing to the other man over: a new hold, from now.
-    pub fn anew(&mut self) { self.t = 0.0; self.held = 0.0; self.down = 0.0; self.grab = [None; 2]; self.fight = 1.0; self.able = 1.0; }
+    pub fn anew(&mut self) { /* What happened to him so far is counted from the old start. */ self.hit = None; self.stun = (0.0, 0.0); for f in &mut self.feet { if let Foot::Step { at, .. } = f { *at -= self.t; } } self.t = 0.0; self.held = 0.0; self.down = 0.0; self.grab = [None; 2]; self.fight = 1.0; self.able = 1.0; }
     /// It worked, and he is on his way back up.
     pub fn saved(&self) -> bool { !self.weak && self.save.is_some_and(|x| self.t - x > 0.80) }
     /// How far over he is at this point of it, 0 to 1.
@@ -243,7 +243,7 @@ pub fn run(men: &mut [Body], free: usize, links: &[Link], dt: f32) {
             let side = if post { Vec3::ZERO } else { moved - n * moved.dot(n) }; let sl = side.length(); if sl > 1e-7 { let n = side / sl; let j = (sl / (o.give(ra, n) + u.give(rb, n))).min(j * 0.45); o.shove(ra, -n * j); u.shove(rb, n * j); }
             if !own { let (x, y) = (a / N, b / N); men[x].felt += n * j / H; men[y].felt -= n * j / H; for m in [x, y] { men[m].hard = men[m].hard.max(into / H); }
                 // The faster they meet, the less is left in his legs. A man who braced for it takes it better.
-                for (m, part) in [(x, a % N), (y, b % N)] { if part > HEAD && !(THIGH..SHIN).contains(&part) && !(ARM..FORE).contains(&part) { continue; } let s = ramp(into / H, 2.6, 6.5) * if men[m].brace.is_some() { 0.45 } else { 1.0 }; if s > men[m].stun.0 { men[m].stun = (s, men[m].t); } } if (a % N <= HEAD || (ARM..FORE).contains(&(a % N))) && b % N <= HEAD || b % N <= FORE && a % N <= HEAD { for (m, w) in [(x, y), (y, x)] { if foe[m] == Some(w) || into / H > 1.5 { let t = men[m].t; men[m].hit.get_or_insert(t); } } } }
+                for (m, part) in [(x, a % N), (y, b % N)] { if part > HEAD && !(THIGH..SHIN).contains(&part) && !(ARM..FORE).contains(&part) { continue; } /* Whoever is about to lift him saw it coming. */ if hunts[m].is_some_and(|h| h.1.lifts()) { continue; } let s = ramp(into / H, 2.6, 6.5) * if men[m].brace.is_some() { 0.45 } else { 1.0 }; if s > men[m].stun.0 { men[m].stun = (s, men[m].t); } } if (a % N <= HEAD || (ARM..FORE).contains(&(a % N))) && b % N <= HEAD || b % N <= FORE && a % N <= HEAD { for (m, w) in [(x, y), (y, x)] { if foe[m] == Some(w) || into / H > 1.5 { let t = men[m].t; men[m].hit.get_or_insert(t); } } } }
         }
         for o in &mut l[..free * N] { for e in [o.a, o.b] {
             let deep = o.r - o.at(e).z; if deep <= 0.0 { continue; } let arm = o.q * e - Vec3::Z * o.r; let moved = (o.x + arm) - o.was(o.q.inverse() * arm); let push = deep.min((-moved.z).max(0.0) + 0.8 * H); let j = push / o.give(arm, Vec3::Z); o.shove(arm, Vec3::Z * j);
@@ -377,17 +377,17 @@ fn act(men: &[Body], all: &mut [Solid], n: usize, hunts: Option<(usize, Tackle)>
             let e = 0.25 + 2.0 * u; let up = Vec3::Z * e.cos() + over * e.sin(); let h = o * N + CHEST; let g = ((all[b].x + up * 0.38 - all[h].x) * 2600.0 - (all[h].v - all[b].v) * 110.0).clamp_length_max(700.0); all[h].force(Vec3::ZERO, g); all[b].force(Vec3::ZERO, -g);
             for k in 0..2 { let q = o * N + THIGH + k; let to = all[b].x - (up * 0.6 + arc * -0.5).normalize_or(up) * 0.20; let g = ((to - all[q].x) * 1800.0 - (all[q].v - all[b].v) * 80.0).clamp_length_max(300.0); all[q].force(Vec3::ZERO, g); all[b].force(Vec3::ZERO, -g); }
         } else if !thrown {
-            let to = if throws { all[b0 + PELVIS].x + m.way * (0.32 - 0.04 * up) + Vec3::Z * (0.04 + 0.42 * up * strong) * m.tall } else { all[c].x + m.way * 0.25 - side * 0.12 + Vec3::Z * (-0.24 + 0.66 * up * strong) * m.tall }; let g = ((to - all[b].x) * 4600.0 - (all[b].v - all[c].v) * 300.0 + Vec3::Z * load * 9.81 * 0.8).clamp_length_max(2700.0); all[b].force(Vec3::ZERO, g); all[c].force(Vec3::ZERO, -g);
+            let to = if throws { all[b0 + PELVIS].x + m.way * (0.32 - 0.04 * up) + Vec3::Z * (0.04 + 0.42 * up * strong) * m.tall } else { all[c].x + m.way * 0.25 - side * 0.12 + Vec3::Z * (-0.24 + 0.90 * up * strong) * m.tall }; let g = ((to - all[b].x) * 4600.0 - (all[b].v - all[c].v) * 300.0 + Vec3::Z * load * 9.81 * 0.8).clamp_length_max(2700.0); all[b].force(Vec3::ZERO, g); all[c].force(Vec3::ZERO, -g);
             // Held tight against him, he comes up in one piece.
             if throws { let h = o * N + CHEST; let k = ramp(t, -0.04, 0.05); let g = ((all[b].x + (Vec3::Z + over * 0.25 * up).normalize() * 0.38 - all[h].x) * 4200.0 - (all[h].v - all[b].v) * 190.0).clamp_length_max(1500.0) * k; all[h].force(Vec3::ZERO, g); all[c].force(Vec3::ZERO, -g * 0.6); all[b].force(Vec3::ZERO, -g * 0.4); }
         } else {
             // Down they go together. He keeps him pinned to his chest and puts no more than his own weight on top; the ground does the rest.
-            let to = all[c].x + m.way * 0.24 - side * 0.10 - Vec3::Z * 0.16; let g = ((to - all[b].x) * 3000.0 - (all[b].v - all[c].v) * 220.0 - Vec3::Z * own * 9.81 * 0.45).clamp_length_max(own * 9.81 * 1.0); all[b].force(Vec3::ZERO, g); all[c].force(Vec3::ZERO, -g);
+            let u = ramp(t, carry, carry + 0.22); let to = all[c].x + m.way * (0.25 + 0.20 * u) - side * 0.10 - Vec3::Z * (0.10 + 0.45 * u); let g = ((to - all[b].x) * 3000.0 - (all[b].v - all[c].v) * 220.0 - Vec3::Z * own * 9.81 * 0.45).clamp_length_max(own * 9.81 * 1.5); all[b].force(Vec3::ZERO, g); all[c].force(Vec3::ZERO, -g);
         }
         // His shoulders go back over his hips as his legs are taken.
-        let back = ramp(t, carry - 0.24, carry + 0.10); if back > 0.0 && !throws { let h = o * N + CHEST; let to = all[b].x + (m.way * back + Vec3::Z * (1.0 - back) * 0.8).normalize() * 0.38; let g = ((to - all[h].x) * 2400.0 - (all[h].v - all[b].v) * 100.0).clamp_length_max(620.0) * back; all[h].force(Vec3::ZERO, g); all[b].force(Vec3::ZERO, -g);
+        let back = ramp(t, carry - 0.20, carry + 0.06); if back > 0.0 && !throws { let h = o * N + CHEST; let to = all[b].x + (m.way * back + Vec3::Z * (1.0 - back) * 0.8).normalize() * 0.38; let g = ((to - all[h].x) * 2400.0 - (all[h].v - all[b].v) * 100.0).clamp_length_max(1000.0) * back; all[h].force(Vec3::ZERO, g); all[b].force(Vec3::ZERO, -g);
             // The arms behind his thighs scoop them up, so he can't get his feet back under him.
-            for k in 0..2 { let q = o * N + THIGH + k; let to = all[b].x - m.way * 0.17 + Vec3::Z * 0.10 + flat(all[b].q * Vec3::X) * if k == 0 { 0.10 } else { -0.10 }; let g = ((to - all[q].x) * 2600.0 - (all[q].v - all[b].v) * 90.0).clamp_length_max(420.0) * back; all[q].force(Vec3::ZERO, g); all[c].force(Vec3::ZERO, -g * 0.5); all[b].force(Vec3::ZERO, -g * 0.5); } }
+            for k in 0..2 { let q = o * N + THIGH + k; let to = all[b].x - m.way * 0.17 + Vec3::Z * 0.10 + flat(all[b].q * Vec3::X) * if k == 0 { 0.10 } else { -0.10 }; let g = ((to - all[q].x) * 2600.0 - (all[q].v - all[b].v) * 90.0).clamp_length_max(620.0) * back; all[q].force(Vec3::ZERO, g); all[c].force(Vec3::ZERO, -g * 0.5); all[b].force(Vec3::ZERO, -g * 0.5); } }
     }
     // Not there yet: he runs in after him, faster than the other gets away, until his chest is on him.
     else if let (Some((o, _)), true) = (hunts, on > 0 && able > 0.2 && t < 0.70 && m.grab.iter().all(|g| g.is_none())) { let q = &all[o * N + BELLY]; let to = flat(q.x - all[b0 + CHEST].x); let gap = (to.length() - 0.30).max(0.0); let want = flat(q.v) + to.normalize_or_zero() * (gap * 9.0).min(3.6); let g = ((want - flat(m.v)) * mass * 9.0).clamp_length_max(1300.0) * able; for (k, w) in [(PELVIS, 0.55), (CHEST, 0.45)] { all[b0 + k].force(Vec3::ZERO, g * w); } }

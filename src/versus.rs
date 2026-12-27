@@ -79,7 +79,7 @@ impl Drop for Line { fn drop(&mut self) { self.send(&Msg::Bye); self.tx.close();
 
 impl Match {
     /// What the buttons do: here, or on the device where the game is.
-    pub fn act(&mut self, a: Act) { match &mut self.line { Some(l) if !l.host => { if l.acts.len() < 12 { l.acts.push(a); } } _ => self.g.act(a) } }
+    pub fn act(&mut self, a: Act) { if let Act::Slam(t) = a { if self.g.phase == crate::play::Phase::Live { self.vow = Some((t, 1.8)); } return; } if matches!(a, Act::Hit | Act::Dive | Act::Switch | Act::Be(_)) { self.vow = None; } match &mut self.line { Some(l) if !l.host => { if l.acts.len() < 12 { l.acts.push(a); } } _ => self.g.act(a) } }
     pub fn guest(&self) -> bool { self.line.as_ref().is_some_and(|l| !l.host) }
     /// Both have chosen what to run.
     pub fn both(&self) -> bool { self.line.as_ref().is_none_or(|l| l.called == [true; 2] || self.g.no_board()) }

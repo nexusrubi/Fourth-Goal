@@ -2,7 +2,7 @@
 use crate::{body::*, book::*, look::*, roster::{self, Player}, stadium::{HW, YD}};
 use glam::{vec2, vec3, Quat, Vec2, Vec3};
 #[derive(Clone, Copy, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
-pub enum Act { /** Waving for a fair catch, or taking a knee. */ Fair, Snap, Throw(usize, bool), Away, Juke(f32), Spin, Stiff, Truck, /** Over the top of a man who goes low. */ Hurdle, /** Another route for this man, before the snap. */ Hot(usize, usize), Dive, Hit, Tackle, Switch, /** Straight to this man. */ Be(usize), /** Going for a ball in the air. */ Catch(Grab), /** Hand up: throw it here. */ Call, Kick, /** The next way to throw it. */ Style, /** A throw that isn't. */ Pump, /** Hand it off after all. */ Give }
+pub enum Act { /** Waving for a fair catch, or taking a knee. */ Fair, Snap, Throw(usize, bool), Away, Juke(f32), Spin, Stiff, Truck, /** Over the top of a man who goes low. */ Hurdle, /** Another route for this man, before the snap. */ Hot(usize, usize), Dive, Hit, Tackle, /** Lifts him, throws him over, or flings him round. */ Slam(crate::body::Tackle), Switch, /** Straight to this man. */ Be(usize), /** Going for a ball in the air. */ Catch(Grab), /** Hand up: throw it here. */ Call, Kick, /** The next way to throw it. */ Style, /** A throw that isn't. */ Pump, /** Hand it off after all. */ Give }
 /// Ways to catch: up over everyone, both feet in and safe, or without breaking stride.
 #[derive(Clone, Copy, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Grab { High, Safe, Run }
@@ -161,7 +161,7 @@ impl Game {
     fn be(&mut self, i: usize) { if self.can_be(i) && (11..22).contains(&i) { self.ctl = i; self.spot = i; } }
     /// What the man at this spot is called.
     pub fn call(&self, i: usize) -> &'static str { ["LEFT END", "TACKLE", "TACKLE", "RIGHT END", "LINEBACKER", "LINEBACKER", "CORNER", "CORNER", "SLOT CORNER", "SAFETY", "SAFETY"].get(i.wrapping_sub(11)).copied().unwrap_or("") }
-    pub fn act(&mut self, a: Act) {
+    pub fn act(&mut self, a: Act) { /* That one is said with the button held. */ if matches!(a, Act::Slam(_)) { return; }
         let c = self.ctl; if self.phase == Phase::Set { if let Act::Switch = a { let k = self.ctl; self.be(if k >= 21 || k < 11 { 11 } else { k + 1 }); return; } if let Act::Be(i) = a { self.be(i); return; } if let Act::Hot(i, k) = a { self.hot(i, k); return; } if matches!(a, Act::Snap | Act::Kick) { if self.my_kick() { self.press(); } else { self.snap(); } } return; } /* Going at him after the whistle. */ if let (Phase::Dead(t), Act::Hit | Act::Tackle | Act::Dive) = (self.phase, a) { if t < 1.4 && c < self.guys.len() && !self.guys[c].off { if let Some(h) = self.holder().filter(|h| self.guys[*h].off && self.guys[*h].p.distance(self.guys[c].p) < 2.4 && self.down_by != Some(c)) { self.flag(crate::flags::Foul::Late, c, Some(h), 1.0); } } } if self.phase != Phase::Live || c >= self.guys.len() { return; }
         match a {
             Act::Throw(i, hard) => { if !self.thrown && !self.ran && self.holder() == Some(5) && self.guys[5].off && self.guys[5].p.y < self.start + 0.6 && i < 11 { let how = if hard { crate::throws::Pass::Bullet } else { self.style }; self.wind(i, how); } }
