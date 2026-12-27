@@ -16,7 +16,7 @@ pub const UNITS: [(&str, &[&str]); 3] = [("OFFENSE", &["QB", "RB", "WR", "WR", "
 pub struct Wind { pub gone: f32, pub sits: bool }
 /// One team's bench during a game.
 #[derive(Clone, Default)]
-pub struct Bench { /** Whose place each man on the roster has: his own unless the user moved him. */ pub order: Vec<usize>, pub wind: Vec<Wind>, /** The coach leaves tired men in. */ pub by_hand: bool }
+pub struct Bench { /** Hurt, and for how many more plays. */ pub hurt: Vec<(usize, u32)>, /** Whose place each man on the roster has: his own unless the user moved him. */ pub order: Vec<usize>, pub wind: Vec<Wind>, /** The coach leaves tired men in. */ pub by_hand: bool }
 fn kin(a: &str, b: &str) -> bool { [&["LT", "LG", "C", "RG", "RT"][..], &["WR", "TE", "RB", "FB"], &["DE", "DT", "LB"], &["CB", "S", "LB"], &["K", "P"]].iter().any(|l| l.contains(&a) && l.contains(&b)) }
 impl Game {
     /// Everyone in the order the coach has them, by the place each one fills.
@@ -26,9 +26,9 @@ impl Game {
     /// The next man for one of these positions. A tired one sits if someone fresh is behind him.
     pub fn next_man(&self, side: usize, pos: &[&str], used: &[(String, u32)]) -> Option<Player> {
         let l = &roster::everyone()[self.teams[side]]; let all = self.listed(side); let free = |k: usize| !used.contains(&(l[k].last.clone(), l[k].num)); let sits = |k: usize| self.bench[side].wind.get(k).is_some_and(|w| w.sits);
-        for q in pos { let mine: Vec<usize> = all.iter().filter(|x| x.1 == *q && free(x.0)).map(|x| x.0).collect(); if let Some(&k) = mine.iter().find(|k| !sits(**k)).or(mine.first()) { return Some(l[k].clone()); } } None
+        let hurt = |k: usize| self.bench[side].hurt.iter().any(|x| x.0 == k); for q in pos { let mine: Vec<usize> = all.iter().filter(|x| x.1 == *q && free(x.0)).map(|x| x.0).collect(); if let Some(&k) = mine.iter().find(|k| !sits(**k) && !hurt(**k)).or(mine.iter().find(|k| !hurt(**k))) { return Some(l[k].clone()); } } /* Nobody fit is left: he plays hurt. */ all.iter().find(|x| pos.contains(&x.1) && free(x.0)).map(|x| l[x.0].clone())
     }
-    fn index(&self, side: usize, p: &Player) -> Option<usize> { roster::everyone()[self.teams[side]].iter().position(|q| q.num == p.num && q.last == p.last && q.first == p.first) }
+    pub fn index(&self, side: usize, p: &Player) -> Option<usize> { roster::everyone()[self.teams[side]].iter().position(|q| q.num == p.num && q.last == p.last && q.first == p.first) }
     /// What he still has in his legs, from 1 down to 0.
     pub fn breath(&self, side: usize, p: &Player) -> f32 { self.index(side, p).and_then(|k| self.bench[side].wind.get(k)).map_or(1.0, |w| 1.0 - w.gone) }
     /// A play is over: what it took out of those who were in it, and what the rest got back.

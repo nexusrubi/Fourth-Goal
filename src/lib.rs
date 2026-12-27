@@ -7,6 +7,7 @@ pub mod career;
 pub mod clip;
 pub mod shelf;
 pub mod party; pub mod strike; pub mod routes; mod hot; mod camp;
+mod hurt;
 #[cfg(test)] mod feel; pub mod arena;
 pub mod game;
 pub mod gfx;

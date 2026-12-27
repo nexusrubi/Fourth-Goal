@@ -163,6 +163,13 @@ impl Body {
     /// Starts what he is doing to the other man over: a new hold, from now.
     pub fn anew(&mut self) { /* What happened to him so far is counted from the old start. */ self.hit = None; self.stun = (0.0, 0.0); for f in &mut self.feet { if let Foot::Step { at, .. } = f { *at -= self.t; } } self.t = 0.0; self.held = 0.0; self.down = 0.0; self.grab = [None; 2]; self.fight = 1.0; self.able = 1.0; }
     /// It worked, and he is on his way back up.
+    /// Out cold: he goes limp, and stays that way.
+    pub fn out(&mut self) { self.stun = (1.0, 1e9); self.fight = 0.0; self.might = 0.0; self.laid = true; self.tuck = false; self.save = None; self.brace = None; }
+    pub fn limp(&self) -> bool { self.stun.1 > 1e8 }
+    /// Whether someone has been into him, for this long now.
+    pub fn met(&self, long: f32) -> bool { self.hit.is_some_and(|x| self.t - x > long) }
+    /// Knocked off balance, he gets his feet back under him.
+    pub fn catches(&mut self) { self.brace = None; self.trip = None; self.leap = None; self.laid = false; self.weak = false; self.fight = 1.0; self.stun = (0.0, 0.0); self.down = 0.0; self.under = 0.0; self.hit = None; self.save = Some(self.t); }
     pub fn saved(&self) -> bool { !self.weak && self.save.is_some_and(|x| self.t - x > 0.80) }
     /// How far over he is at this point of it, 0 to 1.
     fn over(&self) -> f32 { self.save.map_or(0.0, |x| { let x = self.t - x; ramp(x, 0.02, 0.20) * if self.weak { 1.0 } else { 1.0 - ramp(x, 0.52, 0.90) } }) }

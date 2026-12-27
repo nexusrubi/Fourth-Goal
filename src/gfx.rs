@@ -186,6 +186,7 @@ void main(){
    if(side==2){ q=vec2(mx,arm); float em=.054*1.36; vec2 k2=vec2(1.,.76)/em, e=-vec2(mx,arm-.024)*k2; sew(c,num,digits(e,-mdx*k2,-mdy*k2),em,.0022,uCol[1].rgb,rim,mdx/em,mdy/em,q); }
    if(p.z>1.40){ // cut in panels over the pads: a yoke across the chest and a seam round each cap
      float yk=p.y<.0?p.z-(1.502+.42*ax):p.z-(1.560+.10*ax); float sm=smoothstep(.0020,.0006,abs(yk))*step(ax,.200)*(1.-num); float cp=abs((ax-.196)*.93-(p.z-1.58)*.36); float s3=smoothstep(.0022,.0007,cp)*(1.-num); float sq=max(sm,s3); c*=1.-.42*sq*near; DENT(sq*.0016,near) float st=max(smoothstep(.0009,.0003,abs(abs(yk)-.0045))*step(ax,.200),smoothstep(.0009,.0003,abs(cp-.0045)))*step(fract((ax+p.y+p.z)*190.),.6)*(1.-num); c=mix(c,c*.45+.20,st*near*.5); }
+   if(wv==9){ float x=abs(fract(p.x/.066+.25)-.5); float w=max(fwidth(p.x)/.066,.002); c=mix(uCol[0].rgb,uCol[1].rgb,smoothstep(.25-w,.25+w,x)); if(p.z>1.60&&ax<.1) c=uCol[1].rgb; }
    weave(c,q,.0046); c*=1.+.10*(noise(q*34.)-.5); }
  else if(vPart==1||vPart==8){ c=uCol[3].rgb; r=.8; float rib=sin((vPart==1?atan(p.y,p.x)*120.:p.y*900.)); c*=1.-.10*rib*near; }
  else if(vPart==2){ c=uCol[5].rgb; r=.42; float out1=smoothstep(.6,.85,vRN.x*s); float t=atan(vRN.y,vRN.x*s); float la=atan(p.y+.006-.030*smoothstep(.75,.55,p.z),ax-mix(.146,.118,smoothstep(.6,1.05,p.z))); float st=0.; { int cut=int(uCol[5].a+.5); float x=abs(la)/.36; vec3 m1=uCol[6].rgb,m2=uCol[30].rgb,m3=uCol[31].rgb; float w=fwidth(x)*.7+1e-5;

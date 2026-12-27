@@ -50,7 +50,7 @@ impl Game {
     fn end_down(&mut self) { if self.clock <= 0.0 { self.clock = 0.0; } }
     /// On to the next one, once everyone has seen how this one ended.
     pub fn advance(&mut self) {
-        self.breathe();
+        self.breathe(); self.mend();
         self.judge(); if self.flag.is_some_and(|f| f.call == crate::flags::Call::Up) { self.weigh(); let k = self.flag.is_some_and(|f| f.good); self.rule_on(k); } self.flag = None; self.before = None; self.toes = None; self.onside = false;
         if let Some((s, at, _)) = self.next.take() { self.has = s; self.at = at; self.down = 1; self.gain = 10f32.min(100.0 - at); }
         if !self.stop { let run = if self.quarter % 2 == 0 && self.clock < 60.0 { 6.0 } else { 17.0 }; let was = self.clock; self.clock = (self.clock - run).max(0.0); self.ran_off = was - self.clock; } else { self.ran_off = 0.0; }

@@ -22,7 +22,7 @@ pub fn start(g: &mut Game, k: usize, tackles: bool) {
 }
 /// Everyone else watches from the sidelines. The computer's man does what the drill is about.
 pub fn keep(g: &mut Game, k: usize, tackles: bool) {
-    let (r, t) = pair(g); let y = g.start; let mut n = 0;
+    let (r, t) = pair(g); let y = g.start; let mut n = 0; /* Someone is down: they all come in off the sideline. */ if g.hurt.is_some() && matches!(g.phase, Phase::Dead(_)) { return; }
     for i in 0..g.guys.len() { if i == r || i == t { continue; } let s = if g.guys[i].off { -1.0 } else { 1.0 }; let m = &mut g.guys[i]; m.p = vec2(s * (crate::stadium::HW + 3.2), y - 6.0 + (n % 11) as f32 * 1.7); n += 1; m.v = Vec2::ZERO; m.yaw = -s * -std::f32::consts::FRAC_PI_2; m.foe = None; m.beat = 9.0; m.wait = 9.0; m.trick = None; m.dive = None; }
     if g.phase != Phase::Live { return; } g.ctl = if tackles { t } else { r };
     let up = |g: &Game, i: usize| g.guys[i].up() && g.guys[i].trick.is_none() && !g.guys[i].anim.loose(); let (a, b) = (g.guys[r].p, g.guys[t].p); let far = a.distance(b);
