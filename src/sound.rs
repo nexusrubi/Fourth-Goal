@@ -62,7 +62,7 @@ impl rodio::Source for Out { fn current_frame_len(&self) -> Option<usize> { None
 /// The mix, for the page to pull from.
 #[cfg(target_arch = "wasm32")] static WEB: Mutex<Option<Arc<Mutex<Desk>>>> = Mutex::new(None);
 #[cfg(target_arch = "wasm32")] pub fn pull(n: usize) -> Vec<f32> { let d = WEB.lock().unwrap(); let Some(d) = &*d else { return vec![0.0; n * 2] }; let mut d = d.lock().unwrap(); (0..n).flat_map(|_| d.next()).collect() }
-pub struct Sound { /** His own touchdown song. */ pub td: Arc<Mutex<Option<Own>>>, /** It is on for a touchdown. */ party: bool, /** Where the next song comes in, in seconds. */ skip: f32, desk: Arc<Mutex<Desk>>, have: HashMap<&'static str, Clip>, n: usize, busy: f32, song: usize, /** Asked for by name: comes before the next in line. */ ask: Option<usize>, /** Goes up with every song asked for, so one still being unpacked knows it is too late. */ turn: Arc<std::sync::atomic::AtomicUsize>, loading: Arc<Mutex<bool>>, /** A song of his own for the dance, and where it drops. */ pub own: Arc<Mutex<Option<Own>>>, /** The song that just started and how long ago. */ pub now: Option<(usize, f32)> }
+pub struct Sound { /** Practice: nobody in the stands. */ pub empty: bool, /** His own touchdown song. */ pub td: Arc<Mutex<Option<Own>>>, /** It is on for a touchdown. */ party: bool, /** Where the next song comes in, in seconds. */ skip: f32, desk: Arc<Mutex<Desk>>, have: HashMap<&'static str, Clip>, n: usize, busy: f32, song: usize, /** Asked for by name: comes before the next in line. */ ask: Option<usize>, /** Goes up with every song asked for, so one still being unpacked knows it is too late. */ turn: Arc<std::sync::atomic::AtomicUsize>, loading: Arc<Mutex<bool>>, /** A song of his own for the dance, and where it drops. */ pub own: Arc<Mutex<Option<Own>>>, /** The song that just started and how long ago. */ pub now: Option<(usize, f32)> }
 /// The song itself. A page gets only its name and fetches it when it is due.
 #[cfg(not(target_arch = "wasm32"))] macro_rules! song { ($n:literal) => { include_bytes!(concat!("../assets/songs/", $n, ".mp3")) } }
 #[cfg(target_arch = "wasm32")] macro_rules! song { ($n:literal) => { $n.as_bytes() } }
@@ -87,13 +87,13 @@ impl Sound {
         let desk = Arc::new(Mutex::new(Desk { duck: 1.0, vol: [0.8, 1.0, 1.0], ..Default::default() }));
         #[cfg(target_arch = "wasm32")] if play { *WEB.lock().unwrap() = Some(desk.clone()); }
         #[cfg(not(target_arch = "wasm32"))] if play { let d = desk.clone(); std::thread::spawn(move || { if let Ok((_o, h)) = rodio::OutputStream::try_default() { if h.play_raw(rodio::source::Source::convert_samples(Out(d, VecDeque::new()))).is_ok() { loop { std::thread::park(); } } } }); }
-        Sound { desk, have: HashMap::new(), n: 0, busy: 0.0, song: 0, ask: None, turn: Default::default(), own: Default::default(), td: Default::default(), party: false, loading: Default::default(), now: None, skip: 0.0 }
+        Sound { empty: false, desk, have: HashMap::new(), n: 0, busy: 0.0, song: 0, ask: None, turn: Default::default(), own: Default::default(), td: Default::default(), party: false, loading: Default::default(), now: None, skip: 0.0 }
     }
     fn get(&mut self, n: &str) -> Option<Clip> { let (k, b) = index().get_key_value(n)?; if let Some(c) = self.have.get(k) { return Some(c.clone()); } let c = Arc::new(open(b)?); self.have.insert(k, c.clone()); Some(c) }
     pub fn volumes(&mut self, sfx: f32, talk: f32) { let mut d = self.desk.lock().unwrap(); d.vol[0] = sfx; d.vol[1] = talk; }
     /// How loud the crowd murmurs, 0 for none.
     pub fn crowd(&mut self, k: f32) { if k > 0.0 && self.desk.lock().unwrap().bed.is_none() { let b = self.get("bed"); self.desk.lock().unwrap().bed = b; } self.desk.lock().unwrap().want = k; }
-    pub fn play(&mut self, n: &str, vol: f32, side: f32) { self.cut(n, vol, side, 0.0, 99.0); }
+    pub fn play(&mut self, n: &str, vol: f32, side: f32) { if self.empty && matches!(n, "roar" | "cheer" | "goal") { return; } self.cut(n, vol, side, 0.0, 99.0); }
     /// Part of a recording, in seconds.
     pub fn cut(&mut self, n: &str, vol: f32, side: f32, from: f32, long: f32) { if let Some(c) = self.get(n) { let a = (from * RATE as f32) as usize; let e = (a + (long * RATE as f32) as usize).min(c.len()); if a < e { let mut d = self.desk.lock().unwrap(); if d.voices.len() < 28 { d.voices.push(Voice { at: a, from: a, end: e, vol: [vol * (1.0 - side.max(0.0) * 0.6), vol * (1.0 + side.min(0.0) * 0.6)], c }); } } } }
     /// One of a numbered set.
