@@ -118,10 +118,10 @@ pub struct Result { pub week: u32, pub foe: usize, pub home: bool, pub us: u32, 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Stage { Season, /** Contracts that ran out. */ Sign, Draft }
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Franchise { pub team: usize, pub year: u32, pub week: u32, pub table: Vec<[u32; 2]>, pub left: Vec<usize>, pub over: Option<String>, pub games: Vec<Result>, pub years: Vec<(u32, u32, u32, String)>, pub men: Vec<Vec<Man>>, /** No team. */ pub free: Vec<Man>, /** Still to be drafted, best first. */ pub class: Vec<Man>, pub stage: Stage, /** Which pick of the draft is next. */ pub pick: usize, pub order: Vec<usize>, pub took: Vec<(usize, Man)>, /** To spend on making someone better. */ pub train: u32, pub seed: u64 }
+pub struct Franchise { /** What his men did this year, in the games he played. */ #[serde(default)] pub stats: crate::stats::Sheet, pub team: usize, pub year: u32, pub week: u32, pub table: Vec<[u32; 2]>, pub left: Vec<usize>, pub over: Option<String>, pub games: Vec<Result>, pub years: Vec<(u32, u32, u32, String)>, pub men: Vec<Vec<Man>>, /** No team. */ pub free: Vec<Man>, /** Still to be drafted, best first. */ pub class: Vec<Man>, pub stage: Stage, /** Which pick of the draft is next. */ pub pick: usize, pub order: Vec<usize>, pub took: Vec<(usize, Man)>, /** To spend on making someone better. */ pub train: u32, pub seed: u64 }
 impl Franchise {
     pub fn new(team: usize, seed: u64, owns: &[Own]) -> Franchise {
-        let mut f = Franchise { team, year: 2027, week: 1, table: vec![[0; 2]; 32], left: vec![], over: None, games: vec![], years: vec![], men: vec![vec![]; 32], free: vec![], class: vec![], stage: Stage::Season, pick: 0, order: vec![], took: vec![], train: 3, seed: seed | 1 };
+        let mut f = Franchise { stats: Default::default(), team, year: 2027, week: 1, table: vec![[0; 2]; 32], left: vec![], over: None, games: vec![], years: vec![], men: vec![vec![]; 32], free: vec![], class: vec![], stage: Stage::Season, pick: 0, order: vec![], took: vec![], train: 3, seed: seed | 1 };
         for t in 0..32 { let own = owns.iter().find(|o| o.on && o.slot == t); let l: &[Player] = match own { Some(o) => &o.men, None => &roster::base()[t] }; for (i, p) in l.iter().enumerate() { let id = if own.is_some() { 1_000_000 + t as u32 * 1000 } else { 1 + t as u32 * 1000 } + i as u32; let s = f.roll() * 1e6; let left = 1 + (f.roll() * 3.99) as u8; f.men[t].push(Man { id, seed: s as u32, grow: 0, age: if teams::college() { 18 + p.years.min(3) } else { (22 + p.years).min(44) } as u8, pay: price(p), left: if teams::college() { 4 - p.years.min(3) as u8 } else { left } }); }
             // Everyone starts under the cap.
             let sum: u32 = f.men[t].iter().map(|m| m.pay as u32).sum(); if sum > CAP - 120 { let k = (CAP - 120) as f32 / sum as f32; for m in &mut f.men[t] { m.pay = (m.pay as f32 * k).max(8.0) as u16; } } }
@@ -183,7 +183,7 @@ impl Franchise {
                 if t != self.team && have > n + 1 { let mut o: Vec<&(Man, Player)> = l.iter().filter(|x| x.1.pos == pos).collect(); o.sort_by_key(|x| x.1.ovr); let drop: Vec<Man> = o[..have - n - 1].iter().map(|x| x.0).collect(); self.men[t].retain(|m| !drop.contains(m)); self.free.extend(drop); } } }
         // Down to 60 before the season: the weakest are let go, never the last at his spot.
         let t = self.team; while self.men[t].len() > 60 { let l: Vec<Player> = self.men[t].iter().map(|m| rookie_or(self, m)).collect(); let Some(i) = (0..l.len()).filter(|i| l.iter().filter(|p| p.pos == l[*i].pos).count() > 1).min_by_key(|i| l[*i].ovr) else { break }; let m = self.men[t].remove(i); self.free.push(m); }
-        self.year += 1; self.week = 1; self.table = vec![[0; 2]; 32]; self.left.clear(); self.games.clear(); self.over = None; self.stage = Stage::Season; self.train += 4;
+        self.year += 1; self.week = 1; self.stats = Default::default(); self.table = vec![[0; 2]; 32]; self.left.clear(); self.games.clear(); self.over = None; self.stage = Stage::Season; self.train += 4;
     }
 }
 fn rookie_or(f: &Franchise, m: &Man) -> Player { if m.id >= 1_000_000 { let (t, i) = (((m.id - 1_000_000) / 1000) as usize, m.id as usize % 1000); if let Some(p) = roster::everyone().get(t).and_then(|l| l.get(i)) { return p.clone(); } } f.who(m, &[]) }

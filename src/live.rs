@@ -4,14 +4,14 @@ use glam::{vec2, vec3, Quat, Vec2, Vec3};
 pub const GOAL: f32 = 50.0 * YD;
 impl Game {
     pub fn tick(&mut self, rig: &Rig, dt: f32) {
-        if let Some(g) = &mut self.got { g.1 += dt; if g.1 > 0.62 { self.got = None; } }
+        if let Some(g) = &mut self.got { g.1 += dt; if g.1 > 0.62 { self.got = None; } } let news = self.ev.len();
         match self.phase {
             Phase::Set => { self.t += dt; if let Some(m) = &mut self.meter { m.t += dt; } self.play_clock -= dt; if self.play_clock <= 0.0 { self.too_late(); } self.asks(dt); self.bodies(rig, dt); }
             Phase::Live => { self.t += dt; self.been.1 += dt; if let Some(t) = &mut self.asked { *t += dt; } if let Some(r) = &mut self.rival { r.been.1 += dt; if let Some(t) = &mut r.asked { *t += dt; } } if let Some(b) = &mut self.boot { b.t += dt; } if !self.two && self.must != Some(crate::kicks::Must::Point) && (self.play.kind != Kind::Kickoff || self.boot.is_some_and(|b| b.held)) { self.clock -= dt; } if self.special() { self.snapped(); self.dropped(dt); } self.think(rig, dt); self.step(dt); self.duel(rig, dt); for s in 0..2 { if self.rival.is_some() { self.seat_for(s); } else if s > 0 { break; } self.heave(); } self.trips(rig); self.bodies(rig, dt); self.contact(rig); self.air_hits(rig); self.fly(rig, dt); self.off_ball(rig, dt); if !self.feet(rig, dt) { self.check(); } }
             Phase::Dead(t) => { self.phase = Phase::Dead(t + dt); if let Some(f) = &mut self.flag { f.t += dt; } if !self.stop { self.clock = (self.clock - dt).max(0.0); } let mid = match self.holder() { Some(h) => self.guys[h].p, None => self.guys[5].p }; self.settle(dt); let calm = if self.hurt.is_some() { 0.0 } else { self.calm }; for g in &mut self.guys { let away = g.p - mid; if g.up() && away.length() < 2.8 && calm > 0.0 && self.jig.is_none() { let to = away.normalize_or(Vec2::X) * 1.3; g.v = g.v.lerp(to, (6.0 * dt).min(1.0)); } if self.jig.is_none() && !self.hurt.as_ref().is_some_and(|h| h.t > 0.8) { g.v *= 1.0 - (3.0 * dt).min(1.0); g.p += g.v * dt; } g.throw = None; g.trick = None; g.hands = Hands::Free; } self.may_dance(); self.gather(dt); self.tend(rig, dt); self.coach(); self.asks(dt); self.bodies(rig, dt); if let Ball::Loose { .. } = self.ball { self.fly(rig, dt); } }
             Phase::Over => { self.t += dt; self.party(); self.bodies(rig, dt); }
         }
-        self.steady_up(dt); self.spin += dt * 11.0; self.strike(rig, dt); self.grips(rig, dt); self.seat_home(); if self.jig.is_some() { self.dance(rig, dt); }
+        self.steady_up(dt); self.spin += dt * 11.0; self.strike(rig, dt); self.grips(rig, dt); self.seat_home(); if self.jig.is_some() { self.dance(rig, dt); } self.log_news(news);
     }
     /// Runs toward a speed the way a body can: hard away from a stand, less and less near his best, and round a bend only as sharply as his feet hold. Heavy men take longer over all of it.
     pub fn go(&mut self, i: usize, to: Vec2, dt: f32) {

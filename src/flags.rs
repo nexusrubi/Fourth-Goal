@@ -90,7 +90,7 @@ impl Game {
     /// The referee has given it. What is played next depends on what was chosen.
     pub fn rule_on(&mut self, take: bool) {
         let Some(mut f) = self.flag else { return }; if f.call != Call::Up { return; } let n = self.if_taken(&f); let take = take && n.is_some(); f.call = if take { Call::Taken } else { Call::Declined }; self.flag = Some(f);
-        if let (true, Some(t)) = (take, n) { let was = self.at; let first = !f.off && t.down == 1; let kept = t.next; self.go_to(&t); let moved = (self.at - self.before.as_ref().map_or(was, |b| b.at)).abs().round(); let _ = moved; self.review = None; self.say = format!("{}, {}", title(f.foul.name()), if f.foul == Foul::Interference { "ball at the spot".to_string() } else { format!("{} yards", f.foul.yards()) }); if first && kept.is_none() { self.say += ", first down"; } self.stop = true; } else { self.say = format!("{} declined", title(f.foul.name())); }
+        if let (true, Some(t)) = (take, n) { self.log.flag = Some((f.off, f.foul.yards() as i32)); self.log.void = f.foul.from() != From::End; let was = self.at; let first = !f.off && t.down == 1; let kept = t.next; self.go_to(&t); let moved = (self.at - self.before.as_ref().map_or(was, |b| b.at)).abs().round(); let _ = moved; self.review = None; self.say = format!("{}, {}", title(f.foul.name()), if f.foul == Foul::Interference { "ball at the spot".to_string() } else { format!("{} yards", f.foul.yards()) }); if first && kept.is_none() { self.say += ", first down"; } self.stop = true; } else { self.say = format!("{} declined", title(f.foul.name())); }
         self.phase = Phase::Dead(1.2); self.calm = self.calm.max(3.0);
     }
     /// Ring and name for the picture: his number, his side.
